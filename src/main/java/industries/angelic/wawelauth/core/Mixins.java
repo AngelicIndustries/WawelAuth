@@ -1,418 +1,130 @@
 package industries.angelic.wawelauth.core;
 
-import industries.angelic.angellib.core.AngelMixins;
-import industries.angelic.angellib.util.MiscUtil;
-import industries.angelic.angellib.util.MixinUtil;
+import com.gtnewhorizon.gtnhmixins.builders.IBaseTransformer.Phase;
+import com.gtnewhorizon.gtnhmixins.builders.IMixins;
+import com.gtnewhorizon.gtnhmixins.builders.MixinBuilder;
 
-public class Mixins extends AngelMixins {
+public enum Mixins implements IMixins {
 
-    private static final Mixins INSTANCE = new Mixins();
+    ACCESSORS(new MixinBuilder("Accessors to vanilla internals").setPhase(Phase.EARLY)
+        .addCommonMixins("minecraft.AccessorPlayerProfileCache")
+        .addClientMixins(
+            "minecraft.AccessorMinecraft",
+            "minecraft.AccessorGuiMainMenu",
+            "minecraft.AccessorThreadDownloadImageData")
+        .addServerMixins("minecraft.AccessorUserList", "minecraft.AccessorUserListEntry")),
+    SERVER_AUTH(new MixinBuilder("Logins, player lists, commands and profiles through Wawel Auth").setPhase(Phase.EARLY)
+        .addCommonMixins("minecraft.MixinEntityPlayer", "minecraft.MixinEntityPlayerMP")
+        .addClientMixins("minecraft.MixinGameSettings")
+        .addServerMixins(
+            "minecraft.MixinNetHandlerLoginServerAuthThread",
+            "minecraft.MixinCommandWhitelist",
+            "minecraft.MixinCommandBase",
+            "minecraft.MixinCommandOp",
+            "minecraft.MixinCommandDeOp",
+            "minecraft.MixinCommandBanPlayer",
+            "minecraft.MixinCommandPardonPlayer",
+            "minecraft.MixinServerConfigurationManagerJoinSync",
+            "minecraft.MixinTileEntitySkull",
+            "minecraft.MixinDedicatedServerStartup")),
+    SESSION_HANDOFF(new MixinBuilder("Hand the session over when joining, and extend server data").setPhase(Phase.EARLY)
+        .addClientMixins(
+            "minecraft.MixinGuiConnecting",
+            "minecraft.MixinFMLClientHandlerChooseAccount",
+            "minecraft.MixinNetworkManagerGameplayProxy",
+            "minecraft.MixinMinecraftSingleplayerAccount",
+            "minecraft.MixinNetHandlerLoginClient",
+            "minecraft.MixinServerData",
+            "minecraft.MixinServerListPersistence",
+            "minecraft.MixinNetHandlerPlayClientJoinSync")),
+    GUI(new MixinBuilder("Accounts in the server list, LAN games, worlds and chat").setPhase(Phase.EARLY)
+        .addClientMixins(
+            "minecraft.MixinServerListEntryNormal",
+            "minecraft.MixinGuiMultiplayer",
+            "minecraft.MixinGuiScreenToast",
+            "minecraft.MixinServerConfigurationManagerHostData",
+            "minecraft.MixinNetHandlerLoginServerAuthThreadLan",
+            "minecraft.MixinServerConfigurationManagerLanSync",
+            "minecraft.AccessorIntegratedServer",
+            "minecraft.AccessorNetworkSystemEndpoints",
+            "minecraft.AccessorServerConfigurationManagerGameType",
+            "minecraft.MixinIntegratedServerLan",
+            "minecraft.MixinGuiNewChatE4mc",
+            "minecraft.MixinGuiShareToLan",
+            "minecraft.MixinGuiIngameMenuLan",
+            "minecraft.MixinNettyBootstrapBlockedServers",
+            "minecraft.MixinGuiSelectWorld",
+            "minecraft.MixinGuiSelectWorldList",
+            "minecraft.MixinGuiCreateWorld",
+            "minecraft.MixinGuiScreenWorldRowClick",
+            "minecraft.MixinGuiChat",
+            "minecraft.MixinImageBufferDownload",
+            "minecraft.compat.ears.MixinImageBufferDownloadEars",
+            "minecraft.MixinSkinManager")),
+    SKINS(new MixinBuilder("Modern skins and 3D skin layers").setPhase(Phase.EARLY)
+        .addClientMixins(
+            "minecraft.compat.ears.MixinRenderPlayerEars",
+            "minecraft.MixinAbstractClientPlayer",
+            "minecraft.compat.ears.MixinLocalTextureLoaderEars")),
+    AUTHLIB(new MixinBuilder("Texture verification and profile fetching in authlib").setPhase(Phase.EARLY)
+        .addCommonMixins("authlib.MixinYggdrasilGameProfileRepository")
+        .addClientMixins("authlib.MixinYggdrasilMinecraftSessionService")),
+    EARS_FOAMFIX_EARLY(
+        new MixinBuilder("Keep FoamFix's bundled Ears from loading beside standalone Ears").setPhase(Phase.EARLY)
+            .addClientMixins("minecraft.compat.ears.MixinMinecraftFoamFix")),
+    SERVER_UTILITIES(
+        new MixinBuilder("Server Utilities' heads, tab list, player buttons and teams").setPhase(Phase.LATE)
+            .addRequiredMod(TargetMod.SERVER_UTILITIES)
+            .addClientMixins(
+                "serverutilities.MixinPlayerHeadIcon",
+                "serverutilities.MixinTabSkinCache",
+                "serverutilities.AccessorGuiManagePlayersButtonBase",
+                "serverutilities.MixinGuiManagePlayerButtons",
+                "serverutilities.MixinGuiTransferOwnershipButton")
+            .addServerMixins(
+                "serverutilities.MixinUniverse",
+                "serverutilities.MixinForgePlayer",
+                "serverutilities.MixinForgeTeam")),
+    BETTER_QUESTING(new MixinBuilder("Better Questing's names, parties and commands").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.BETTER_QUESTING)
+        .addClientMixins("betterquesting.MixinGuiPartyInvite", "betterquesting.MixinGuiPartyManage")
+        .addServerMixins(
+            "betterquesting.MixinNetNameSync",
+            "betterquesting.MixinNetPartySync",
+            "betterquesting.MixinNetPartyAction",
+            "betterquesting.MixinQuestCommandBase",
+            "betterquesting.MixinBQCommandAdmin",
+            "betterquesting.MixinBQCopyProgress")),
+    ET_FUTURUM_ELYTRA(new MixinBuilder("Et Futurum's elytra only with a shown cape").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.ET_FUTURUM)
+        .addClientMixins("etfuturum.MixinLayerBetterElytra")),
+    EARS(new MixinBuilder("Ears' skins for Wawel Auth profiles").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.EARS)
+        .addClientMixins("ears.MixinEarsLegacyHelper")),
+    FOAMFIX_EARS(new MixinBuilder("Ears' skins for Wawel Auth profiles in FoamFix's copy of Ears").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.FOAMFIX)
+        .addClientMixins("foamfix.MixinFoamFixEarsLegacyHelper")),
+    DYNMAP(new MixinBuilder("Dynmap's player faces").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.DYNMAP)
+        .addServerMixins(
+            "dynmap.MixinDynmapForgePlayer",
+            "dynmap.AccessorPlayerFaces",
+            "dynmap.MixinDynmapLoadPlayerImages")),
+    ARMORED_ARMS(new MixinBuilder("Armored Arms' regular arm renderer").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.ARMORED_ARMS)
+        .addClientMixins("armoredarms.MixinEventHandlerWA")),
+    CHAT_BUBBLES(new MixinBuilder("Chat Bubbles without account previews").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.CHAT_BUBBLES)
+        .addClientMixins("chatbubbles.MixinChatBubblesMod", "chatbubbles.MixinLiteModChatBubbles"));
+
+    private final MixinBuilder builder;
+
+    Mixins(MixinBuilder builder) {
+        this.builder = builder;
+    }
 
     @Override
-    protected void registerMixins(MixinUtil.Registry registry) {
-        // Minecraft Accessors
-        registry.mixin("AccessorUserList")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("AccessorUserListEntry")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("AccessorPlayerProfileCache")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.BOTH)
-            .build();
-
-        // Minecraft Mixins
-        registry.mixin("MixinNetHandlerLoginServerAuthThread")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinCommandWhitelist")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinCommandBase")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinCommandOp")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinCommandDeOp")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinCommandBanPlayer")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinCommandPardonPlayer")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinServerConfigurationManagerJoinSync")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinTileEntitySkull")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinDedicatedServerStartup")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-
-        registry.mixin("MixinEntityPlayer")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.BOTH)
-            .build();
-        registry.mixin("MixinEntityPlayerMP")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.BOTH)
-            .build();
-        registry.mixin("MixinGameSettings")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        // Client Accessors
-        registry.mixin("AccessorMinecraft")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("AccessorGuiMainMenu")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("AccessorThreadDownloadImageData")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        // Client Mixins: session handoff + server data extension
-        registry.mixin("MixinGuiConnecting")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinFMLClientHandlerChooseAccount")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinNetworkManagerGameplayProxy")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinMinecraftSingleplayerAccount")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinNetHandlerLoginClient")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinServerData")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinServerListPersistence")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinNetHandlerPlayClientJoinSync")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        // Client Mixins: GUI integration
-        registry.mixin("MixinServerListEntryNormal")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiMultiplayer")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiScreenToast")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinServerConfigurationManagerHostData")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinNetHandlerLoginServerAuthThreadLan")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinServerConfigurationManagerLanSync")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("AccessorIntegratedServer")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("AccessorNetworkSystemEndpoints")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("AccessorServerConfigurationManagerGameType")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinIntegratedServerLan")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiNewChatE4mc")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiShareToLan")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiIngameMenuLan")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinNettyBootstrapBlockedServers")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiSelectWorld")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiSelectWorldList")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiCreateWorld")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiScreenWorldRowClick")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiChat")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinImageBufferDownload")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("compat.ears.MixinImageBufferDownloadEars")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinSkinManager")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        // Client Mixins: modern skin rendering
-        registry.mixin("compat.ears.MixinRenderPlayerEars")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinAbstractClientPlayer")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        // Client Mixins: 3D skin layers
-        registry.mixin("compat.ears.MixinLocalTextureLoaderEars")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        // Authlib Mixins: texture verification + profile fetching
-        registry.mixin("MixinYggdrasilMinecraftSessionService")
-            .modid("authlib")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinYggdrasilGameProfileRepository")
-            .modid("authlib")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.BOTH)
-            .build();
-
-        // Compat
-        registry.mixin("MixinPlayerHeadIcon")
-            .modid("serverutilities")
-            .extraModid("ServerUtilities")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinTabSkinCache")
-            .modid("serverutilities")
-            .extraModid("ServerUtilities")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("AccessorGuiManagePlayersButtonBase")
-            .modid("serverutilities")
-            .extraModid("ServerUtilities")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiManagePlayerButtons")
-            .modid("serverutilities")
-            .extraModid("ServerUtilities")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiTransferOwnershipButton")
-            .modid("serverutilities")
-            .extraModid("ServerUtilities")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinUniverse")
-            .modid("serverutilities")
-            .extraModid("ServerUtilities")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinForgePlayer")
-            .modid("serverutilities")
-            .extraModid("ServerUtilities")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinForgeTeam")
-            .modid("serverutilities")
-            .extraModid("ServerUtilities")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-
-        registry.mixin("MixinNetNameSync")
-            .modid("betterquesting")
-            .extraModid("BetterQuesting")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinNetPartySync")
-            .modid("betterquesting")
-            .extraModid("BetterQuesting")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinNetPartyAction")
-            .modid("betterquesting")
-            .extraModid("BetterQuesting")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinQuestCommandBase")
-            .modid("betterquesting")
-            .extraModid("BetterQuesting")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinBQCommandAdmin")
-            .modid("betterquesting")
-            .extraModid("BetterQuesting")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinBQCopyProgress")
-            .modid("betterquesting")
-            .extraModid("BetterQuesting")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinGuiPartyInvite")
-            .modid("betterquesting")
-            .extraModid("BetterQuesting")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinGuiPartyManage")
-            .modid("betterquesting")
-            .extraModid("BetterQuesting")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        registry.mixin("MixinLayerBetterElytra")
-            .modid("etfuturum")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        registry.mixin("MixinEarsLegacyHelper")
-            .modid("ears")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        registry.mixin("MixinFoamFixEarsLegacyHelper")
-            .modid("foamfix")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        registry.mixin("compat.ears.MixinMinecraftFoamFix")
-            .phase(MixinUtil.Phase.EARLY)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        registry.mixin("MixinDynmapForgePlayer")
-            .modid("dynmap")
-            .extraModid("Dynmap")
-            .extraModid("gtnh-web-map")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("AccessorPlayerFaces")
-            .modid("dynmap")
-            .extraModid("Dynmap")
-            .extraModid("gtnh-web-map")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-        registry.mixin("MixinDynmapLoadPlayerImages")
-            .modid("dynmap")
-            .extraModid("Dynmap")
-            .extraModid("gtnh-web-map")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.SERVER)
-            .build();
-
-        registry.mixin("MixinEventHandlerWA")
-            .modid("armoredarms")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-        registry.mixin("MixinChatBubblesMod")
-            .modid("chatbubbles")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-        registry.mixin("MixinLiteModChatBubbles")
-            .modid("chatbubbles")
-            .phase(MixinUtil.Phase.LATE)
-            .side(MiscUtil.Side.CLIENT)
-            .build();
-
-    }
-
-    public static java.util.List<String> getEarlyMixinsForLoader() {
-        return INSTANCE.getEarlyMixins();
-    }
-
-    public static java.util.List<String> getLateMixinsForLoader(java.util.Set<String> loadedCoreMods) {
-        return INSTANCE.getLateMixins(loadedCoreMods);
+    public MixinBuilder getBuilder() {
+        return builder;
     }
 }

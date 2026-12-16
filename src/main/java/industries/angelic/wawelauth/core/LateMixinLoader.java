@@ -5,6 +5,7 @@ import java.util.Set;
 
 import com.gtnewhorizon.gtnhmixins.ILateMixinLoader;
 import com.gtnewhorizon.gtnhmixins.LateMixin;
+import com.gtnewhorizon.gtnhmixins.builders.IMixins;
 
 import cpw.mods.fml.relauncher.FMLLaunchHandler;
 import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
@@ -22,10 +23,10 @@ public class LateMixinLoader implements ILateMixinLoader {
     }
 
     @Override
-    public List<String> getMixins(Set<String> loadedCoreMods) {
+    public List<String> getMixins(Set<String> loadedMods) {
         // Before Ears loads its renderer, which happens once mods are constructed.
         if (FMLLaunchHandler.side()
             .isClient()) EarsTransformerAccess.open();
-        return Mixins.getLateMixinsForLoader(loadedCoreMods);
+        return IMixins.getLateMixins(Mixins.class, loadedMods);
     }
 }
