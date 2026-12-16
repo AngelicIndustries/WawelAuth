@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.util.Session;
 
 import com.google.gson.JsonArray;
@@ -73,6 +74,8 @@ public class SessionBridge {
         .synchronizedMap(new WeakHashMap<>());
     private volatile AutomaticChoice automaticChoiceWithoutCapabilities;
     private static final long AUTOMATIC_CHOICE_TTL_NANOS = 5_000_000_000L;
+    /** The providers per server entry, for player faces in the server list, which ask every frame. */
+    private final Map<ServerData, ServerTrust> serverTrust = Collections.synchronizedMap(new WeakHashMap<>());
     private volatile List<ClientProvider> trustedProviders = Collections.emptyList();
     private volatile List<PublicKey> trustedKeys = Collections.emptyList();
     private final ConcurrentHashMap<String, GameProfile> profileCache = new ConcurrentHashMap<>();
@@ -257,6 +260,43 @@ public class SessionBridge {
     }
 
     /**
+     * The providers a connection to this server entry would trust, from its last ping: what joining it sets, with the
+     * account the entry is bound to or the one {@link #peekAccountForUnboundServer} picks. Empty when joining keeps
+     * the game's own session on a server without Wawel Auth, where the game finds skins itself.
+     */
+    public List<ClientProvider> trustedProvidersForServer(ServerData server) {
+        if (!(server instanceof IServerDataExt ext)) return Collections.emptyList();
+        ServerCapabilities capabilities = ext.getWawelCapabilities();
+        long accountId = ext.getWawelAccountId();
+        long writes = accountDAO.writes();
+        long defaultId = this.defaultAccountId;
+        long now = System.nanoTime();
+        ServerTrust cached = serverTrust.get(server);
+        if (cached != null && cached.capabilities == capabilities
+            && cached.accountId == accountId
+            && cached.writes == writes
+            && cached.defaultId == defaultId
+            && now - cached.readAtNanos < AUTOMATIC_CHOICE_TTL_NANOS) {
+            return cached.providers;
+        }
+
+        ClientAccount account = null;
+        if (accountId >= 0) {
+            account = accountDAO.findById(accountId);
+        } else {
+            AutomaticAccount automatic = peekAccountForUnboundServer(capabilities);
+            if (automatic != null) account = automatic.account;
+        }
+        ClientProvider provider = account == null ? null : providerDAO.findByName(account.getProviderName());
+
+        boolean advertised = capabilities != null && capabilities.isWawelAuthAdvertised();
+        List<ClientProvider> providers = provider == null && !advertised ? Collections.emptyList()
+            : Collections.unmodifiableList(buildConnectionTrustedProviders(provider, capabilities));
+        serverTrust.put(server, new ServerTrust(capabilities, accountId, writes, defaultId, now, providers));
+        return providers;
+    }
+
+    /**
      * Find a single local account matching server capabilities.
      * Returns account id if exactly one matches, -1 otherwise.
      */
@@ -381,6 +421,26 @@ public class SessionBridge {
             this.defaultId = defaultId;
             this.readAtNanos = readAtNanos;
             this.account = account;
+        }
+    }
+
+    private static final class ServerTrust {
+
+        final ServerCapabilities capabilities;
+        final long accountId;
+        final long writes;
+        final long defaultId;
+        final long readAtNanos;
+        final List<ClientProvider> providers;
+
+        ServerTrust(ServerCapabilities capabilities, long accountId, long writes, long defaultId, long readAtNanos,
+            List<ClientProvider> providers) {
+            this.capabilities = capabilities;
+            this.accountId = accountId;
+            this.writes = writes;
+            this.defaultId = defaultId;
+            this.readAtNanos = readAtNanos;
+            this.providers = providers;
         }
     }
 

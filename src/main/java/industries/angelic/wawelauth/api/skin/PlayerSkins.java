@@ -5,6 +5,7 @@ import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
 
@@ -72,6 +73,51 @@ public final class PlayerSkins {
             return null;
         }
         return skin;
+    }
+
+    /**
+     * Whether Wawel Auth picks where the skins of this server entry's players come from: when joining it would use
+     * one of its accounts, or the server runs Wawel Auth. Otherwise the game finds them itself, as without Wawel Auth.
+     * Cheap enough to ask every frame.
+     */
+    public static boolean picksServerSkins(ServerData server) {
+        WawelClient client = WawelClient.instance();
+        return client != null && !client.getSessionBridge()
+            .trustedProvidersForServer(server)
+            .isEmpty();
+    }
+
+    /**
+     * The skin for a player in this server entry's player list (its ping's player sample), from the providers joining
+     * it would trust. Null while that is looked up, for a profile without a skin or with a default skin, and when
+     * {@link #picksServerSkins} is false. Never blocks.
+     */
+    public static ResourceLocation serverListPlayer(ServerData server, GameProfile profile) {
+        if (server == null || profile == null || profile.getId() == null) return null;
+        WawelClient client = WawelClient.instance();
+        if (client == null) return null;
+        List<ClientProvider> providers = client.getSessionBridge()
+            .trustedProvidersForServer(server);
+        if (providers.isEmpty()) return null;
+        ResourceLocation skin = client.getTextureResolver()
+            .getSkinFromAnyProvider(profile.getId(), profile.getName(), providers);
+        if (skin == null || skin.equals(WawelTextureResolver.getDefaultSkin())
+            || skin.equals(WawelTextureResolver.getLegacyDefaultSkin())) {
+            return null;
+        }
+        return skin;
+    }
+
+    /**
+     * Whether Wawel Auth picks where the skins of players in the world come from: on a server that runs Wawel Auth,
+     * or joined with one of its accounts. Otherwise, on a server joined with the game's own session or in
+     * singleplayer, the game finds them itself. Cheap enough to ask every frame.
+     */
+    public static boolean picksWorldSkins() {
+        WawelClient client = WawelClient.instance();
+        return client != null && !client.getSessionBridge()
+            .getTrustedProviders()
+            .isEmpty();
     }
 
     /**
