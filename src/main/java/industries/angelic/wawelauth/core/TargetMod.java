@@ -11,12 +11,18 @@ public enum TargetMod implements ITargetMod {
     BETTER_QUESTING(new TargetModBuilder().setModId("betterquesting")
         .setTargetClass("betterquesting.network.handlers.NetNameSync")),
     CHAT_BUBBLES(new TargetModBuilder().setModId("chatbubbles")),
+    /** Found by class, as other forks have the same mod ID and other commands. */
+    DIMENSIONAL_DOORS(new TargetModBuilder().setTargetClass("org.dimdev.dimdoors.commands.CommandTeleportPlayer")),
     /** Found by class too, as Dynmap's builds use the mod IDs Dynmap and gtnh-web-map as well. */
     DYNMAP(new TargetModBuilder().setModId("dynmap")
         .setTargetClass("org.dynmap.PlayerFaces")),
     EARS(new TargetModBuilder().setModId("ears")),
     ET_FUTURUM(new TargetModBuilder().setModId("etfuturum")),
     FOAMFIX(new TargetModBuilder().setModId("foamfix")),
+    /** Found by class, as older versions have no teams. */
+    GTNHLIB_TEAMS(new TargetModBuilder().setTargetClass("com.gtnewhorizon.gtnhlib.teams.TeamCommandsUtils")),
+    OPENBLOCKS(new TargetModBuilder().setTargetClass("openblocks.common.tileentity.TileEntityGrave")),
+    OPENMODS(new TargetModBuilder().setTargetClass("openmods.utils.CommandUtils")),
     /** Found by class too, as some builds use the mod ID ServerUtilities. */
     SERVER_UTILITIES(new TargetModBuilder().setModId("serverutilities")
         .setTargetClass("serverutils.lib.data.Universe"));

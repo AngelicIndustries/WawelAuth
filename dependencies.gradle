@@ -111,6 +111,7 @@ dependencies {
 
     // Test
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.mojang:brigadier:1.0.18")
     // The cape creator's tests read their GIFs back with AngelLib's reader, as the game does.
     testImplementation(angelLibDependency)
 

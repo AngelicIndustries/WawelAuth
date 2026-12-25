@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.wawelserver;
 
 import java.util.UUID;
 
+import net.minecraft.command.PlayerNotFoundException;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.ServerConfigurationManager;
@@ -20,6 +21,19 @@ public final class ProviderQualifiedPlayerLookup {
         }
 
         return findOnlinePlayerByName(rawInput);
+    }
+
+    /**
+     * The online player a {@code name@provider} names. Never falls back to the bare name, which may be someone else.
+     *
+     * @throws PlayerNotFoundException if the provider or player is unknown, or the player is offline
+     */
+    public static EntityPlayerMP requireQualifiedPlayer(String qualifiedName) {
+        EntityPlayerMP player = findOnlinePlayer(FallbackWhitelistLookup.resolveQualifiedProfile(qualifiedName));
+        if (player == null) {
+            throw new PlayerNotFoundException("wawelauth.commands.online_player_not_found", qualifiedName);
+        }
+        return player;
     }
 
     public static EntityPlayerMP findOnlinePlayerByName(String rawInput) {

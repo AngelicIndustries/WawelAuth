@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.mixins.early.minecraft;
 
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
-import net.minecraft.command.PlayerNotFoundException;
 import net.minecraft.entity.player.EntityPlayerMP;
 
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,11 +22,6 @@ public abstract class MixinCommandBase {
             return;
         }
 
-        EntityPlayerMP player = ProviderQualifiedPlayerLookup.resolveOnlinePlayer(username);
-        if (player == null) {
-            throw new PlayerNotFoundException("wawelauth.commands.online_player_not_found", username);
-        }
-
-        cir.setReturnValue(player);
+        cir.setReturnValue(ProviderQualifiedPlayerLookup.requireQualifiedPlayer(username));
     }
 }

@@ -23,6 +23,8 @@ public enum Mixins implements IMixins {
             "minecraft.MixinCommandOp",
             "minecraft.MixinCommandDeOp",
             "minecraft.MixinCommandBanPlayer",
+            "minecraft.MixinCommandBanIp",
+            "minecraft.MixinCommandDirectLookup",
             "minecraft.MixinCommandPardonPlayer",
             "minecraft.MixinServerConfigurationManagerJoinSync",
             "minecraft.MixinTileEntitySkull",
@@ -95,6 +97,18 @@ public enum Mixins implements IMixins {
             "betterquesting.MixinQuestCommandBase",
             "betterquesting.MixinBQCommandAdmin",
             "betterquesting.MixinBQCopyProgress")),
+    GTNHLIB_TEAMS(new MixinBuilder("name@provider in GTNHLib's team commands").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.GTNHLIB_TEAMS)
+        .addServerMixins("gtnhlib.MixinTeamCommands", "gtnhlib.MixinTeamCommand", "gtnhlib.MixinTeamCommandsUtils")),
+    OPENMODS(new MixinBuilder("name@provider in OpenBlocks' commands").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.OPENMODS)
+        .addServerMixins("openmods.MixinCommandUtils")),
+    OPENBLOCKS(new MixinBuilder("OpenBlocks' graves belong to player IDs").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.OPENBLOCKS)
+        .addCommonMixins("openblocks.MixinTileEntityGrave")),
+    DIMENSIONAL_DOORS(new MixinBuilder("name@provider in Dimensional Doors' /dd-tp").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.DIMENSIONAL_DOORS)
+        .addServerMixins("dimdoors.MixinCommandTeleportPlayer")),
     ET_FUTURUM_ELYTRA(new MixinBuilder("Et Futurum's elytra only with a shown cape").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.ET_FUTURUM)
         .addClientMixins("etfuturum.MixinLayerBetterElytra")),
