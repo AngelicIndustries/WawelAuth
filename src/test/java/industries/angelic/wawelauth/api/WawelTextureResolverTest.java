@@ -31,6 +31,20 @@ public class WawelTextureResolverTest {
     }
 
     @Test
+    public void buildCacheKeyKeepsUnnamedProvidersSeparate() {
+        UUID profileId = UUID.fromString("12345678-1234-1234-1234-1234567890ab");
+
+        ClientProvider first = provider(null);
+        first.setSessionServerUrl("https://first.example/sessionserver");
+        ClientProvider second = provider(null);
+        second.setSessionServerUrl("https://second.example/sessionserver");
+
+        Assert.assertNotEquals(
+            WawelTextureResolver.buildCacheKey(first, profileId),
+            WawelTextureResolver.buildCacheKey(second, profileId));
+    }
+
+    @Test
     public void staleEntryCannotCompleteAfterInvalidation() {
         ThreadPoolExecutor executor = executor();
         try {

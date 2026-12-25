@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 
 import net.minecraft.util.ResourceLocation;
 
+import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
 
@@ -206,14 +207,15 @@ final class TextureResolverCache {
     }
 
     static String buildCacheKey(ClientProvider provider, UUID profileId) {
-        String providerName = provider.getName();
-        if (providerName == null || providerName.trim()
-            .isEmpty()) {
+        String providerName = StringUtil.trimToNull(provider.getName());
+        if (providerName == null) {
+            // Providers only the server told us about have no name, and there can be several
+            providerName = StringUtil.trimToNull(provider.getSessionServerUrl());
+        }
+        if (providerName == null) {
             providerName = "unknown";
         }
-        return providerName.trim()
-            .toLowerCase() + "|"
-            + profileId.toString();
+        return providerName.toLowerCase() + "|" + profileId.toString();
     }
 
     private ConcurrentHashMap<String, TextureEntry> entries(TextureKind kind) {
