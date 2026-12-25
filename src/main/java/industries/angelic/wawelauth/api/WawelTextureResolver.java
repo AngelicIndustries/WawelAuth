@@ -180,7 +180,7 @@ public class WawelTextureResolver {
             } catch (RuntimeException e) {
                 WawelAuth.LOG.warn(
                     "Provider '{}' texture lookup failed for {}: {}",
-                    provider != null ? provider.getName() : "unknown",
+                    provider != null ? provider.getLabel() : "unknown",
                     profile.getId(),
                     e.getMessage());
             }
@@ -328,7 +328,7 @@ public class WawelTextureResolver {
                 + " ("
                 + displayName
                 + ") from provider '"
-                + provider.getName()
+                + provider.getLabel()
                 + "'");
         final boolean requireSecure = !entry.allowUnsigned;
 
@@ -346,7 +346,7 @@ public class WawelTextureResolver {
                             + " for "
                             + profileId
                             + " from provider '"
-                            + provider.getName()
+                            + provider.getLabel()
                             + "': "
                             + e.getMessage());
                 } finally {
@@ -401,7 +401,7 @@ public class WawelTextureResolver {
             WawelAuth.LOG.warn(
                 "Rejected insecure texture for {} from provider '{}' (requireSecure={}): {}",
                 filled.getId(),
-                provider.getName(),
+                provider.getLabel(),
                 requireSecure,
                 e.getMessage());
             return Collections.emptyMap();
@@ -470,7 +470,7 @@ public class WawelTextureResolver {
             logFetchFailure(
                 cache.handleFetchFailureIfCurrent(entry),
                 "Provider '" + provider
-                    .getName() + "' returned no profile data for " + profileId + " (" + displayName + ")");
+                    .getLabel() + "' returned no profile data for " + profileId + " (" + displayName + ")");
             return;
         }
 

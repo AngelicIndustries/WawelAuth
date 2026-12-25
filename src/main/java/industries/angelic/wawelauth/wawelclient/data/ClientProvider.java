@@ -205,6 +205,12 @@ public class ClientProvider {
         return name;
     }
 
+    /** The name, or for a provider only the server told us about, which has none, its session server. */
+    public String getLabel() {
+        return name != null && !name.trim()
+            .isEmpty() ? name.trim() : sessionServerUrl;
+    }
+
     public void setName(String name) {
         this.name = name;
     }

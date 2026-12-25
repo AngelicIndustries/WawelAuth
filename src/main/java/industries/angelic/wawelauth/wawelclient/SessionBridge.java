@@ -619,9 +619,7 @@ public class SessionBridge {
             if (host == null) return false;
 
             // Always allow vanilla Mojang domains
-            for (String domain : VANILLA_SKIN_DOMAINS) {
-                if (host.endsWith(domain)) return true;
-            }
+            if (isVanillaDomain(host)) return true;
 
             // Check the active provider context
             ClientProvider provider = activeProviderContext.get();
@@ -792,10 +790,44 @@ public class SessionBridge {
         }
 
         addTrustedProvider(resolved, seen, buildEphemeralLocalProvider(capabilities));
+        List<ClientProvider> own = new ArrayList<>(resolved);
         for (ClientProvider provider : buildEphemeralAcceptedProviders(capabilities)) {
-            addTrustedProvider(resolved, seen, provider);
+            if (!isCoveredByOwnProvider(provider, own)) {
+                addTrustedProvider(resolved, seen, provider);
+            }
         }
         return resolved.isEmpty() ? Collections.emptyList() : resolved;
+    }
+
+    /**
+     * Whether a provider the server told us about is one we already have, so asking it too would only repeat lookups.
+     * One with a key or skin domains that ours lacks is kept, as the connection trusts those.
+     */
+    private static boolean isCoveredByOwnProvider(ClientProvider advertised, List<ClientProvider> ownProviders) {
+        String sessionUrl = WawelPingPayload.normalizeUrl(advertised.getSessionServerUrl());
+        if (sessionUrl == null) return false;
+
+        for (ClientProvider own : ownProviders) {
+            if (!sessionUrl.equalsIgnoreCase(WawelPingPayload.normalizeUrl(own.getSessionServerUrl()))) continue;
+
+            String key = advertised.getPublicKeyBase64();
+            if (key != null && !key.equals(own.getPublicKeyBase64())) continue;
+
+            // Mojang's skins only come from the domains that are always allowed, while servers list its API hosts too
+            if (isMojangProvider(own) || advertised.getSkinDomainList()
+                .stream()
+                .allMatch(domain -> isVanillaDomain(domain) || isHostInProviderDomains(domain, own))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isVanillaDomain(String host) {
+        for (String domain : VANILLA_SKIN_DOMAINS) {
+            if (host.endsWith(domain)) return true;
+        }
+        return false;
     }
 
     private static String extractHost(String rawUrl) {

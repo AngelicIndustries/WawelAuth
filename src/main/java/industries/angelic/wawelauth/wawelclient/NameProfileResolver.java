@@ -273,7 +273,7 @@ public final class NameProfileResolver {
         StringBuilder key = new StringBuilder(name.toLowerCase(Locale.ROOT));
         for (ClientProvider provider : providers) {
             key.append('|')
-                .append(provider.getName());
+                .append(provider.getLabel());
         }
         return key.toString();
     }

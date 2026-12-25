@@ -164,6 +164,91 @@ public class SessionBridgeTest {
             bridge.findAccountForUnboundServer(advertisedCapabilities("https://drasl.example/account")));
     }
 
+    @Test
+    public void advertisedProvidersWeAlreadyHaveAreNotAddedAgain() {
+        ClientProvider mojang = provider("Mojang", "https://authserver.mojang.com");
+        mojang.setSessionServerUrl("https://sessionserver.mojang.com");
+        mojang.setSkinDomains("[\"textures.minecraft.net\"]");
+        ClientProvider alpha = provider("Alpha", ALPHA_AUTH);
+        alpha.setSessionServerUrl(ALPHA_SESSION);
+        alpha.setPublicKeyBase64("alphaKey");
+        alpha.setSkinDomains("[\"alpha.example\"]");
+
+        List<ClientProvider> trusted = trusted(
+            new ClientProvider[] { mojang, alpha },
+            advertised(
+                "https://authserver.mojang.com",
+                "https://sessionserver.mojang.com",
+                null,
+                ".minecraft.net",
+                "api.minecraftservices.com"),
+            advertised(ALPHA_AUTH, ALPHA_SESSION + "/", "alphaKey", "alpha.example", "textures.minecraft.net"),
+            advertised(BETA_AUTH, "https://beta.example/sessionserver", null, "beta.example"));
+
+        Assert.assertEquals(3, trusted.size());
+        Assert.assertSame(mojang, trusted.get(0));
+        Assert.assertSame(alpha, trusted.get(1));
+        Assert.assertNull(
+            trusted.get(2)
+                .getName());
+        Assert.assertEquals(
+            "https://beta.example/sessionserver",
+            trusted.get(2)
+                .getLabel());
+    }
+
+    @Test
+    public void advertisedProviderWithMoreToTrustThanOursIsKept() {
+        ClientProvider alpha = provider("Alpha", ALPHA_AUTH);
+        alpha.setSessionServerUrl(ALPHA_SESSION);
+        alpha.setPublicKeyBase64("alphaKey");
+        alpha.setSkinDomains("[\"alpha.example\"]");
+        ClientProvider[] own = { alpha };
+
+        Assert.assertEquals(
+            2,
+            trusted(own, advertised(ALPHA_AUTH, ALPHA_SESSION, "alphaKey", "alpha.example", "cdn.example")).size());
+        Assert.assertEquals(2, trusted(own, advertised(ALPHA_AUTH, ALPHA_SESSION, "otherKey", "alpha.example")).size());
+        Assert.assertEquals(
+            2,
+            trusted(own, advertised(ALPHA_AUTH, "https://alpha.example/other", "alphaKey", "alpha.example")).size());
+    }
+
+    private static List<ClientProvider> trusted(ClientProvider[] own, JsonObject... advertised) {
+        InMemoryProviderDao providerDao = new InMemoryProviderDao();
+        for (ClientProvider provider : own) {
+            providerDao.create(provider);
+        }
+        JsonObject payload = new JsonObject();
+        JsonArray urls = new JsonArray();
+        JsonArray providers = new JsonArray();
+        for (JsonObject provider : advertised) {
+            urls.add(provider.get("authServerUrl"));
+            providers.add(provider);
+        }
+        payload.add("acceptedAuthServerUrls", urls);
+        payload.add("acceptedProviderDescriptors", providers);
+        return new SessionBridge(null, providerDao, new InMemoryAccountDao(), null, launcherSession("token"))
+            .buildConnectionTrustedProviders(null, ServerCapabilities.fromPayload(payload, System.currentTimeMillis()));
+    }
+
+    private static JsonObject advertised(String authUrl, String sessionUrl, String key, String... skinDomains) {
+        JsonObject provider = new JsonObject();
+        provider.addProperty("name", "from the server");
+        provider.addProperty("authServerUrl", authUrl);
+        provider.addProperty("sessionServerUrl", sessionUrl);
+        if (key != null) {
+            provider.addProperty("signaturePublickey", key);
+        }
+        JsonArray domains = new JsonArray();
+        for (String domain : skinDomains) {
+            domains.add(new JsonPrimitive(domain));
+        }
+        provider.add("skinDomains", domains);
+        return provider;
+    }
+
+    private static final String ALPHA_SESSION = "https://alpha.example/sessionserver";
     private static final String ALPHA_AUTH = "https://alpha.example/authserver";
     private static final String BETA_AUTH = "https://beta.example/authserver";
 
