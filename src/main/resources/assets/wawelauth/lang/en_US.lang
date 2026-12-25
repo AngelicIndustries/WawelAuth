@@ -405,6 +405,7 @@ wawelauth.commands.name_requires_online=Plain name '%s' only works while that ex
 wawelauth.commands.qualified_not_found=Could not resolve '%s'. Check the provider name and username.
 wawelauth.commands.list_entry_missing=No %s entry matches '%s'.
 wawelauth.commands.online_player_not_found=No online player matches '%s'.
+wawelauth.commands.team_name_shared=Several team members are called '%s'. Use name@provider.
 
 wawelauth.gui.skincustomization.button=Skin Customization...
 wawelauth.gui.skincustomization.title=Skin Layer Customization

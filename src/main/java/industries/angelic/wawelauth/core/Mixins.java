@@ -25,6 +25,7 @@ public enum Mixins implements IMixins {
             "minecraft.MixinCommandBanPlayer",
             "minecraft.MixinCommandBanIp",
             "minecraft.MixinCommandDirectLookup",
+            "minecraft.MixinCommandHandler",
             "minecraft.MixinCommandPardonPlayer",
             "minecraft.MixinServerConfigurationManagerJoinSync",
             "minecraft.MixinTileEntitySkull",

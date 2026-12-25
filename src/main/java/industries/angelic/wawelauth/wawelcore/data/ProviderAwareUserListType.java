@@ -9,5 +9,7 @@ public enum ProviderAwareUserListType {
     WHITELIST,
     BANS,
     FORGE_PLAYERS,
-    BETTER_QUESTING_PLAYERS
+    BETTER_QUESTING_PLAYERS,
+    /** Everyone who joined, with the provider they last joined with. */
+    JOINED_PLAYERS
 }

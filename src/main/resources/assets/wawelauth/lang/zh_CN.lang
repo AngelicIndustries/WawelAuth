@@ -405,6 +405,7 @@ wawelauth.commands.name_requires_online=仅当玩家“%s”在线时才能使�
 wawelauth.commands.qualified_not_found=无法解析“%s”。请检查认证服务器名称和用户名。
 wawelauth.commands.list_entry_missing=没有与“%s”匹配的 %s 条目。
 wawelauth.commands.online_player_not_found=没有在线玩家与“%s”匹配。
+wawelauth.commands.team_name_shared=有多名团队成员叫“%s”。请使用 name@认证服务器。
 
 wawelauth.gui.skincustomization.button=自定义皮肤…
 wawelauth.gui.skincustomization.title=自定义皮肤

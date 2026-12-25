@@ -23,6 +23,7 @@ import industries.angelic.wawelauth.wawelcore.skin.SkinPartsServerHandler;
 import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
 import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
 import industries.angelic.wawelauth.wawelserver.CommandWawelAuth;
+import industries.angelic.wawelauth.wawelserver.JoinedPlayerProviders;
 import industries.angelic.wawelauth.wawelserver.ServerStartup;
 import industries.angelic.wawelauth.wawelserver.WawelPingServerHooks;
 import industries.angelic.wawelauth.wawelserver.WawelServer;
@@ -42,6 +43,7 @@ public class CommonProxy {
         PacketHandler.init();
         ServerTaskScheduler.register();
         SkinPartsServerHandler.register();
+        JoinedPlayerProviders.register();
         WawelAuth.LOG.info("I am Wawel Auth at version {}", Tags.VERSION);
     }
 
