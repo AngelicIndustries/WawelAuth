@@ -60,8 +60,6 @@ public class ClientDatabase extends SqliteDatabase {
             migrateToV6();
         }
 
-        // Future: if (version < 4) { migrateToV4(); }
-
         execute(conn -> {
             try (Statement stmt = conn.createStatement()) {
                 stmt.execute("PRAGMA user_version = " + CURRENT_VERSION);

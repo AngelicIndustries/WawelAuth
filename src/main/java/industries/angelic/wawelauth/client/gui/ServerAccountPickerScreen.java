@@ -85,9 +85,6 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
     private static final int TITLE_WIDTH_OFFSET = CONTENT_WIDTH_OFFSET - CLOSE_BUTTON_SIZE - 4;
     private static final IDrawable CLOSE_ICON = closeIcon(() -> WawelAuthStyle.TEXT_BUTTON_IDLE);
     private static final IDrawable CLOSE_ICON_HOVER = closeIcon(() -> WawelAuthStyle.TEXT_PRIMARY);
-    private static final int PICKER_PANEL_HEIGHT_SINGLEPLAYER = 204;
-    private static final int PICKER_PANEL_HEIGHT_SERVER_ONLY = 202;
-    private static final int PICKER_PANEL_HEIGHT_SERVER_WITH_LOCAL_AUTH = 246;
 
     /**
      * ModularScreen's constructor calls buildUI() immediately, before subclass

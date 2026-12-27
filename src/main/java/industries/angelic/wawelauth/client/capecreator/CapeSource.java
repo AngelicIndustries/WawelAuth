@@ -4,7 +4,6 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.Locale;
 
 import javax.imageio.ImageIO;
 
@@ -90,10 +89,5 @@ public final class CapeSource {
             && data[3] == '8'
             && (data[4] == '7' || data[4] == '9')
             && data[5] == 'a';
-    }
-
-    static boolean isGifName(String name) {
-        return name != null && name.toLowerCase(Locale.ROOT)
-            .endsWith(".gif");
     }
 }

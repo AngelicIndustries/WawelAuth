@@ -1060,7 +1060,6 @@ public class ProviderRegistry {
         private String authServerUrl;
         private String sessionServerUrl;
         private String servicesUrl;
-        private Integer cacheTtlSeconds;
         private String msAuthorizeUrl;
         private String msTokenUrl;
         private String xblAuthUrl;
@@ -1081,7 +1080,6 @@ public class ProviderRegistry {
             definition.authServerUrl = optionalString(json, "authServerUrl");
             definition.sessionServerUrl = optionalString(json, "sessionServerUrl");
             definition.servicesUrl = optionalString(json, "servicesUrl");
-            definition.cacheTtlSeconds = optionalInteger(json, "cacheTtlSeconds");
             definition.msAuthorizeUrl = optionalString(json, "msAuthorizeUrl");
             definition.msTokenUrl = optionalString(json, "msTokenUrl");
             definition.xblAuthUrl = optionalString(json, "xblAuthUrl");
@@ -1132,22 +1130,6 @@ public class ProviderRegistry {
                 return values;
             } catch (Exception e) {
                 return Collections.emptyList();
-            }
-        }
-
-        private static Integer optionalInteger(JsonObject json, String field) {
-            if (json == null || field == null
-                || !json.has(field)
-                || json.get(field)
-                    .isJsonNull()) {
-                return null;
-            }
-            try {
-                return Integer.valueOf(
-                    json.get(field)
-                        .getAsInt());
-            } catch (Exception e) {
-                return null;
             }
         }
     }
