@@ -7,16 +7,9 @@ import java.util.regex.Pattern;
 
 import com.gtnewhorizon.gtnhlib.config.Config;
 
-/**
- * Client-side configuration for account manager behavior (provider defaults,
- * upload policy, etc).
- */
+/** Client settings for account management and server connections. */
 @Config(modid = "wawelauth", category = "client", configSubDirectory = "wawelauth")
 public class ClientConfig {
-
-    @Config.Comment("Provider name to auto-select when none is chosen. Empty = ask user.")
-    @Config.DefaultString("")
-    public static String defaultProvider = "";
 
     @Config.Comment("Regex patterns matched against provider name/API root. Skin upload is disabled for matches, even where the provider offers it. Which providers offer it is detected.")
     @Config.DefaultStringList({})
@@ -128,17 +121,6 @@ public class ClientConfig {
             }
         }
         return result;
-    }
-
-    /**
-     * Returns the default provider, or null if empty/blank.
-     */
-    public static String getDefaultProviderOrNull() {
-        if (defaultProvider == null || defaultProvider.trim()
-            .isEmpty()) {
-            return null;
-        }
-        return defaultProvider;
     }
 
     /**
