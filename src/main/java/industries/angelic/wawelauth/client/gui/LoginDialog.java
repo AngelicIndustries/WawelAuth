@@ -1,11 +1,6 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.EnumSet;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-
-import net.minecraft.client.Minecraft;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
@@ -23,9 +18,10 @@ import com.cleanroommc.modularui.widgets.layout.Row;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.angellib.util.GuiText;
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.ClipboardHelper;
-import industries.angelic.wawelauth.wawelclient.AccountManager;
+import industries.angelic.wawelauth.client.auth.AccountForm;
+import industries.angelic.wawelauth.client.auth.LoginFlow;
+import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -43,31 +39,33 @@ public final class LoginDialog {
     private static final int BUTTON_TEXT_MAX_WIDTH = 56;
     private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - ROOT_PADDING * 2 - 4;
 
-    private final Consumer<ClientAccount> onResult;
     private final IPanelHandler panelHandler;
     private String providerName;
-    private String initialMessage;
+    private boolean afterRegister;
     private String initialUsername;
 
     private LoginDialog(ModularPanel parentPanel, Consumer<ClientAccount> onResult) {
-        this.onResult = onResult;
         this.panelHandler = IPanelHandler.simple(parentPanel, (parent, player) -> {
             String provider = this.providerName != null ? this.providerName : "";
             String providerLabel = ProviderDisplayName.displayName(provider);
-            AccountManager manager = WawelClient.instance()
-                .getAccountManager();
-            EnumSet<LoginMethod> methods = manager.loginMethods(provider);
-            boolean supportsMicrosoftLogin = methods.contains(LoginMethod.MICROSOFT);
-            boolean supportsProviderOAuth = methods.contains(LoginMethod.OAUTH);
-            boolean supportsPassword = methods.contains(LoginMethod.PASSWORD);
-            boolean offlineAccountLogin = methods.contains(LoginMethod.OFFLINE);
-            boolean showForm = offlineAccountLogin || supportsPassword;
-            boolean focusPassword = this.initialUsername != null && !this.initialUsername.trim()
-                .isEmpty() && supportsPassword;
-            boolean[] cancelled = { false };
-            Dialog<ClientAccount> dialog = new Dialog<>("wawelauth_login", this.onResult);
+            AccountLogins logins = new AccountLogins(
+                WawelClient.instance()
+                    .getAccountManager());
+            Dialog<Long> dialog = new Dialog<>(
+                "wawelauth_login",
+                id -> { if (onResult != null) onResult.accept(id == null ? null : logins.resolve(provider, id)); });
+            FormStatus status = new FormStatus();
+            if (afterRegister) status.message("wawelauth.gui.login.status.after_register", AccountForm.Tone.SUCCESS);
+            LoginFlow flow = new LoginFlow(provider, logins, FormStatus::dispatch, status, dialog::closeWith);
             dialog.setCloseOnOutOfBoundsClick(false);
-            dialog.onCloseAction(() -> cancelled[0] = true);
+            dialog.onCloseAction(flow::close);
+
+            boolean supportsMicrosoftLogin = flow.supports(LoginMethod.MICROSOFT);
+            boolean supportsProviderOAuth = flow.supports(LoginMethod.OAUTH);
+            boolean supportsPassword = flow.supports(LoginMethod.PASSWORD);
+            boolean offlineAccountLogin = flow.supports(LoginMethod.OFFLINE);
+            boolean showForm = flow.showForm();
+            boolean focusPassword = initialUsername != null && !initialUsername.isEmpty() && supportsPassword;
 
             TabTextFieldWidget usernameField = new TabTextFieldWidget();
             usernameField.hintText(GuiText.tr("wawelauth.gui.common.username"));
@@ -82,13 +80,6 @@ public final class LoginDialog {
                 GuiFocus.focusAfterOpen(focusPassword ? passwordField.focusTarget() : usernameField);
             }
 
-            String initMsg = this.initialMessage;
-            String[] errorText = { initMsg != null ? initMsg : "" };
-            boolean[] isError = { initMsg == null };
-            boolean[] isNeutralStatus = { false };
-            boolean[] busy = { false };
-            String[] oauthDeviceCode = { null };
-
             ButtonWidget<?> loginBtn = new ButtonWidget<>();
             ButtonWidget<?> cancelBtn = new ButtonWidget<>();
             ButtonWidget<?> oauthBtn = new ButtonWidget<>();
@@ -96,70 +87,18 @@ public final class LoginDialog {
 
             cancelBtn.size(64, BUTTON_HEIGHT)
                 .onMousePressed(mouseButton -> {
-                    // Disarm any in-flight auth completion so a late success
-                    // cannot fire the result consumer of a dismissed dialog.
-                    cancelled[0] = true;
+                    flow.close();
                     dialog.closeWith(null);
                     return true;
                 });
             WawelAuthStyle.textButton(cancelBtn, BUTTON_TEXT_MAX_WIDTH, "wawelauth.gui.common.cancel");
 
-            BiConsumer<ClientAccount, Throwable> completeLogin = (account, err) -> Minecraft.getMinecraft()
-                .func_152344_a(() -> {
-                    if (cancelled[0]) return;
-                    busy[0] = false;
-                    isNeutralStatus[0] = false;
-                    oauthDeviceCode[0] = null;
-                    if (err != null) {
-                        Throwable cause = err.getCause() != null ? err.getCause() : err;
-                        isError[0] = true;
-                        errorText[0] = cause.getMessage();
-                        WawelAuth.debug("Login failed: " + cause.getMessage());
-                    } else {
-                        dialog.closeWith(account);
-                    }
-                });
-
-            Runnable doLogin = () -> {
-                if (busy[0]) return;
-                isError[0] = true;
-                isNeutralStatus[0] = false;
-                oauthDeviceCode[0] = null;
-
-                if (provider.isEmpty()) {
-                    errorText[0] = GuiText.tr("wawelauth.gui.login.error.no_provider");
-                    return;
-                }
-
-                String username = usernameField.getText()
-                    .trim();
-                String password = passwordField.getText();
-
-                if (username.isEmpty()) {
-                    errorText[0] = GuiText.tr("wawelauth.gui.login.error.username_required");
-                    return;
-                }
-                if (supportsPassword && password.isEmpty()) {
-                    errorText[0] = GuiText.tr("wawelauth.gui.login.error.password_required");
-                    return;
-                }
-
-                busy[0] = true;
-                isError[0] = false;
-                isNeutralStatus[0] = true;
-                errorText[0] = GuiText.tr(
-                    offlineAccountLogin ? "wawelauth.gui.login.status.creating_offline"
-                        : "wawelauth.gui.login.status.authenticating");
-
-                manager.authenticate(provider, username, password)
-                    .whenComplete(completeLogin);
-            };
-
+            Runnable doLogin = () -> flow.submit(usernameField.getText(), passwordField.getText());
             usernameField.onEnterPressed(doLogin);
             passwordField.onEnterPressed(doLogin);
 
             loginBtn.size(64, BUTTON_HEIGHT)
-                .setEnabledIf(widget -> !busy[0])
+                .setEnabledIf(widget -> flow.ready())
                 .onMousePressed(mouseButton -> {
                     doLogin.run();
                     return true;
@@ -169,71 +108,29 @@ public final class LoginDialog {
                 BUTTON_TEXT_MAX_WIDTH,
                 offlineAccountLogin ? "wawelauth.gui.common.add" : "wawelauth.gui.common.login");
 
-            Runnable startOauthLogin = () -> {
-                if (cancelled[0] || busy[0]) return;
-                isError[0] = false;
-                isNeutralStatus[0] = true;
-                oauthDeviceCode[0] = null;
-
-                if (!supportsMicrosoftLogin && !supportsProviderOAuth) {
-                    isError[0] = true;
-                    isNeutralStatus[0] = false;
-                    errorText[0] = GuiText.tr("wawelauth.gui.login.error.oauth_only");
-                    return;
-                }
-
-                busy[0] = true;
-                errorText[0] = GuiText.tr(
-                    supportsMicrosoftLogin ? "wawelauth.gui.login.status.microsoft_opening"
-                        : "wawelauth.gui.login.status.oauth_opening");
-
-                Consumer<String> progress = status -> Minecraft.getMinecraft()
-                    .func_152344_a(() -> {
-                        if (cancelled[0] || !busy[0]) return;
-                        isError[0] = false;
-                        isNeutralStatus[0] = true;
-                        errorText[0] = status;
-                    });
-                Consumer<String> showCode = code -> Minecraft.getMinecraft()
-                    .func_152344_a(() -> {
-                        if (cancelled[0] || !busy[0]) return;
-                        oauthDeviceCode[0] = code == null || code.trim()
-                            .isEmpty() ? null : code.trim();
-                    });
-                CompletableFuture<ClientAccount> login = supportsMicrosoftLogin
-                    ? manager.authenticateMicrosoft(provider, progress)
-                    : manager.authenticateOAuth(
-                        provider,
-                        usernameField.getText()
-                            .trim(),
-                        progress,
-                        showCode);
-                login.whenComplete(completeLogin);
-            };
-
             oauthBtn.size(76, BUTTON_HEIGHT)
-                .setEnabledIf(widget -> !busy[0])
+                .setEnabledIf(widget -> flow.ready())
                 .onMousePressed(mouseButton -> {
-                    startOauthLogin.run();
+                    flow.browser(usernameField.getText());
                     return true;
                 });
             WawelAuthStyle.textButton(oauthBtn, 68, "wawelauth.gui.common.oauth");
 
             copyBtn.size(56, BUTTON_HEIGHT)
-                .setEnabledIf(widget -> oauthDeviceCode[0] != null)
+                .setEnabledIf(widget -> status.deviceCode() != null)
                 .onMousePressed(mouseButton -> {
-                    if (oauthDeviceCode[0] == null) {
+                    if (status.deviceCode() == null) {
                         return true;
                     }
                     ClipboardHelper.copyToClipboard(
-                        oauthDeviceCode[0],
+                        status.deviceCode(),
                         GuiText.tr("wawelauth.gui.login.status.oauth_code_copied"));
                     return true;
                 });
             WawelAuthStyle.textButton(copyBtn, 48, "wawelauth.gui.common.copy");
             copyBtn.tooltipDynamic(tooltip -> {
-                if (oauthDeviceCode[0] != null) {
-                    tooltip.addLine(IKey.str(oauthDeviceCode[0]));
+                if (status.deviceCode() != null) {
+                    tooltip.addLine(IKey.str(status.deviceCode()));
                 }
             });
             copyBtn.tooltipAutoUpdate(true);
@@ -247,17 +144,17 @@ public final class LoginDialog {
             if (showForm) {
                 buttonRow.child(
                     new Widget<>().size(8, BUTTON_HEIGHT)
-                        .setEnabledIf(widget -> !busy[0]))
+                        .setEnabledIf(widget -> flow.ready()))
                     .child(loginBtn);
             }
             if (supportsProviderOAuth) {
                 buttonRow.child(
                     new Widget<>().size(8, BUTTON_HEIGHT)
-                        .setEnabledIf(widget -> !busy[0]))
+                        .setEnabledIf(widget -> flow.ready()))
                     .child(oauthBtn);
                 buttonRow.child(
                     new Widget<>().size(8, BUTTON_HEIGHT)
-                        .setEnabledIf(widget -> oauthDeviceCode[0] != null))
+                        .setEnabledIf(widget -> status.deviceCode() != null))
                     .child(copyBtn);
             }
 
@@ -306,25 +203,7 @@ public final class LoginDialog {
             }
 
             root.child(new Widget<>().size(1, 8));
-            root.child(
-                new TextWidget<>(
-                    IKey.dynamic(
-                        () -> GuiText
-                            .ellipsizeToPixelWidth(errorText[0] != null ? errorText[0] : "", STATUS_MAX_WIDTH_PX)))
-                                .tooltipDynamic(tooltip -> {
-                                    String fullText = errorText[0];
-                                    if (fullText != null
-                                        && !GuiText.ellipsizeToPixelWidth(fullText, STATUS_MAX_WIDTH_PX)
-                                            .equals(fullText)) {
-                                        tooltip.addLine(IKey.str(fullText));
-                                    }
-                                })
-                                .tooltipAutoUpdate(true)
-                                .color(
-                                    () -> isNeutralStatus[0] ? WawelAuthStyle.TEXT_SECONDARY
-                                        : isError[0] ? WawelAuthStyle.DANGER : WawelAuthStyle.SUCCESS)
-                                .widthRel(1.0f)
-                                .height(12))
+            root.child(status.widget(STATUS_MAX_WIDTH_PX))
                 .child(new Widget<>().size(1, 10))
                 .child(buttonRow);
 
@@ -336,11 +215,7 @@ public final class LoginDialog {
                         : (offlineAccountLogin ? OFFLINE_DIALOG_HEIGHT : PASSWORD_DIALOG_HEIGHT))
                 .child(root);
 
-            if (supportsMicrosoftLogin) {
-                Minecraft.getMinecraft()
-                    .func_152344_a(startOauthLogin);
-            }
-
+            FormStatus.dispatch(flow::opened);
             return dialog;
         }, true);
     }
@@ -351,7 +226,7 @@ public final class LoginDialog {
 
     public void open(String providerName, String username) {
         this.providerName = providerName;
-        this.initialMessage = null;
+        this.afterRegister = false;
         this.initialUsername = username != null ? username.trim() : null;
         this.panelHandler.deleteCachedPanel();
         this.panelHandler.openPanel();
@@ -363,7 +238,7 @@ public final class LoginDialog {
 
     public void openAfterRegister(String providerName) {
         this.providerName = providerName;
-        this.initialMessage = GuiText.tr("wawelauth.gui.login.status.after_register");
+        this.afterRegister = true;
         this.initialUsername = null;
         this.panelHandler.deleteCachedPanel();
         this.panelHandler.openPanel();

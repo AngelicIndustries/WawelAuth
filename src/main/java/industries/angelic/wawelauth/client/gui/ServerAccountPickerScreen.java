@@ -210,15 +210,16 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             : null;
 
         LoginDialog loginDialog = LoginDialog.attach(panel, account -> {
-            if (picker.isOpen() && account != null
+            if (isActive() && picker.isOpen()
+                && account != null
                 && account.getProviderName()
                     .equals(trustedLocalProviderName)) {
                 select(PickerTarget.row(account, null), true);
             }
         });
-        RegisterDialog registerDialog = RegisterDialog.attach(panel, success -> {
-            if (picker.isOpen() && Boolean.TRUE.equals(success) && trustedLocalProviderName != null) {
-                loginDialog.openAfterRegister(trustedLocalProviderName);
+        RegisterDialog registerDialog = RegisterDialog.onRegistered(panel, provider -> {
+            if (isActive() && picker.isOpen() && provider.equals(trustedLocalProviderName)) {
+                loginDialog.openAfterRegister(provider);
             }
         });
 

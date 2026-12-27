@@ -591,16 +591,14 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             }
         });
         loginDialog = LoginDialog.attach(mainPanel, account -> {
-            if (account != null) {
+            if (account != null && isCurrentProvider(account.getProviderName())) {
                 selectAccount(account);
                 rebuildAccountList();
             }
         });
-        registerDialog = RegisterDialog.attach(mainPanel, success -> {
-            if (Boolean.TRUE.equals(success) && state.selectedProvider != null) {
-                loginDialog.openAfterRegister(state.selectedProvider.getName());
-            }
-        });
+        registerDialog = RegisterDialog.onRegistered(
+            mainPanel,
+            provider -> { if (isCurrentProvider(provider)) loginDialog.openAfterRegister(provider); });
         providerDialogs = new AccountManagerProviderDialogs(state, () -> {
             state.selectedAccount = null;
             clearPreview();
@@ -1511,6 +1509,10 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             int iconY = y + (height - iconHeight) / 2 + offsetY;
             icon.draw(context, iconX, iconY, iconWidth, iconHeight, widgetTheme);
         };
+    }
+
+    private boolean isCurrentProvider(String provider) {
+        return isActive() && state.selectedProvider != null && provider.equals(state.selectedProvider.getName());
     }
 
     private void handlePrimaryLoginAction() {

@@ -256,6 +256,23 @@ public class AccountManagerTest {
     }
 
     @Test
+    public void loginResultResolvesOnlyWhileTheSavedRowStillBelongsToTheProvider() throws Exception {
+        String offline = BuiltinProviders.OFFLINE_PROVIDER_NAME;
+        providers.provider.setName(offline);
+        AccountLogins logins = new AccountLogins(manager);
+        long id = logins.authenticate(offline, "Player", "")
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertEquals(
+            "Player",
+            logins.resolve(offline, id)
+                .getProfileName());
+        Assert.assertNull(logins.resolve("Alpha", id));
+        accounts.delete(id);
+        Assert.assertNull(logins.resolve(offline, id));
+        Assert.assertTrue(http.urls.isEmpty());
+    }
+
+    @Test
     public void offlineSignInKeepsLocalTexturesWithoutNetworkRequests() throws Exception {
         String offline = BuiltinProviders.OFFLINE_PROVIDER_NAME;
         providers.provider.setName(offline);

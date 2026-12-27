@@ -519,8 +519,21 @@ val compilePortablePicker = tasks.register<JavaCompile>("compilePortablePicker")
     destinationDirectory.set(layout.buildDirectory.dir("portablePicker"))
 }
 
+val compilePortableForms = tasks.register<JavaCompile>("compilePortableForms") {
+    source(mainSourceSet.java.matching {
+        include("industries/angelic/wawelauth/client/auth/**")
+        include("industries/angelic/wawelauth/wawelclient/LoginMethod.java")
+        include("industries/angelic/wawelauth/wawelcore/data/AccountActions.java")
+        include("industries/angelic/wawelauth/wawelcore/config/RegistrationPolicy.java")
+    })
+    classpath = files()
+    options.annotationProcessorPath = files()
+    options.release.set(8)
+    destinationDirectory.set(layout.buildDirectory.dir("portableForms"))
+}
+
 tasks.named("check").configure {
-    dependsOn(compilePortablePicker)
+    dependsOn(compilePortablePicker, compilePortableForms)
     dependsOn(verifyCurseForgeJars, verifyDistributionJars)
 }
 
