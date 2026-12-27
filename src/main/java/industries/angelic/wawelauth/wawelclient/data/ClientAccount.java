@@ -49,8 +49,7 @@ public class ClientAccount {
     private String accessToken;
 
     /**
-     * Optional Microsoft OAuth refresh token.
-     * Present for Microsoft-backed Mojang accounts, null otherwise.
+     * Refresh token for a Microsoft or provider OAuth login. Absent on password and launcher sessions.
      */
     private String refreshToken;
 

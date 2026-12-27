@@ -2,10 +2,10 @@ package industries.angelic.wawelauth.wawelclient;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -13,9 +13,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
+import java.util.function.Function;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import industries.angelic.angellib.util.StringUtil;
@@ -25,8 +24,8 @@ import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilHttpClient;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
+import industries.angelic.wawelauth.wawelclient.oauth.DeviceOAuthClient;
 import industries.angelic.wawelauth.wawelclient.oauth.MicrosoftOAuthClient;
-import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClient;
 import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
 import industries.angelic.wawelauth.wawelclient.storage.ClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
@@ -38,8 +37,7 @@ import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 /**
  * Core service managing client-side accounts and their token lifecycle.
  * <p>
- * Handles: authenticate, validate, refresh, offline degradation,
- * background token refresh with exponential backoff.
+ * Coordinates login, storage and background validation. Protocol handlers update the account under its lock.
  * <p>
  * All network-touching methods return {@link CompletableFuture} and run on
  * a background thread. Synchronous methods (local DB only) are safe to call
@@ -47,8 +45,6 @@ import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
  */
 public class AccountManager {
 
-    private static final Pattern OFFLINE_ACCOUNT_NAME_PATTERN = Pattern.compile("^[A-Za-z0-9_]{1,16}$");
-    private static final String OFFLINE_ACCESS_TOKEN_PREFIX = "offline:";
     private static final long STALE_THRESHOLD_MS = 25 * 60_000; // 25 minutes
     private static final long CHECK_INTERVAL_SECONDS = 60;
     private static final long UNVERIFIED_RETRY_INTERVAL_MS = 30_000; // retry quickly after offline startup
@@ -57,7 +53,9 @@ public class AccountManager {
     private final ClientAccountDAO accountDAO;
     private final ClientProviderDAO providerDAO;
     private final YggdrasilHttpClient httpClient;
-    private final MicrosoftOAuthClient microsoftOAuthClient;
+    private final YggdrasilSession yggdrasil;
+    private final OAuthSession microsoft;
+    private final Function<String, DeviceOAuthClient> providerOAuth;
     private final ScheduledExecutorService scheduler;
 
     /**
@@ -80,10 +78,17 @@ public class AccountManager {
 
     public AccountManager(ClientAccountDAO accountDAO, ClientProviderDAO providerDAO, YggdrasilHttpClient httpClient) {
 
+        this(accountDAO, providerDAO, httpClient, new MicrosoftOAuthClient(), ProviderOAuthClients::resolve);
+    }
+
+    AccountManager(ClientAccountDAO accountDAO, ClientProviderDAO providerDAO, YggdrasilHttpClient httpClient,
+        MicrosoftOAuthClient microsoft, Function<String, DeviceOAuthClient> providerOAuth) {
         this.accountDAO = accountDAO;
         this.providerDAO = providerDAO;
         this.httpClient = httpClient;
-        this.microsoftOAuthClient = new MicrosoftOAuthClient();
+        this.yggdrasil = new YggdrasilSession(httpClient);
+        this.microsoft = new OAuthSession.Microsoft(microsoft);
+        this.providerOAuth = providerOAuth;
         this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "WawelAuth-TokenRefresh");
             t.setDaemon(true);
@@ -135,8 +140,15 @@ public class AccountManager {
         CompletableFuture<ClientAccount> future = new CompletableFuture<>();
         scheduler.submit(() -> {
             try {
-                ClientAccount result = doAuthenticate(providerName, username, password);
-                future.complete(result);
+                ClientProvider provider = requireProvider(providerName);
+                EnumSet<LoginMethod> methods = loginMethods(provider.getName());
+                if (methods.contains(LoginMethod.OFFLINE)) {
+                    future.complete(saveLogin(OfflineAccount.create(username), LoginMethod.OFFLINE));
+                } else if (methods.contains(LoginMethod.PASSWORD)) {
+                    future.complete(saveLogin(yggdrasil.login(provider, username, password), LoginMethod.PASSWORD));
+                } else {
+                    throw new IllegalArgumentException("Password login is unavailable for this provider.");
+                }
             } catch (Exception e) {
                 future.completeExceptionally(e);
             }
@@ -387,18 +399,7 @@ public class AccountManager {
      * while waiting for user interaction in the browser.
      */
     public CompletableFuture<ClientAccount> authenticateMicrosoft(String providerName, Consumer<String> statusSink) {
-        CompletableFuture<ClientAccount> future = new CompletableFuture<>();
-        Thread worker = new Thread(() -> {
-            try {
-                ClientAccount result = doAuthenticateMicrosoft(providerName, statusSink);
-                future.complete(result);
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
-        }, "WawelAuth-MicrosoftLogin");
-        worker.setDaemon(true);
-        worker.start();
-        return future;
+        return interactiveLogin(LoginMethod.MICROSOFT, providerName, null, statusSink, null);
     }
 
     public CompletableFuture<ClientAccount> authenticateOAuth(String providerName, String loginHint,
@@ -408,15 +409,33 @@ public class AccountManager {
 
     public CompletableFuture<ClientAccount> authenticateOAuth(String providerName, String loginHint,
         Consumer<String> statusSink, Consumer<String> deviceCodeSink) {
+        return interactiveLogin(LoginMethod.OAUTH, providerName, loginHint, statusSink, deviceCodeSink);
+    }
+
+    private CompletableFuture<ClientAccount> interactiveLogin(LoginMethod method, String providerName, String hint,
+        Consumer<String> status, Consumer<String> deviceCode) {
         CompletableFuture<ClientAccount> future = new CompletableFuture<>();
         Thread worker = new Thread(() -> {
             try {
-                ClientAccount result = doAuthenticateOAuth(providerName, loginHint, statusSink, deviceCodeSink);
-                future.complete(result);
+                ClientProvider provider = applyRuntimeProviderOverrides(requireProvider(providerName));
+                OAuthSession session = interactiveSession(method, provider);
+                if (session == null) {
+                    throw new IllegalArgumentException(
+                        method + " login is not supported for provider: " + providerName);
+                }
+                ClientAccount account = new ClientAccount();
+                account.setProviderName(providerName);
+                session.login(
+                    provider,
+                    account,
+                    hint,
+                    status != null ? status : s -> {},
+                    deviceCode != null ? deviceCode : s -> {});
+                future.complete(saveLogin(account, method));
             } catch (Exception e) {
                 future.completeExceptionally(e);
             }
-        }, "WawelAuth-ProviderOAuthLogin");
+        }, method == LoginMethod.MICROSOFT ? "WawelAuth-MicrosoftLogin" : "WawelAuth-ProviderOAuthLogin");
         worker.setDaemon(true);
         worker.start();
         return future;
@@ -430,13 +449,7 @@ public class AccountManager {
         CompletableFuture<AccountStatus> future = new CompletableFuture<>();
         scheduler.submit(() -> {
             try {
-                ClientAccount account = accountDAO.findById(id);
-                if (account == null) {
-                    future.completeExceptionally(new IllegalArgumentException("Account not found: " + id));
-                    return;
-                }
-                AccountStatus status = doValidateOrRefresh(account);
-                future.complete(status);
+                future.complete(validateOrRefresh(id, null).getStatus());
             } catch (Exception e) {
                 future.completeExceptionally(e);
             }
@@ -464,11 +477,7 @@ public class AccountManager {
                     ClientProvider provider = providerDAO.findByName(account.getProviderName());
                     if (provider != null && !BuiltinProviders.isOfflineProvider(provider.getName())
                         && account.ownsSession()) {
-                        String token = account.getAccessToken();
-                        JsonObject body = new JsonObject();
-                        body.addProperty("accessToken", token);
-                        body.addProperty("clientToken", account.getClientToken());
-                        httpClient.postJson(provider, provider.authUrl("/invalidate"), body);
+                        yggdrasil.invalidate(provider, account);
                     }
                 } catch (Exception e) {
                     WawelAuth.debug("Failed to invalidate token on server (non-fatal): " + e.getMessage());
@@ -714,7 +723,7 @@ public class AccountManager {
             WawelAuth.debug("Validating " + accounts.size() + " accounts on startup");
             for (ClientAccount account : accounts) {
                 try {
-                    doValidateOrRefresh(account);
+                    validateOrRefresh(account.getId(), null);
                 } catch (Exception e) {
                     WawelAuth.LOG.warn(
                         "Error validating account {} ({}): {}",
@@ -753,14 +762,14 @@ public class AccountManager {
                         long delay = UNVERIFIED_RETRY_INTERVAL_MS;
                         long elapsed = now - account.getLastRefreshAttemptAt();
                         if (elapsed >= delay) {
-                            doValidateOrRefresh(account);
+                            validateOrRefresh(account.getId(), null);
                         }
                         continue;
                     }
 
                     // VALID or REFRESHED: check if stale
                     if ((now - account.getLastValidatedAt()) > STALE_THRESHOLD_MS) {
-                        doValidateOrRefresh(account);
+                        validateOrRefresh(account.getId(), null);
                     }
                 } catch (Exception e) {
                     WawelAuth.debug("Error in periodic check for account " + account.getId() + ": " + e.getMessage());
@@ -775,219 +784,70 @@ public class AccountManager {
     // Token lifecycle
     // =========================================================================
 
-    private ClientAccount doAuthenticate(String providerName, String username, String password)
-        throws IOException, YggdrasilRequestException {
+    private ClientProvider requireProvider(String name) {
+        ClientProvider provider = providerDAO.findByName(name);
+        if (provider == null) throw new IllegalArgumentException("Unknown provider: " + name);
+        return provider;
+    }
 
-        ClientProvider provider = providerDAO.findByName(providerName);
-        if (provider == null) {
-            throw new IllegalArgumentException("Unknown provider: " + providerName);
-        }
-        if (BuiltinProviders.isOfflineProvider(provider.getName())) {
-            return doAuthenticateOffline(provider, username);
-        }
+    /** Supported sign-in choices. Discovery here is local and does not open a browser or contact the provider. */
+    public EnumSet<LoginMethod> loginMethods(String name) {
+        if (StringUtil.trimToNull(name) == null) return EnumSet.noneOf(LoginMethod.class);
+        if (BuiltinProviders.isOfflineProvider(name)) return EnumSet.of(LoginMethod.OFFLINE);
+        if (BuiltinProviders.isMojangProvider(name)) return EnumSet.of(LoginMethod.MICROSOFT);
+        if (providerOAuth.apply(name) != null) return EnumSet.of(LoginMethod.PASSWORD, LoginMethod.OAUTH);
+        return EnumSet.of(LoginMethod.PASSWORD);
+    }
 
-        String clientToken = UUID.randomUUID()
-            .toString()
-            .replace("-", "");
+    private OAuthSession interactiveSession(LoginMethod method, ClientProvider provider) {
+        String name = provider.getName();
+        if (!loginMethods(name).contains(method)) return null;
+        if (method == LoginMethod.MICROSOFT) return microsoft;
+        if (method != LoginMethod.OAUTH) return null;
+        DeviceOAuthClient device = providerOAuth.apply(name);
+        return device == null ? null : new OAuthSession.Device(device, yggdrasil);
+    }
 
-        JsonObject agentObj = new JsonObject();
-        agentObj.addProperty("name", "Minecraft");
-        agentObj.addProperty("version", 1);
-
-        JsonObject body = new JsonObject();
-        body.add("agent", agentObj);
-        body.addProperty("username", username);
-        body.addProperty("password", password);
-        body.addProperty("clientToken", clientToken);
-        body.addProperty("requestUser", true);
-
-        JsonObject response = httpClient.postJson(provider, provider.authUrl("/authenticate"), body);
-
-        // Parse response
-        String accessToken = response.get("accessToken")
-            .getAsString();
-        String returnedClientToken = response.get("clientToken")
-            .getAsString();
-
-        // Extract user UUID
-        String userUuid = null;
-        if (response.has("user") && !response.get("user")
-            .isJsonNull()) {
-            JsonObject user = response.getAsJsonObject("user");
-            if (user.has("id")) {
-                userUuid = user.get("id")
-                    .getAsString();
-            }
-        }
-        if (userUuid == null) {
-            // Fallback: some servers don't return user block; use a hash of provider+username
-            userUuid = UUID.nameUUIDFromBytes((providerName + ":" + username).getBytes())
-                .toString()
-                .replace("-", "");
-        }
-
-        // Extract selected profile
-        UUID profileUuid = null;
-        String profileName = null;
-        boolean needsProfileBind = false;
-        if (response.has("selectedProfile") && !response.get("selectedProfile")
-            .isJsonNull()) {
-            JsonObject profile = response.getAsJsonObject("selectedProfile");
-            profileUuid = UuidUtil.fromUnsigned(
-                profile.get("id")
-                    .getAsString());
-            profileName = profile.get("name")
-                .getAsString();
-        } else if (response.has("availableProfiles") && response.get("availableProfiles")
-            .isJsonArray()) {
-                JsonArray available = response.getAsJsonArray("availableProfiles");
-                if (available.size() > 0) {
-                    JsonObject first = available.get(0)
-                        .getAsJsonObject();
-                    profileUuid = UuidUtil.fromUnsigned(
-                        first.get("id")
-                            .getAsString());
-                    profileName = first.get("name")
-                        .getAsString();
-                    // Token is not bound to this profile yet: must call /refresh to bind
-                    needsProfileBind = true;
-                }
-            }
-
-        // Bind profile via refresh if authenticate only returned availableProfiles
-        if (needsProfileBind && profileUuid != null) {
-            WawelAuth.debug("Binding profile " + profileName + " via /refresh for unbound token");
-            JsonObject refreshBody = new JsonObject();
-            refreshBody.addProperty("accessToken", accessToken);
-            refreshBody.addProperty("clientToken", returnedClientToken);
-
-            JsonObject selectedProfileObj = new JsonObject();
-            selectedProfileObj.addProperty("id", UuidUtil.toUnsigned(profileUuid));
-            selectedProfileObj.addProperty("name", profileName);
-            refreshBody.add("selectedProfile", selectedProfileObj);
-
-            JsonObject refreshResp = httpClient.postJson(provider, provider.authUrl("/refresh"), refreshBody);
-
-            // Update tokens from refresh response
-            accessToken = refreshResp.get("accessToken")
-                .getAsString();
-            returnedClientToken = refreshResp.get("clientToken")
-                .getAsString();
-
-            // Update profile from refresh response if present
-            if (refreshResp.has("selectedProfile") && !refreshResp.get("selectedProfile")
-                .isJsonNull()) {
-                JsonObject boundProfile = refreshResp.getAsJsonObject("selectedProfile");
-                profileUuid = UuidUtil.fromUnsigned(
-                    boundProfile.get("id")
-                        .getAsString());
-                profileName = boundProfile.get("name")
-                    .getAsString();
-            }
-        }
-
-        // Extract user properties
-        String userPropsJson = null;
-        if (response.has("user") && !response.get("user")
-            .isJsonNull()) {
-            JsonObject user = response.getAsJsonObject("user");
-            if (user.has("properties") && user.get("properties")
-                .isJsonArray()) {
-                userPropsJson = user.getAsJsonArray("properties")
-                    .toString();
-            }
-        }
-
-        // Build account
+    private ClientAccount saveLogin(ClientAccount account, LoginMethod method) {
         long now = System.currentTimeMillis();
-        ClientAccount account = new ClientAccount();
-        account.setProviderName(providerName);
-        account.setUserUuid(userUuid);
-        account.setProfileUuid(profileUuid);
-        account.setProfileName(profileName);
-        account.setAccessToken(accessToken);
-        account.setRefreshToken(null);
-        account.setClientToken(returnedClientToken);
-        account.setUserPropertiesJson(userPropsJson);
-        account.setStatus(AccountStatus.VALID);
-        account.setConsecutiveFailures(0);
         account.setCreatedAt(now);
         account.setLastValidatedAt(now);
         account.setTokenIssuedAt(now);
+        if (method != LoginMethod.OFFLINE) account.setStatus(AccountStatus.VALID);
+        if (method == LoginMethod.MICROSOFT || method == LoginMethod.OAUTH) account.setLastRefreshAttemptAt(now);
 
-        // Upsert: match by profile when bound, by unbound user when not
-        ClientAccount existing = null;
-        if (profileUuid != null) {
-            existing = accountDAO.findByProviderAndProfile(providerName, profileUuid);
+        String provider = account.getProviderName();
+        ClientAccount existing = account.getProfileUuid() == null ? null
+            : accountDAO.findByProviderAndProfile(provider, account.getProfileUuid());
+        // Only a password login can promote an unbound user. Never overwrite a different bound profile.
+        if (existing == null && method == LoginMethod.PASSWORD) {
+            existing = accountDAO.findUnboundByProviderAndUser(provider, account.getUserUuid());
         }
         if (existing == null) {
-            // Only match an unbound entry (profile_uuid IS NULL) for this user.
-            // Never match a row that already has a different profile bound,
-            // otherwise logging into profile P2 would overwrite profile P1.
-            existing = accountDAO.findUnboundByProviderAndUser(providerName, userUuid);
-        }
-        if (existing != null) {
+            account.setId(accountDAO.create(account));
+            statusCache.put(account.getId(), account.getStatus());
+        } else {
             account.setId(existing.getId());
             account.setCreatedAt(existing.getCreatedAt());
-            accountDAO.update(account);
-        } else {
-            long id = accountDAO.create(account);
-            account.setId(id);
+            if (method == LoginMethod.OFFLINE) {
+                account.setLocalSkinPath(existing.getLocalSkinPath());
+                account.setLocalSkinModel(existing.getLocalSkinModel());
+                account.setLocalCapePath(existing.getLocalCapePath());
+            }
+            withTokenLock(account.getId(), () -> updateAccount(account));
         }
-        statusCache.put(account.getId(), account.getStatus());
-
-        WawelAuth.LOG.info("Authenticated account '{}' on provider '{}'", profileName, providerName);
+        WawelAuth.LOG.info("Signed in '{}' on provider '{}' via {}", account.getProfileName(), provider, method);
         return account;
     }
 
-    private ClientAccount doAuthenticateOffline(ClientProvider provider, String username) {
-        String profileName = normalizeOfflineAccountName(username);
-        UUID profileUuid = UuidUtil.offlinePlayerUuid(profileName);
-        String profileUuidUnsigned = UuidUtil.toUnsigned(profileUuid);
-        long now = System.currentTimeMillis();
-
-        ClientAccount account = new ClientAccount();
-        account.setProviderName(provider.getName());
-        account.setUserUuid(profileUuidUnsigned);
-        account.setProfileUuid(profileUuid);
-        account.setProfileName(profileName);
-        account.setAccessToken(OFFLINE_ACCESS_TOKEN_PREFIX + profileUuidUnsigned);
-        account.setRefreshToken(null);
-        account.setClientToken(null);
-        account.setUserPropertiesJson(null);
-        account.setStatus(AccountStatus.UNAUTHED);
-        account.setConsecutiveFailures(0);
-        account.setCreatedAt(now);
-        account.setLastValidatedAt(now);
-        account.setTokenIssuedAt(now);
-        account.setLastError(null);
-        account.setLastErrorAt(0L);
-        account.setLastRefreshAttemptAt(0L);
-
-        ClientAccount existing = accountDAO.findByProviderAndProfile(provider.getName(), profileUuid);
-        if (existing != null) {
-            account.setId(existing.getId());
-            account.setCreatedAt(existing.getCreatedAt());
-            account.setLocalSkinPath(existing.getLocalSkinPath());
-            account.setLocalSkinModel(existing.getLocalSkinModel());
-            account.setLocalCapePath(existing.getLocalCapePath());
-            accountDAO.update(account);
-        } else {
-            long id = accountDAO.create(account);
-            account.setId(id);
-        }
-        statusCache.put(account.getId(), AccountStatus.UNAUTHED);
-
-        WawelAuth.LOG.info("Created offline account '{}' with UUID {}", profileName, profileUuidUnsigned);
-        return account;
+    private void updateAccount(ClientAccount account) {
+        accountDAO.update(account);
+        statusCache.put(account.getId(), account.getStatus());
     }
 
     private void doRegister(String providerName, String username, String password, String inviteToken)
         throws IOException, YggdrasilRequestException {
-        ClientProvider provider = providerDAO.findByName(providerName);
-        if (provider == null) {
-            throw new IllegalArgumentException("Unknown provider: " + providerName);
-        }
+        ClientProvider provider = requireProvider(providerName);
         String cleanUsername = username == null ? null : username.trim();
         if (cleanUsername == null || cleanUsername.isEmpty()) {
             throw new IllegalArgumentException("Username is required.");
@@ -1041,13 +901,7 @@ public class AccountManager {
             throw new IllegalArgumentException("Password changes are unavailable for this provider.");
         }
 
-        AccountStatus status = doValidateOrRefresh(account);
-        if (status == AccountStatus.EXPIRED) {
-            throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
-        }
-        if (status == AccountStatus.UNVERIFIED) {
-            throw new IOException("Account token could not be verified (provider unreachable).");
-        }
+        account = requireVerifiedAccount(account.getId(), provider);
 
         JsonObject body = new JsonObject();
         body.addProperty("accessToken", account.getAccessToken());
@@ -1083,13 +937,7 @@ public class AccountManager {
             throw new IllegalArgumentException("Account deletion is unavailable for this provider.");
         }
 
-        AccountStatus status = doValidateOrRefresh(account);
-        if (status == AccountStatus.EXPIRED) {
-            throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
-        }
-        if (status == AccountStatus.UNVERIFIED) {
-            throw new IOException("Account token could not be verified (provider unreachable).");
-        }
+        account = requireVerifiedAccount(account.getId(), provider);
 
         JsonObject body = new JsonObject();
         body.addProperty("accessToken", account.getAccessToken());
@@ -1137,118 +985,6 @@ public class AccountManager {
         return AccountActionPolicy.fromMetadata(provider, metadata);
     }
 
-    private ClientAccount doAuthenticateMicrosoft(String providerName, Consumer<String> statusSink) throws IOException {
-        ClientProvider provider = providerDAO.findByName(providerName);
-        if (provider == null) {
-            throw new IllegalArgumentException("Unknown provider: " + providerName);
-        }
-        provider = applyRuntimeProviderOverrides(provider);
-        if (!BuiltinProviders.isMojangProvider(provider.getName())) {
-            throw new IllegalArgumentException("Microsoft login is only supported for the Microsoft provider");
-        }
-
-        Consumer<String> status = statusSink != null ? statusSink : s -> {};
-        MicrosoftOAuthClient.LoginResult result = microsoftOAuthClient.loginInteractive(provider, status);
-
-        long now = System.currentTimeMillis();
-        ClientAccount account = new ClientAccount();
-        account.setProviderName(providerName);
-        account.setUserUuid(UuidUtil.toUnsigned(result.getProfileUuid()));
-        account.setProfileUuid(result.getProfileUuid());
-        account.setProfileName(result.getProfileName());
-        account.setAccessToken(result.getMinecraftAccessToken());
-        account.setRefreshToken(result.getMicrosoftRefreshToken());
-        account.setClientToken(null);
-        account.setUserPropertiesJson(null);
-        account.setStatus(AccountStatus.VALID);
-        account.setConsecutiveFailures(0);
-        account.setCreatedAt(now);
-        account.setLastValidatedAt(now);
-        account.setTokenIssuedAt(now);
-        account.setLastError(null);
-        account.setLastErrorAt(0L);
-        account.setLastRefreshAttemptAt(now);
-
-        ClientAccount existing = accountDAO.findByProviderAndProfile(providerName, result.getProfileUuid());
-        if (existing != null) {
-            ReentrantLock lock = accountTokenLock(existing.getId());
-            lock.lock();
-            try {
-                account.setId(existing.getId());
-                account.setCreatedAt(existing.getCreatedAt());
-                accountDAO.update(account);
-                statusCache.put(account.getId(), account.getStatus());
-            } finally {
-                lock.unlock();
-            }
-        } else {
-            long id = accountDAO.create(account);
-            account.setId(id);
-            statusCache.put(account.getId(), account.getStatus());
-        }
-
-        WawelAuth.LOG
-            .info("Authenticated Microsoft account '{}' on provider '{}'", account.getProfileName(), providerName);
-        return account;
-    }
-
-    private ClientAccount doAuthenticateOAuth(String providerName, String loginHint, Consumer<String> statusSink,
-        Consumer<String> deviceCodeSink) throws IOException {
-        ClientProvider provider = providerDAO.findByName(providerName);
-        if (provider == null) {
-            throw new IllegalArgumentException("Unknown provider: " + providerName);
-        }
-        provider = applyRuntimeProviderOverrides(provider);
-        ProviderOAuthClient oauthClient = ProviderOAuthClients.resolve(provider);
-        if (oauthClient == null) {
-            throw new IllegalArgumentException("OAuth login is not supported for provider: " + providerName);
-        }
-
-        Consumer<String> status = statusSink != null ? statusSink : s -> {};
-        Consumer<String> deviceCode = deviceCodeSink != null ? deviceCodeSink : s -> {};
-        ProviderOAuthClient.LoginResult result = oauthClient.loginInteractive(provider, loginHint, status, deviceCode);
-
-        long now = System.currentTimeMillis();
-        ClientAccount account = new ClientAccount();
-        account.setProviderName(providerName);
-        account.setUserUuid(UuidUtil.toUnsigned(result.getProfileUuid()));
-        account.setProfileUuid(result.getProfileUuid());
-        account.setProfileName(result.getProfileName());
-        account.setAccessToken(result.getAccessToken());
-        account.setRefreshToken(result.getRefreshToken());
-        account.setClientToken(result.getClientToken());
-        account.setUserPropertiesJson(null);
-        account.setStatus(AccountStatus.VALID);
-        account.setConsecutiveFailures(0);
-        account.setCreatedAt(now);
-        account.setLastValidatedAt(now);
-        account.setTokenIssuedAt(now);
-        account.setLastError(null);
-        account.setLastErrorAt(0L);
-        account.setLastRefreshAttemptAt(now);
-
-        ClientAccount existing = accountDAO.findByProviderAndProfile(providerName, result.getProfileUuid());
-        if (existing != null) {
-            ReentrantLock lock = accountTokenLock(existing.getId());
-            lock.lock();
-            try {
-                account.setId(existing.getId());
-                account.setCreatedAt(existing.getCreatedAt());
-                accountDAO.update(account);
-                statusCache.put(account.getId(), account.getStatus());
-            } finally {
-                lock.unlock();
-            }
-        } else {
-            long id = accountDAO.create(account);
-            account.setId(id);
-            statusCache.put(account.getId(), account.getStatus());
-        }
-
-        WawelAuth.LOG.info("Authenticated OAuth account '{}' on provider '{}'", account.getProfileName(), providerName);
-        return account;
-    }
-
     private ReentrantLock accountTokenLock(long accountId) {
         return accountTokenLocks.computeIfAbsent(accountId, k -> new ReentrantLock());
     }
@@ -1268,410 +1004,62 @@ public class AccountManager {
     }
 
     /**
-     * Refresh the in-memory token-bearing fields from storage. Called while
-     * holding the per-account lock so a refresh never acts on a token that an
-     * interactive login already replaced.
+     * Read and write the same full row while holding the account lock. A queued refresh may predate
+     * a new interactive login, including changes to the user, profile properties and login method.
      */
-    private void reloadTokenState(ClientAccount account) {
-        ClientAccount fresh = accountDAO.findById(account.getId());
-        if (fresh == null) {
+    private ClientAccount validateOrRefresh(long id, ClientProvider selectedProvider) {
+        ReentrantLock lock = accountTokenLock(id);
+        lock.lock();
+        try {
+            ClientAccount current = accountDAO.findById(id);
+            if (current == null) throw new IllegalArgumentException("Account not found: " + id);
+            if (selectedProvider != null && !selectedProvider.getName()
+                .equals(current.getProviderName())) {
+                throw new IllegalArgumentException("The account's provider has changed.");
+            }
+            ClientProvider provider = selectedProvider != null ? selectedProvider
+                : providerDAO.findByName(current.getProviderName());
+            validateLocked(current, provider);
+            updateAccount(current);
+            return current;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private ClientAccount requireVerifiedAccount(long id, ClientProvider provider) throws IOException {
+        ClientAccount current = validateOrRefresh(id, provider);
+        if (current.getStatus() == AccountStatus.EXPIRED) {
+            throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
+        }
+        if (current.getStatus() == AccountStatus.UNVERIFIED) {
+            throw new IOException("Account token could not be verified (provider unreachable).");
+        }
+        return current;
+    }
+
+    private void validateLocked(ClientAccount account, ClientProvider provider) {
+        if (provider == null) {
+            AccountSession.failed(account, AccountStatus.EXPIRED, "Provider not found");
             return;
         }
-        account.setAccessToken(fresh.getAccessToken());
-        account.setClientToken(fresh.getClientToken());
-        account.setRefreshToken(fresh.getRefreshToken());
-        account.setProfileUuid(fresh.getProfileUuid());
-        account.setProfileName(fresh.getProfileName());
-        account.setStatus(fresh.getStatus());
-    }
-
-    /**
-     * Validate → Refresh lifecycle for a single account.
-     * Returns the resulting status.
-     */
-    private AccountStatus doValidateOrRefresh(ClientAccount account) {
-        ReentrantLock lock = accountTokenLock(account.getId());
-        lock.lock();
-        try {
-            reloadTokenState(account);
-            return doValidateOrRefreshLocked(account);
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    private AccountStatus doValidateOrRefreshLocked(ClientAccount account) {
-        ClientProvider provider = providerDAO.findByName(account.getProviderName());
-        if (provider == null) {
-            WawelAuth.LOG.warn("Provider '{}' not found for account {}", account.getProviderName(), account.getId());
-            markStatus(account, AccountStatus.EXPIRED, "Provider not found");
-            return AccountStatus.EXPIRED;
-        }
-        if (BuiltinProviders.isOfflineProvider(provider.getName())) {
-            markUnauthed(account);
-            return AccountStatus.UNAUTHED;
-        }
-
-        if (BuiltinProviders.isMojangProvider(provider.getName())) {
-            return doValidateOrRefreshMicrosoftLocked(account, provider);
-        }
-        if (isProviderOauthManagedAccount(provider, account)) {
-            return doValidateOrRefreshProviderOauth(account, provider);
-        }
-
-        long now = System.currentTimeMillis();
-        account.setLastRefreshAttemptAt(now);
-
-        WawelAuth.debug(
-            "Validating account " + account.getId()
-                + " ("
-                + account.getProfileName()
-                + ") on provider '"
-                + provider.getName()
-                + "' using proxy "
-                + industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport
-                    .describeProxySettings(provider.getProxySettings()));
-
-        // Step 1: Validate
-        try {
-            String accessToken = account.getAccessToken();
-            JsonObject validateBody = new JsonObject();
-            validateBody.addProperty("accessToken", accessToken);
-            if (account.getClientToken() != null) {
-                validateBody.addProperty("clientToken", account.getClientToken());
+        // Resolve after reloading. Reauthentication may have changed the method on this same account.
+        LoginMethod method = LoginMethod.forAccount(
+            loginMethods(account.getProviderName()),
+            StringUtil.trimToNull(account.getRefreshToken()) != null);
+        if (method == LoginMethod.OFFLINE) {
+            OfflineAccount.markUnauthed(account);
+        } else if (method == LoginMethod.PASSWORD) {
+            yggdrasil.validateOrRefresh(provider, account);
+        } else {
+            ClientProvider effective = applyRuntimeProviderOverrides(provider);
+            OAuthSession session = interactiveSession(method, effective);
+            if (session == null) {
+                AccountSession.failed(account, AccountStatus.EXPIRED, "OAuth provider handler not found");
+                return;
             }
-
-            httpClient.postJson(provider, provider.authUrl("/validate"), validateBody);
-
-            // 204: token is valid
-            account.setStatus(AccountStatus.VALID);
-            account.setLastValidatedAt(now);
-            account.setConsecutiveFailures(0);
-            account.setLastError(null);
-            accountDAO.update(account);
-            statusCache.put(account.getId(), AccountStatus.VALID);
-            WawelAuth.debug("Account " + account.getId() + " (" + account.getProfileName() + ") validated OK");
-            return AccountStatus.VALID;
-
-        } catch (YggdrasilRequestException e) {
-            WawelAuth.debug("Validate failed for account " + account.getId() + ": " + e.getMessage());
-            if (!isAuthFailureStatus(e.getHttpStatus())) {
-                markUnverified(account, e.getMessage());
-                return AccountStatus.UNVERIFIED;
-            }
-            // Fall through to refresh
-        } catch (IOException e) {
-            // Network error: offline degradation
-            WawelAuth.debug("Validate network error for account " + account.getId() + ": " + e.getMessage());
-            markUnverified(account, e.getMessage());
-            return AccountStatus.UNVERIFIED;
+            session.validateOrRefresh(effective, account);
         }
-
-        // A launcher session is the launcher's to refresh: refreshing it here would revoke the launcher's copy.
-        // The launcher hands over a fresh token at the next start.
-        if (!account.ownsSession()) {
-            markStatus(account, AccountStatus.EXPIRED, "Session expired");
-            WawelAuth.debug(
-                "Account " + account.getId()
-                    + " ("
-                    + account.getProfileName()
-                    + ") expired, not refreshing a session Wawel Auth didn't sign in");
-            return AccountStatus.EXPIRED;
-        }
-
-        // Step 2: Refresh
-        try {
-            String accessToken = account.getAccessToken();
-            JsonObject refreshBody = new JsonObject();
-            refreshBody.addProperty("accessToken", accessToken);
-            if (account.getClientToken() != null) {
-                refreshBody.addProperty("clientToken", account.getClientToken());
-            }
-            refreshBody.addProperty("requestUser", true);
-
-            // Include selectedProfile to maintain binding (per Yggdrasil spec)
-            if (account.getProfileUuid() != null) {
-                JsonObject selectedProfileObj = new JsonObject();
-                selectedProfileObj.addProperty("id", UuidUtil.toUnsigned(account.getProfileUuid()));
-                if (account.getProfileName() != null) {
-                    selectedProfileObj.addProperty("name", account.getProfileName());
-                }
-                refreshBody.add("selectedProfile", selectedProfileObj);
-            }
-
-            JsonObject response = httpClient.postJson(provider, provider.authUrl("/refresh"), refreshBody);
-
-            // 200: token refreshed
-            String newAccessToken = response.get("accessToken")
-                .getAsString();
-            String newClientToken = response.get("clientToken")
-                .getAsString();
-
-            account.setAccessToken(newAccessToken);
-            account.setClientToken(newClientToken);
-
-            // Update profile if returned
-            if (response.has("selectedProfile") && !response.get("selectedProfile")
-                .isJsonNull()) {
-                JsonObject profile = response.getAsJsonObject("selectedProfile");
-                account.setProfileUuid(
-                    UuidUtil.fromUnsigned(
-                        profile.get("id")
-                            .getAsString()));
-                account.setProfileName(
-                    profile.get("name")
-                        .getAsString());
-            }
-
-            account.setStatus(AccountStatus.REFRESHED);
-            account.setLastValidatedAt(now);
-            account.setConsecutiveFailures(0);
-            account.setLastError(null);
-            account.setTokenIssuedAt(now);
-            accountDAO.update(account);
-            statusCache.put(account.getId(), AccountStatus.REFRESHED);
-            WawelAuth.debug("Account " + account.getId() + " (" + account.getProfileName() + ") refreshed OK");
-            return AccountStatus.REFRESHED;
-
-        } catch (YggdrasilRequestException e) {
-            WawelAuth.debug("Refresh failed for account " + account.getId() + ": " + e.getMessage());
-            if (!isAuthFailureStatus(e.getHttpStatus())) {
-                markUnverified(account, e.getMessage());
-                return AccountStatus.UNVERIFIED;
-            }
-            // Both validate and refresh failed with auth-failure status: token is expired
-            markStatus(account, AccountStatus.EXPIRED, e.getMessage());
-            WawelAuth.LOG.warn(
-                "Account '{}' on '{}' expired: re-authentication required",
-                account.getProfileName(),
-                account.getProviderName());
-            return AccountStatus.EXPIRED;
-
-        } catch (IOException e) {
-            // Network error during refresh: offline degradation
-            WawelAuth.debug("Refresh network error for account " + account.getId() + ": " + e.getMessage());
-            markUnverified(account, e.getMessage());
-            return AccountStatus.UNVERIFIED;
-        }
-    }
-
-    private AccountStatus doValidateOrRefreshMicrosoft(ClientAccount account, ClientProvider provider) {
-        ReentrantLock lock = accountTokenLock(account.getId());
-        lock.lock();
-        try {
-            reloadTokenState(account);
-            return doValidateOrRefreshMicrosoftLocked(account, provider);
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    private AccountStatus doValidateOrRefreshMicrosoftLocked(ClientAccount account, ClientProvider provider) {
-        provider = applyRuntimeProviderOverrides(provider);
-        long now = System.currentTimeMillis();
-        account.setLastRefreshAttemptAt(now);
-
-        WawelAuth.debug(
-            "Validating Microsoft account " + account.getId()
-                + " ("
-                + account.getProfileName()
-                + ") on provider '"
-                + provider.getName()
-                + "' using proxy "
-                + industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport
-                    .describeProxySettings(provider.getProxySettings()));
-
-        // Step 1: validate by calling Minecraft profile endpoint with current token.
-        try {
-            MicrosoftOAuthClient.MinecraftProfile profile = microsoftOAuthClient
-                .fetchMinecraftProfile(account.getAccessToken(), provider);
-            account.setUserUuid(UuidUtil.toUnsigned(profile.getUuid()));
-            account.setProfileUuid(profile.getUuid());
-            account.setProfileName(profile.getName());
-            account.setStatus(AccountStatus.VALID);
-            account.setLastValidatedAt(now);
-            account.setConsecutiveFailures(0);
-            account.setLastError(null);
-            accountDAO.update(account);
-            statusCache.put(account.getId(), AccountStatus.VALID);
-            WawelAuth
-                .debug("Microsoft account " + account.getId() + " (" + account.getProfileName() + ") validated OK");
-            return AccountStatus.VALID;
-        } catch (MicrosoftOAuthClient.HttpStatusException e) {
-            if (!isAuthFailureStatus(e.getStatusCode())) {
-                WawelAuth.debug(
-                    "Microsoft validate HTTP " + e
-                        .getStatusCode() + " for account " + account.getId() + ": " + e.getMessage());
-                markUnverified(account, e.getMessage());
-                return AccountStatus.UNVERIFIED;
-            }
-            // auth failure -> try refresh
-            WawelAuth.debug("Microsoft token rejected for account " + account.getId() + ", attempting refresh");
-        } catch (IOException e) {
-            WawelAuth.debug("Microsoft validate network error for account " + account.getId() + ": " + e.getMessage());
-            markUnverified(account, e.getMessage());
-            return AccountStatus.UNVERIFIED;
-        }
-
-        // Step 2: refresh via Microsoft refresh token.
-        if (account.getRefreshToken() == null || account.getRefreshToken()
-            .trim()
-            .isEmpty()) {
-            markStatus(account, AccountStatus.EXPIRED, "Missing Microsoft refresh token");
-            return AccountStatus.EXPIRED;
-        }
-
-        try {
-            MicrosoftOAuthClient.LoginResult refreshed = microsoftOAuthClient
-                .refreshFromToken(account.getRefreshToken(), provider, s -> {});
-
-            account.setAccessToken(refreshed.getMinecraftAccessToken());
-            account.setRefreshToken(refreshed.getMicrosoftRefreshToken());
-            account.setUserUuid(UuidUtil.toUnsigned(refreshed.getProfileUuid()));
-            account.setProfileUuid(refreshed.getProfileUuid());
-            account.setProfileName(refreshed.getProfileName());
-            account.setStatus(AccountStatus.REFRESHED);
-            account.setLastValidatedAt(now);
-            account.setConsecutiveFailures(0);
-            account.setLastError(null);
-            account.setTokenIssuedAt(now);
-            accountDAO.update(account);
-            statusCache.put(account.getId(), AccountStatus.REFRESHED);
-            WawelAuth
-                .debug("Microsoft account " + account.getId() + " (" + account.getProfileName() + ") refreshed OK");
-            return AccountStatus.REFRESHED;
-        } catch (MicrosoftOAuthClient.HttpStatusException e) {
-            if (isAuthFailureStatus(e.getStatusCode())) {
-                markStatus(account, AccountStatus.EXPIRED, e.getMessage());
-                WawelAuth.LOG.warn(
-                    "Microsoft account '{}' on '{}' expired: re-authentication required",
-                    account.getProfileName(),
-                    account.getProviderName());
-                return AccountStatus.EXPIRED;
-            }
-            markUnverified(account, e.getMessage());
-            return AccountStatus.UNVERIFIED;
-        } catch (IOException e) {
-            WawelAuth.debug("Microsoft refresh network error for account " + account.getId() + ": " + e.getMessage());
-            markUnverified(account, e.getMessage());
-            return AccountStatus.UNVERIFIED;
-        }
-    }
-
-    private AccountStatus doValidateOrRefreshProviderOauth(ClientAccount account, ClientProvider provider) {
-        provider = applyRuntimeProviderOverrides(provider);
-        ProviderOAuthClient oauthClient = ProviderOAuthClients.resolve(provider);
-        if (oauthClient == null) {
-            markStatus(account, AccountStatus.EXPIRED, "OAuth provider handler not found");
-            return AccountStatus.EXPIRED;
-        }
-
-        long now = System.currentTimeMillis();
-        account.setLastRefreshAttemptAt(now);
-
-        WawelAuth.debug(
-            "Validating OAuth account " + account.getId()
-                + " ("
-                + account.getProfileName()
-                + ") on provider '"
-                + provider.getName()
-                + "' using proxy "
-                + industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport
-                    .describeProxySettings(provider.getProxySettings()));
-
-        try {
-            if (oauthClient.supportsProfileValidation()) {
-                ProviderOAuthClient.MinecraftProfile profile = oauthClient
-                    .fetchProfile(account.getAccessToken(), provider);
-                account.setUserUuid(UuidUtil.toUnsigned(profile.getUuid()));
-                account.setProfileUuid(profile.getUuid());
-                account.setProfileName(profile.getName());
-            } else {
-                JsonObject validateBody = new JsonObject();
-                validateBody.addProperty("accessToken", account.getAccessToken());
-                if (account.getClientToken() != null) {
-                    validateBody.addProperty("clientToken", account.getClientToken());
-                }
-                httpClient.postJson(provider, provider.authUrl("/validate"), validateBody);
-            }
-            account.setStatus(AccountStatus.VALID);
-            account.setLastValidatedAt(now);
-            account.setConsecutiveFailures(0);
-            account.setLastError(null);
-            accountDAO.update(account);
-            statusCache.put(account.getId(), AccountStatus.VALID);
-            WawelAuth.debug("OAuth account " + account.getId() + " (" + account.getProfileName() + ") validated OK");
-            return AccountStatus.VALID;
-        } catch (ProviderOAuthClient.HttpStatusException e) {
-            if (!isAuthFailureStatus(e.getStatusCode())) {
-                markUnverified(account, e.getMessage());
-                return AccountStatus.UNVERIFIED;
-            }
-        } catch (YggdrasilRequestException e) {
-            if (!isAuthFailureStatus(e.getHttpStatus())) {
-                markUnverified(account, e.getMessage());
-                return AccountStatus.UNVERIFIED;
-            }
-        } catch (IOException e) {
-            markUnverified(account, e.getMessage());
-            return AccountStatus.UNVERIFIED;
-        }
-
-        if (account.getRefreshToken() == null || account.getRefreshToken()
-            .trim()
-            .isEmpty()) {
-            markStatus(account, AccountStatus.EXPIRED, "Missing OAuth refresh token");
-            return AccountStatus.EXPIRED;
-        }
-
-        try {
-            ProviderOAuthClient.LoginResult refreshed = oauthClient.refreshFromToken(
-                account.getRefreshToken(),
-                provider,
-                account.getProfileUuid(),
-                account.getProfileName(),
-                account.getAccessToken(),
-                s -> {});
-
-            account.setAccessToken(refreshed.getAccessToken());
-            account.setRefreshToken(refreshed.getRefreshToken());
-            account.setClientToken(refreshed.getClientToken());
-            account.setUserUuid(UuidUtil.toUnsigned(refreshed.getProfileUuid()));
-            account.setProfileUuid(refreshed.getProfileUuid());
-            account.setProfileName(refreshed.getProfileName());
-            account.setStatus(AccountStatus.REFRESHED);
-            account.setLastValidatedAt(now);
-            account.setConsecutiveFailures(0);
-            account.setLastError(null);
-            account.setTokenIssuedAt(now);
-            accountDAO.update(account);
-            statusCache.put(account.getId(), AccountStatus.REFRESHED);
-            WawelAuth.debug("OAuth account " + account.getId() + " (" + account.getProfileName() + ") refreshed OK");
-            return AccountStatus.REFRESHED;
-        } catch (ProviderOAuthClient.HttpStatusException e) {
-            if (isAuthFailureStatus(e.getStatusCode())) {
-                markStatus(account, AccountStatus.EXPIRED, e.getMessage());
-                WawelAuth.LOG.warn(
-                    "OAuth account '{}' on '{}' expired: re-authentication required",
-                    account.getProfileName(),
-                    account.getProviderName());
-                return AccountStatus.EXPIRED;
-            }
-            markUnverified(account, e.getMessage());
-            return AccountStatus.UNVERIFIED;
-        } catch (IOException e) {
-            markUnverified(account, e.getMessage());
-            return AccountStatus.UNVERIFIED;
-        }
-    }
-
-    private static boolean isProviderOauthManagedAccount(ClientProvider provider, ClientAccount account) {
-        return provider != null && account != null
-            && ProviderOAuthClients.resolve(provider) != null
-            && account.getRefreshToken() != null
-            && !account.getRefreshToken()
-                .trim()
-                .isEmpty();
     }
 
     private static ClientProvider applyRuntimeProviderOverrides(ClientProvider provider) {
@@ -1682,15 +1070,6 @@ public class AccountManager {
         return client.getProviderRegistry()
             .applyRuntimeOverrides(provider);
     }
-
-    private static boolean isAuthFailureStatus(int status) {
-        return status == 400 || status == 401 || status == 403;
-    }
-
-    // =========================================================================
-    // Token helpers (read/write are plain pass-through for now; a future
-    // encryption layer would hook in here)
-    // =========================================================================
 
     private String doUploadTexturesMicrosoft(ClientAccount account, ClientProvider provider, File skinFile,
         File capeFile, boolean skinSlim) throws IOException, YggdrasilRequestException {
@@ -1704,13 +1083,7 @@ public class AccountManager {
         ensureReadablePngFile(skinFile, "Skin");
 
         // Mojang/Microsoft accounts use Minecraft Services tokens; validate against profile endpoint.
-        AccountStatus status = doValidateOrRefreshMicrosoft(account, provider);
-        if (status == AccountStatus.EXPIRED) {
-            throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
-        }
-        if (status == AccountStatus.UNVERIFIED) {
-            throw new IOException("Account token could not be verified (provider unreachable).");
-        }
+        account = requireVerifiedAccount(account.getId(), provider);
 
         String accessToken = account.getAccessToken();
         String baseUrl = resolveServicesBase(provider);
@@ -1747,13 +1120,7 @@ public class AccountManager {
         }
 
         // Ensure the account token is usable before delete.
-        AccountStatus status = doValidateOrRefresh(account);
-        if (status == AccountStatus.EXPIRED) {
-            throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
-        }
-        if (status == AccountStatus.UNVERIFIED) {
-            throw new IOException("Account token could not be verified (provider unreachable).");
-        }
+        account = requireVerifiedAccount(account.getId(), provider);
 
         String accessToken = account.getAccessToken();
         String baseUrl = resolveServicesBase(provider);
@@ -1794,13 +1161,7 @@ public class AccountManager {
             return doDeleteTexturesMicrosoft(account, provider);
         }
 
-        AccountStatus status = doValidateOrRefresh(account);
-        if (status == AccountStatus.EXPIRED) {
-            throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
-        }
-        if (status == AccountStatus.UNVERIFIED) {
-            throw new IOException("Account token could not be verified (provider unreachable).");
-        }
+        account = requireVerifiedAccount(account.getId(), provider);
 
         String accessToken = account.getAccessToken();
         String baseUrl = resolveServicesBase(provider);
@@ -1818,13 +1179,7 @@ public class AccountManager {
     private String doDeleteTexturesMicrosoft(ClientAccount account, ClientProvider provider)
         throws IOException, YggdrasilRequestException {
         // Validate/refresh Microsoft token.
-        AccountStatus status = doValidateOrRefreshMicrosoft(account, provider);
-        if (status == AccountStatus.EXPIRED) {
-            throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
-        }
-        if (status == AccountStatus.UNVERIFIED) {
-            throw new IOException("Account token could not be verified (provider unreachable).");
-        }
+        account = requireVerifiedAccount(account.getId(), provider);
 
         String accessToken = account.getAccessToken();
         String baseUrl = resolveServicesBase(provider);
@@ -1939,49 +1294,6 @@ public class AccountManager {
     // Status update helpers
     // =========================================================================
 
-    private void markStatus(ClientAccount account, AccountStatus status, String error) {
-        long now = System.currentTimeMillis();
-        account.setStatus(status);
-        account.setLastError(error);
-        account.setLastErrorAt(now);
-        account.setLastRefreshAttemptAt(now);
-        accountDAO.update(account);
-        statusCache.put(account.getId(), status);
-    }
-
-    private void markUnverified(ClientAccount account, String error) {
-        long now = System.currentTimeMillis();
-        account.setStatus(AccountStatus.UNVERIFIED);
-        account.setLastError(error);
-        account.setLastErrorAt(now);
-        account.setLastRefreshAttemptAt(now);
-        account.setConsecutiveFailures(account.getConsecutiveFailures() + 1);
-        accountDAO.update(account);
-        statusCache.put(account.getId(), AccountStatus.UNVERIFIED);
-    }
-
-    private void markUnauthed(ClientAccount account) {
-        account.setStatus(AccountStatus.UNAUTHED);
-        account.setLastError(null);
-        account.setLastErrorAt(0L);
-        account.setLastRefreshAttemptAt(0L);
-        account.setConsecutiveFailures(0);
-        accountDAO.update(account);
-        statusCache.put(account.getId(), AccountStatus.UNAUTHED);
-    }
-
-    private static String normalizeOfflineAccountName(String username) {
-        String clean = StringUtil.trimToNull(username);
-        if (clean == null) {
-            throw new IllegalArgumentException("Username is required.");
-        }
-        if (!OFFLINE_ACCOUNT_NAME_PATTERN.matcher(clean)
-            .matches()) {
-            throw new IllegalArgumentException("Offline account names must use 1-16 letters, digits, or underscores.");
-        }
-        return clean;
-    }
-
     private String doUploadTextures(ClientAccount account, File skinFile, File capeFile, boolean skinSlim)
         throws IOException, YggdrasilRequestException {
         if (account.getProfileUuid() == null) {
@@ -2007,13 +1319,7 @@ public class AccountManager {
         }
 
         // Ensure the account token is usable before upload.
-        AccountStatus status = doValidateOrRefresh(account);
-        if (status == AccountStatus.EXPIRED) {
-            throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
-        }
-        if (status == AccountStatus.UNVERIFIED) {
-            throw new IOException("Account token could not be verified (provider unreachable).");
-        }
+        account = requireVerifiedAccount(account.getId(), provider);
 
         if (skinFile == null && capeFile == null) {
             throw new IllegalArgumentException("Select a skin or cape file.");

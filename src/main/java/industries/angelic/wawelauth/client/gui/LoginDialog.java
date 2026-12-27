@@ -1,5 +1,8 @@
 package industries.angelic.wawelauth.client.gui;
 
+import java.util.EnumSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import net.minecraft.client.Minecraft;
@@ -22,9 +25,10 @@ import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.ClipboardHelper;
+import industries.angelic.wawelauth.wawelclient.AccountManager;
+import industries.angelic.wawelauth.wawelclient.LoginMethod;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
-import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
 
 @SideOnly(Side.CLIENT)
 public final class LoginDialog {
@@ -42,7 +46,6 @@ public final class LoginDialog {
     private final Consumer<ClientAccount> onResult;
     private final IPanelHandler panelHandler;
     private String providerName;
-    private boolean forceMicrosoftLogin;
     private String initialMessage;
     private String initialUsername;
 
@@ -51,13 +54,16 @@ public final class LoginDialog {
         this.panelHandler = IPanelHandler.simple(parentPanel, (parent, player) -> {
             String provider = this.providerName != null ? this.providerName : "";
             String providerLabel = ProviderDisplayName.displayName(provider);
-            boolean supportsMicrosoftLogin = ProviderDisplayName.isMicrosoftProvider(provider);
-            boolean supportsProviderOAuth = ProviderOAuthClients.supports(provider);
-            boolean supportsOauthLogin = supportsMicrosoftLogin || supportsProviderOAuth;
-            boolean offlineAccountLogin = ProviderDisplayName.isOfflineProvider(provider);
-            boolean directMicrosoftLogin = supportsMicrosoftLogin && this.forceMicrosoftLogin;
+            AccountManager manager = WawelClient.instance()
+                .getAccountManager();
+            EnumSet<LoginMethod> methods = manager.loginMethods(provider);
+            boolean supportsMicrosoftLogin = methods.contains(LoginMethod.MICROSOFT);
+            boolean supportsProviderOAuth = methods.contains(LoginMethod.OAUTH);
+            boolean supportsPassword = methods.contains(LoginMethod.PASSWORD);
+            boolean offlineAccountLogin = methods.contains(LoginMethod.OFFLINE);
+            boolean showForm = offlineAccountLogin || supportsPassword;
             boolean focusPassword = this.initialUsername != null && !this.initialUsername.trim()
-                .isEmpty() && !offlineAccountLogin;
+                .isEmpty() && supportsPassword;
             boolean[] cancelled = { false };
             Dialog<ClientAccount> dialog = new Dialog<>("wawelauth_login", this.onResult);
             dialog.setCloseOnOutOfBoundsClick(false);
@@ -66,13 +72,13 @@ public final class LoginDialog {
             TabTextFieldWidget usernameField = new TabTextFieldWidget();
             usernameField.hintText(GuiText.tr("wawelauth.gui.common.username"));
             usernameField.value(new StringValue(this.initialUsername != null ? this.initialUsername : ""));
-            usernameField.setFocusOnGuiOpen(!directMicrosoftLogin && !focusPassword);
+            usernameField.setFocusOnGuiOpen(showForm && !focusPassword);
             WawelAuthStyle.textField(usernameField);
             PasswordInputWidget passwordField = new PasswordInputWidget()
                 .hintText(GuiText.tr("wawelauth.gui.common.password"))
                 .applyWawelAuthStyle()
-                .setFocusOnGuiOpen(!directMicrosoftLogin && focusPassword);
-            if (!directMicrosoftLogin) {
+                .setFocusOnGuiOpen(showForm && focusPassword);
+            if (showForm) {
                 GuiFocus.focusAfterOpen(focusPassword ? passwordField.focusTarget() : usernameField);
             }
 
@@ -87,7 +93,6 @@ public final class LoginDialog {
             ButtonWidget<?> cancelBtn = new ButtonWidget<>();
             ButtonWidget<?> oauthBtn = new ButtonWidget<>();
             ButtonWidget<?> copyBtn = new ButtonWidget<>();
-            Runnable[] startOauthLogin = new Runnable[1];
 
             cancelBtn.size(64, BUTTON_HEIGHT)
                 .onMousePressed(mouseButton -> {
@@ -98,6 +103,22 @@ public final class LoginDialog {
                     return true;
                 });
             WawelAuthStyle.textButton(cancelBtn, BUTTON_TEXT_MAX_WIDTH, "wawelauth.gui.common.cancel");
+
+            BiConsumer<ClientAccount, Throwable> completeLogin = (account, err) -> Minecraft.getMinecraft()
+                .func_152344_a(() -> {
+                    if (cancelled[0]) return;
+                    busy[0] = false;
+                    isNeutralStatus[0] = false;
+                    oauthDeviceCode[0] = null;
+                    if (err != null) {
+                        Throwable cause = err.getCause() != null ? err.getCause() : err;
+                        isError[0] = true;
+                        errorText[0] = cause.getMessage();
+                        WawelAuth.debug("Login failed: " + cause.getMessage());
+                    } else {
+                        dialog.closeWith(account);
+                    }
+                });
 
             Runnable doLogin = () -> {
                 if (busy[0]) return;
@@ -118,7 +139,7 @@ public final class LoginDialog {
                     errorText[0] = GuiText.tr("wawelauth.gui.login.error.username_required");
                     return;
                 }
-                if (!offlineAccountLogin && password.isEmpty()) {
+                if (supportsPassword && password.isEmpty()) {
                     errorText[0] = GuiText.tr("wawelauth.gui.login.error.password_required");
                     return;
                 }
@@ -130,25 +151,8 @@ public final class LoginDialog {
                     offlineAccountLogin ? "wawelauth.gui.login.status.creating_offline"
                         : "wawelauth.gui.login.status.authenticating");
 
-                WawelClient.instance()
-                    .getAccountManager()
-                    .authenticate(provider, username, password)
-                    .whenComplete((account, err) -> {
-                        Minecraft.getMinecraft()
-                            .func_152344_a(() -> { // Minecraft.addScheduledTask
-                                if (cancelled[0]) return;
-                                busy[0] = false;
-                                isNeutralStatus[0] = false;
-                                if (err != null) {
-                                    Throwable cause = err.getCause() != null ? err.getCause() : err;
-                                    isError[0] = true;
-                                    errorText[0] = cause.getMessage();
-                                    WawelAuth.debug("Login failed: " + cause.getMessage());
-                                } else {
-                                    dialog.closeWith(account);
-                                }
-                            });
-                    });
+                manager.authenticate(provider, username, password)
+                    .whenComplete(completeLogin);
             };
 
             usernameField.onEnterPressed(doLogin);
@@ -165,13 +169,13 @@ public final class LoginDialog {
                 BUTTON_TEXT_MAX_WIDTH,
                 offlineAccountLogin ? "wawelauth.gui.common.add" : "wawelauth.gui.common.login");
 
-            startOauthLogin[0] = () -> {
-                if (busy[0]) return;
+            Runnable startOauthLogin = () -> {
+                if (cancelled[0] || busy[0]) return;
                 isError[0] = false;
                 isNeutralStatus[0] = true;
                 oauthDeviceCode[0] = null;
 
-                if (!supportsOauthLogin) {
+                if (!supportsMicrosoftLogin && !supportsProviderOAuth) {
                     isError[0] = true;
                     isNeutralStatus[0] = false;
                     errorText[0] = GuiText.tr("wawelauth.gui.login.error.oauth_only");
@@ -183,90 +187,37 @@ public final class LoginDialog {
                     supportsMicrosoftLogin ? "wawelauth.gui.login.status.microsoft_opening"
                         : "wawelauth.gui.login.status.oauth_opening");
 
-                if (supportsMicrosoftLogin) {
-                    WawelClient.instance()
-                        .getAccountManager()
-                        .authenticateMicrosoft(
-                            provider,
-                            status -> Minecraft.getMinecraft()
-                                .func_152344_a(() -> {
-                                    isError[0] = false;
-                                    isNeutralStatus[0] = true;
-                                    errorText[0] = status;
-                                }))
-                        .whenComplete((account, err) -> {
-                            Minecraft.getMinecraft()
-                                .func_152344_a(() -> {
-                                    if (cancelled[0]) return;
-                                    busy[0] = false;
-                                    isNeutralStatus[0] = false;
-                                    if (err != null) {
-                                        Throwable cause = err.getCause() != null ? err.getCause() : err;
-                                        isError[0] = true;
-                                        errorText[0] = cause.getMessage();
-                                        WawelAuth.debug("Microsoft login failed: " + cause.getMessage());
-                                    } else {
-                                        dialog.closeWith(account);
-                                    }
-                                });
-                        });
-                } else {
-                    WawelClient.instance()
-                        .getAccountManager()
-                        .authenticateOAuth(
-                            provider,
-                            usernameField.getText()
-                                .trim(),
-                            status -> Minecraft.getMinecraft()
-                                .func_152344_a(() -> {
-                                    isError[0] = false;
-                                    isNeutralStatus[0] = true;
-                                    errorText[0] = status;
-                                }),
-                            deviceCode -> Minecraft.getMinecraft()
-                                .func_152344_a(
-                                    () -> {
-                                        oauthDeviceCode[0] = deviceCode != null && !deviceCode.trim()
-                                            .isEmpty() ? deviceCode.trim() : null;
-                                    }))
-                        .whenComplete((account, err) -> {
-                            Minecraft.getMinecraft()
-                                .func_152344_a(() -> {
-                                    if (cancelled[0]) return;
-                                    busy[0] = false;
-                                    isNeutralStatus[0] = false;
-                                    oauthDeviceCode[0] = err != null ? null : oauthDeviceCode[0];
-                                    if (err != null) {
-                                        Throwable cause = err.getCause() != null ? err.getCause() : err;
-                                        isError[0] = true;
-                                        errorText[0] = cause.getMessage();
-                                        WawelAuth.debug("OAuth login failed: " + cause.getMessage());
-                                    } else {
-                                        dialog.closeWith(account);
-                                    }
-                                });
-                        });
-                }
+                Consumer<String> progress = status -> Minecraft.getMinecraft()
+                    .func_152344_a(() -> {
+                        if (cancelled[0] || !busy[0]) return;
+                        isError[0] = false;
+                        isNeutralStatus[0] = true;
+                        errorText[0] = status;
+                    });
+                Consumer<String> showCode = code -> Minecraft.getMinecraft()
+                    .func_152344_a(() -> {
+                        if (cancelled[0] || !busy[0]) return;
+                        oauthDeviceCode[0] = code == null || code.trim()
+                            .isEmpty() ? null : code.trim();
+                    });
+                CompletableFuture<ClientAccount> login = supportsMicrosoftLogin
+                    ? manager.authenticateMicrosoft(provider, progress)
+                    : manager.authenticateOAuth(
+                        provider,
+                        usernameField.getText()
+                            .trim(),
+                        progress,
+                        showCode);
+                login.whenComplete(completeLogin);
             };
 
             oauthBtn.size(76, BUTTON_HEIGHT)
                 .setEnabledIf(widget -> !busy[0])
                 .onMousePressed(mouseButton -> {
-                    if (busy[0]) return true;
-
-                    if (!supportsOauthLogin) {
-                        isError[0] = true;
-                        isNeutralStatus[0] = false;
-                        errorText[0] = GuiText.tr("wawelauth.gui.login.error.oauth_only");
-                        return true;
-                    }
-                    startOauthLogin[0].run();
+                    startOauthLogin.run();
                     return true;
                 });
-            WawelAuthStyle.textButton(
-                oauthBtn,
-                68,
-                supportsMicrosoftLogin ? "wawelauth.gui.common.microsoft" : "wawelauth.gui.common.oauth");
+            WawelAuthStyle.textButton(oauthBtn, 68, "wawelauth.gui.common.oauth");
 
             copyBtn.size(56, BUTTON_HEIGHT)
                 .setEnabledIf(widget -> oauthDeviceCode[0] != null)
@@ -293,19 +244,17 @@ public final class LoginDialog {
                 .mainAxisAlignment(Alignment.MainAxis.CENTER)
                 .collapseDisabledChild();
             buttonRow.child(cancelBtn);
-            if (!directMicrosoftLogin) {
+            if (showForm) {
                 buttonRow.child(
                     new Widget<>().size(8, BUTTON_HEIGHT)
                         .setEnabledIf(widget -> !busy[0]))
                     .child(loginBtn);
             }
-            if (supportsOauthLogin && !directMicrosoftLogin) {
+            if (supportsProviderOAuth) {
                 buttonRow.child(
                     new Widget<>().size(8, BUTTON_HEIGHT)
                         .setEnabledIf(widget -> !busy[0]))
                     .child(oauthBtn);
-            }
-            if (supportsProviderOAuth && !directMicrosoftLogin) {
                 buttonRow.child(
                     new Widget<>().size(8, BUTTON_HEIGHT)
                         .setEnabledIf(widget -> oauthDeviceCode[0] != null))
@@ -325,7 +274,7 @@ public final class LoginDialog {
                             .height(14)
                             .color(WawelAuthStyle.THEME_LIGHTER));
 
-            if (!directMicrosoftLogin) {
+            if (showForm) {
                 root.child(new Widget<>().size(1, 8));
                 if (offlineAccountLogin) {
                     root.child(
@@ -340,7 +289,7 @@ public final class LoginDialog {
                     usernameField.widthRel(1.0f)
                         .height(FIELD_HEIGHT)
                         .setMaxLength(offlineAccountLogin ? 16 : 64));
-                if (!offlineAccountLogin) {
+                if (supportsPassword) {
                     root.child(new Widget<>().size(1, 7));
                     root.child(
                         passwordField.widthRel(1.0f)
@@ -383,13 +332,13 @@ public final class LoginDialog {
             dialog
                 .size(
                     DIALOG_WIDTH,
-                    directMicrosoftLogin ? DIRECT_MICROSOFT_DIALOG_HEIGHT
+                    supportsMicrosoftLogin ? DIRECT_MICROSOFT_DIALOG_HEIGHT
                         : (offlineAccountLogin ? OFFLINE_DIALOG_HEIGHT : PASSWORD_DIALOG_HEIGHT))
                 .child(root);
 
-            if (directMicrosoftLogin) {
+            if (supportsMicrosoftLogin) {
                 Minecraft.getMinecraft()
-                    .func_152344_a(startOauthLogin[0]);
+                    .func_152344_a(startOauthLogin);
             }
 
             return dialog;
@@ -402,7 +351,6 @@ public final class LoginDialog {
 
     public void open(String providerName, String username) {
         this.providerName = providerName;
-        this.forceMicrosoftLogin = false;
         this.initialMessage = null;
         this.initialUsername = username != null ? username.trim() : null;
         this.panelHandler.deleteCachedPanel();
@@ -415,7 +363,6 @@ public final class LoginDialog {
 
     public void openAfterRegister(String providerName) {
         this.providerName = providerName;
-        this.forceMicrosoftLogin = false;
         this.initialMessage = GuiText.tr("wawelauth.gui.login.status.after_register");
         this.initialUsername = null;
         this.panelHandler.deleteCachedPanel();
@@ -423,11 +370,6 @@ public final class LoginDialog {
     }
 
     public void openMicrosoft(String providerName) {
-        this.providerName = providerName;
-        this.forceMicrosoftLogin = true;
-        this.initialMessage = null;
-        this.initialUsername = null;
-        this.panelHandler.deleteCachedPanel();
-        this.panelHandler.openPanel();
+        open(providerName);
     }
 }

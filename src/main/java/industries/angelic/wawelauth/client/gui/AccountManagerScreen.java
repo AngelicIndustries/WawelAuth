@@ -1897,10 +1897,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             .isEmpty()) {
             return;
         }
-        if (ProviderDisplayName.isMicrosoftProvider(providerName)) {
-            this.loginDialog.openMicrosoft(providerName);
-            return;
-        }
         this.loginDialog.open(providerName, username);
     }
 

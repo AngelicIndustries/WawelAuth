@@ -23,7 +23,7 @@ import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 
-public abstract class ProviderOAuthClient {
+public abstract class ProviderOAuthClient implements DeviceOAuthClient {
 
     public abstract boolean supports(String providerName);
 
@@ -31,6 +31,7 @@ public abstract class ProviderOAuthClient {
         return provider != null && supports(provider.getName());
     }
 
+    @Override
     public final LoginResult loginInteractive(ClientProvider provider, String loginHint, Consumer<String> statusSink,
         Consumer<String> deviceCodeSink) throws IOException {
         ensureConfigured(provider);
@@ -52,6 +53,7 @@ public abstract class ProviderOAuthClient {
         return completeLogin(tokens, provider, status, null, null, null);
     }
 
+    @Override
     public final LoginResult refreshFromToken(String refreshToken, ClientProvider provider, UUID profileUuid,
         String profileName, String currentAccessToken, Consumer<String> statusSink) throws IOException {
         ensureConfigured(provider);
@@ -67,10 +69,12 @@ public abstract class ProviderOAuthClient {
         return completeLogin(refreshed, provider, status, profileUuid, profileName, currentAccessToken);
     }
 
+    @Override
     public boolean supportsProfileValidation() {
         return false;
     }
 
+    @Override
     public MinecraftProfile fetchProfile(String accessToken, ClientProvider provider) throws IOException {
         throw new IOException("Profile validation is not supported for " + providerLabel(provider));
     }

@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,10 +13,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import org.junit.After;
 import org.junit.Assert;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -23,10 +27,17 @@ import com.google.gson.JsonParser;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilHttpClient;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
+import industries.angelic.wawelauth.wawelclient.oauth.DeviceOAuthClient;
+import industries.angelic.wawelauth.wawelclient.oauth.MicrosoftOAuthClient;
+import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClient;
 import industries.angelic.wawelauth.wawelclient.storage.ClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
+import industries.angelic.wawelauth.wawelclient.storage.sqlite.ClientDatabase;
+import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientAccountDAO;
+import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientProviderDAO;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
@@ -199,6 +210,416 @@ public class AccountManagerTest {
             http.urls);
     }
 
+    @Test
+    public void passwordLoginPreservesDistinctProfilesAndPromotesOnlyAnUnboundRow() throws Exception {
+        http.login = loginResponse();
+        ClientAccount first = manager.authenticate("Alpha", "player", "fixture")
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertNull(first.getProfileUuid());
+        first.setCreatedAt(123L);
+        JsonObject profile = new JsonParser().parse("{id:'aaaaaaaa111122223333bbbbbbbbbbbb',name:'One'}")
+            .getAsJsonObject();
+        http.login.add("selectedProfile", profile);
+        ClientAccount bound = manager.authenticate("Alpha", "player", "fixture")
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertEquals(first.getId(), bound.getId());
+        Assert.assertEquals(123L, bound.getCreatedAt());
+        Assert.assertEquals("user", bound.getUserUuid());
+        Assert.assertEquals("[]", bound.getUserPropertiesJson());
+        Assert.assertEquals(0L, bound.getLastRefreshAttemptAt());
+        profile.addProperty("name", "Two");
+        profile.addProperty("id", "aaaaaaaa111122223333cccccccccccc");
+        ClientAccount second = manager.authenticate("Alpha", "player", "fixture")
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertEquals(2L, accounts.count());
+        Assert.assertNotEquals(first.getId(), second.getId());
+        Assert.assertEquals(
+            "One",
+            accounts.findById(first.getId())
+                .getProfileName());
+        Assert.assertEquals(AccountStatus.VALID, manager.getAccountStatus(second.getId()));
+    }
+
+    @Test
+    public void availableProfileIsBoundBeforeSaving() throws Exception {
+        http.login = loginResponse();
+        http.login
+            .add("availableProfiles", new JsonParser().parse("[{id:'aaaaaaaa111122223333bbbbbbbbbbbb',name:'One'}]"));
+        ClientAccount bound = manager.authenticate("Alpha", "player", "fixture")
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertEquals(Arrays.asList(AUTH + "/authenticate", AUTH + "/refresh"), http.urls);
+        Assert.assertEquals("One", http.selectedName);
+        Assert.assertEquals("One", bound.getProfileName());
+        Assert.assertEquals("refreshed-token", bound.getAccessToken());
+        Assert.assertEquals("own-client", bound.getClientToken());
+        Assert.assertEquals(AccountStatus.VALID, bound.getStatus());
+    }
+
+    @Test
+    public void offlineSignInKeepsLocalTexturesWithoutNetworkRequests() throws Exception {
+        String offline = BuiltinProviders.OFFLINE_PROVIDER_NAME;
+        providers.provider.setName(offline);
+        rejected(manager.authenticate(offline, "bad name", ""));
+        ClientAccount first = manager.authenticate(offline, " Player ", "")
+            .get(5, TimeUnit.SECONDS);
+        first.setLocalSkinPath("skin.png");
+        first.setLocalCapePath("cape.png");
+        ClientAccount next = manager.authenticate(offline, "Player", "")
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertEquals(first.getId(), next.getId());
+        Assert.assertEquals("skin.png", next.getLocalSkinPath());
+        Assert.assertEquals("cape.png", next.getLocalCapePath());
+        Assert.assertEquals(
+            AccountStatus.UNAUTHED,
+            manager.refreshAccount(first.getId())
+                .get(5, TimeUnit.SECONDS));
+        Assert.assertEquals(AccountStatus.UNAUTHED, manager.getAccountStatus(next.getId()));
+        Assert.assertFalse(next.ownsSession());
+        Assert.assertTrue(http.urls.isEmpty());
+    }
+
+    @Test
+    public void transientValidationFailureDoesNotRefreshAndRecoveryClearsFailureCount() throws Exception {
+        ClientAccount stored = account("client");
+        long id = accounts.create(stored);
+        http.validationStatus = 503;
+        Assert.assertEquals(
+            AccountStatus.UNVERIFIED,
+            manager.refreshAccount(id)
+                .get(5, TimeUnit.SECONDS));
+        Assert.assertEquals(Collections.singletonList(AUTH + "/validate"), http.urls);
+        Assert.assertEquals(1, stored.getConsecutiveFailures());
+        Assert.assertNotNull(stored.getLastError());
+        http.validationStatus = 204;
+        Assert.assertEquals(
+            AccountStatus.VALID,
+            manager.refreshAccount(id)
+                .get(5, TimeUnit.SECONDS));
+        Assert.assertEquals(0, stored.getConsecutiveFailures());
+        Assert.assertNull(stored.getLastError());
+        Assert.assertEquals(0L, stored.getTokenIssuedAt());
+        Assert.assertTrue(stored.getLastValidatedAt() > 0);
+    }
+
+    @Test
+    public void refreshDistinguishesTemporaryFailureFromExpiration() throws Exception {
+        ClientAccount stored = account("client");
+        long id = accounts.create(stored);
+        http.refreshStatus = 500;
+        Assert.assertEquals(
+            AccountStatus.UNVERIFIED,
+            manager.refreshAccount(id)
+                .get(5, TimeUnit.SECONDS));
+        http.refreshStatus = 401;
+        Assert.assertEquals(
+            AccountStatus.EXPIRED,
+            manager.refreshAccount(id)
+                .get(5, TimeUnit.SECONDS));
+        Assert.assertEquals("launcher-token", stored.getAccessToken());
+        Assert.assertEquals(1, stored.getConsecutiveFailures());
+        Assert.assertEquals(AccountStatus.EXPIRED, manager.getAccountStatus(id));
+    }
+
+    private static JsonObject loginResponse() {
+        return new JsonParser().parse("{accessToken:'fixture',clientToken:'client',user:{id:'user',properties:[]}}")
+            .getAsJsonObject();
+    }
+
+    @Test
+    public void builtInSignInChoicesAndUnsupportedRequestsAgree() throws Exception {
+        Assert.assertEquals(EnumSet.of(LoginMethod.PASSWORD), manager.loginMethods("Alpha"));
+        Assert.assertEquals(
+            EnumSet.of(LoginMethod.OFFLINE),
+            manager.loginMethods(BuiltinProviders.OFFLINE_PROVIDER_NAME));
+        Assert.assertEquals(
+            EnumSet.of(LoginMethod.MICROSOFT),
+            manager.loginMethods(BuiltinProviders.MOJANG_PROVIDER_NAME));
+        for (String name : Arrays
+            .asList(BuiltinProviders.ELY_BY_PROVIDER_NAME, BuiltinProviders.LITTLESKIN_PROVIDER_NAME)) {
+            Assert.assertEquals(EnumSet.of(LoginMethod.PASSWORD, LoginMethod.OAUTH), manager.loginMethods(name));
+        }
+        rejected(manager.authenticateMicrosoft("Alpha", null));
+        rejected(manager.authenticateOAuth("Alpha", null, null));
+        providers.provider.setName(BuiltinProviders.MOJANG_PROVIDER_NAME);
+        rejected(manager.authenticate(BuiltinProviders.MOJANG_PROVIDER_NAME, "player", "fixture"));
+        Assert.assertTrue(http.urls.isEmpty());
+        Assert.assertEquals(0, accounts.count());
+    }
+
+    @Test
+    public void microsoftLoginRefreshAndLauncherOwnership() throws Exception {
+        String name = BuiltinProviders.MOJANG_PROVIDER_NAME;
+        providers.provider.setName(name);
+        FixtureMicrosoft microsoft = new FixtureMicrosoft();
+        AccountManager client = new AccountManager(accounts, providers, http, microsoft, ignored -> null);
+        try {
+            List<String> progress = new ArrayList<>();
+            ClientAccount first = client.authenticateMicrosoft(name, progress::add)
+                .get(5, TimeUnit.SECONDS);
+            Assert.assertEquals(Collections.singletonList("started"), progress);
+            Assert.assertEquals(first.getLastValidatedAt(), first.getLastRefreshAttemptAt());
+            Assert.assertNull(first.getClientToken());
+            first.setCreatedAt(123L);
+            ClientAccount account = client.authenticateMicrosoft(name, null)
+                .get(5, TimeUnit.SECONDS);
+            Assert.assertEquals(first.getId(), account.getId());
+            Assert.assertEquals(123L, account.getCreatedAt());
+            long id = account.getId();
+            Assert.assertEquals(
+                AccountStatus.VALID,
+                client.refreshAccount(id)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals("Renamed", account.getProfileName());
+            microsoft.status = 503;
+            Assert.assertEquals(
+                AccountStatus.UNVERIFIED,
+                client.refreshAccount(id)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals(0, microsoft.renewals);
+            microsoft.status = 401;
+            Assert.assertEquals(
+                AccountStatus.REFRESHED,
+                client.refreshAccount(id)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals("new-mc", account.getAccessToken());
+            Assert.assertEquals("new-refresh", account.getRefreshToken());
+            Assert.assertEquals(0, account.getConsecutiveFailures());
+            account.setRefreshToken(null);
+            Assert.assertEquals(
+                AccountStatus.EXPIRED,
+                client.refreshAccount(id)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals(1, microsoft.renewals);
+            Assert.assertTrue(http.urls.isEmpty());
+        } finally {
+            client.shutdown();
+        }
+    }
+
+    @Test
+    public void sameProviderCanSwitchLoginMethodWithoutChangingTheAccountBinding() throws Exception {
+        FixtureDevice device = new FixtureDevice();
+        AccountManager client = new AccountManager(accounts, providers, http, new FixtureMicrosoft(), name -> device);
+        try {
+            List<String> codes = new ArrayList<>();
+            ClientAccount oauth = client.authenticateOAuth("Alpha", "Profile", null, codes::add)
+                .get(5, TimeUnit.SECONDS);
+            Assert.assertEquals(Collections.singletonList("fixture-code"), codes);
+            long id = oauth.getId();
+            Assert.assertEquals("fixture-client", oauth.getClientToken());
+            Assert.assertEquals("aaaaaaaa111122223333bbbbbbbbbbbb", oauth.getUserUuid());
+            Assert.assertEquals(
+                AccountStatus.REFRESHED,
+                client.refreshAccount(id)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals(Collections.singletonList(AUTH + "/validate"), http.urls);
+            Assert.assertEquals("next-client", oauth.getClientToken());
+            Assert.assertEquals("next-refresh", oauth.getRefreshToken());
+            device.profileValidation = true;
+            Assert.assertEquals(
+                AccountStatus.VALID,
+                client.refreshAccount(id)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals("Renamed", oauth.getProfileName());
+            Assert.assertEquals(1, http.urls.size());
+            http.login = loginResponse();
+            http.login.add(
+                "selectedProfile",
+                new JsonParser().parse("{id:'aaaaaaaa111122223333bbbbbbbbbbbb',name:'Profile'}"));
+            ClientAccount password = client.authenticate("Alpha", "Profile", "fixture")
+                .get(5, TimeUnit.SECONDS);
+            Assert.assertEquals(id, password.getId());
+            Assert.assertNull(password.getRefreshToken());
+            Assert.assertEquals(
+                AccountStatus.REFRESHED,
+                client.refreshAccount(id)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals(AUTH + "/refresh", http.urls.get(http.urls.size() - 1));
+            ClientAccount again = client.authenticateOAuth("Alpha", "Profile", null)
+                .get(5, TimeUnit.SECONDS);
+            Assert.assertEquals(id, again.getId());
+            Assert.assertEquals(oauth.getCreatedAt(), again.getCreatedAt());
+            Assert.assertEquals("fixture-refresh", again.getRefreshToken());
+            Assert.assertEquals(AccountStatus.VALID, client.getAccountStatus(id));
+            Assert.assertEquals(1, accounts.count());
+        } finally {
+            client.shutdown();
+        }
+    }
+
+    @Test
+    public void refreshUsesTheWholeRowFromInsideTheLockAfterAnotherSignIn() throws Exception {
+        FixtureDevice device = new FixtureDevice();
+        AccountManager client = new AccountManager(accounts, providers, http, new FixtureMicrosoft(), name -> device);
+        try {
+            ClientAccount stale = account("old-client");
+            stale.setUserUuid("old-user");
+            stale.setUserPropertiesJson("[]");
+            long id = accounts.create(stale);
+            ClientAccount current = client.authenticateOAuth("Alpha", "Profile", null)
+                .get(5, TimeUnit.SECONDS);
+            Assert.assertEquals(id, current.getId());
+            // The scheduler read the previous row before the interactive login finished.
+            accounts.nextRead = stale;
+            http.actions = AccountActionMetadata.encode(RegistrationPolicy.CLOSED);
+            client.changePassword(id, "fixture", "changed")
+                .get(5, TimeUnit.SECONDS);
+            ClientAccount saved = accounts.findById(id);
+            Assert.assertEquals("aaaaaaaa111122223333bbbbbbbbbbbb", saved.getUserUuid());
+            Assert.assertNull(saved.getUserPropertiesJson());
+            Assert.assertEquals("next-refresh", saved.getRefreshToken());
+            Assert.assertEquals(
+                Arrays.asList(AUTH + "/validate", "https://alpha.example/api/wawelauth/change-password"),
+                http.urls);
+        } finally {
+            client.shutdown();
+        }
+    }
+
+    @Rule
+    public final TemporaryFolder directory = new TemporaryFolder();
+
+    @Test
+    public void sameProfileOnTwoProvidersKeepsItsOwnLoginMethodAcrossRestart() throws Exception {
+        File database = directory.newFile("accounts.sqlite");
+        FixtureDevice device = new FixtureDevice();
+        ClientDatabase db = new ClientDatabase(database);
+        db.initialize();
+        SqliteClientProviderDAO storedProviders = new SqliteClientProviderDAO(db);
+        SqliteClientAccountDAO storedAccounts = new SqliteClientAccountDAO(db);
+        AccountManager first = new AccountManager(
+            storedAccounts,
+            storedProviders,
+            http,
+            new FixtureMicrosoft(),
+            name -> device);
+        long alpha;
+        long beta;
+        try {
+            for (String name : Arrays.asList("Alpha", "Beta")) {
+                ClientProvider provider = new ClientProvider();
+                provider.setName(name);
+                provider.setType(ProviderType.CUSTOM);
+                provider.setApiRoot("https://example.invalid/" + name);
+                provider.setSessionServerUrl(provider.getApiRoot() + "/sessionserver");
+                provider.setAuthServerUrl(provider.getApiRoot() + "/authserver");
+                storedProviders.create(provider);
+            }
+            http.login = loginResponse();
+            http.login.add(
+                "selectedProfile",
+                new JsonParser().parse("{id:'aaaaaaaa111122223333bbbbbbbbbbbb',name:'Profile'}"));
+            alpha = first.authenticate("Alpha", "Profile", "fixture")
+                .get(5, TimeUnit.SECONDS)
+                .getId();
+            beta = first.authenticateOAuth("Beta", "Profile", null)
+                .get(5, TimeUnit.SECONDS)
+                .getId();
+            Assert.assertNotEquals(alpha, beta);
+        } finally {
+            first.shutdown();
+            db.close();
+        }
+
+        db = new ClientDatabase(database);
+        db.initialize();
+        storedAccounts = new SqliteClientAccountDAO(db);
+        AccountManager second = new AccountManager(
+            storedAccounts,
+            new SqliteClientProviderDAO(db),
+            http,
+            new FixtureMicrosoft(),
+            name -> device);
+        try {
+            http.urls.clear();
+            device.profileValidation = true;
+            Assert.assertEquals(
+                AccountStatus.VALID,
+                second.refreshAccount(beta)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals(
+                AccountStatus.REFRESHED,
+                second.refreshAccount(alpha)
+                    .get(5, TimeUnit.SECONDS));
+            Assert.assertEquals(
+                Arrays.asList(
+                    "https://example.invalid/Alpha/authserver/validate",
+                    "https://example.invalid/Alpha/authserver/refresh"),
+                http.urls);
+            Assert.assertEquals(
+                "Profile",
+                storedAccounts.findById(alpha)
+                    .getProfileName());
+            Assert.assertEquals(
+                "Renamed",
+                storedAccounts.findById(beta)
+                    .getProfileName());
+            Assert.assertEquals(2L, storedAccounts.count());
+        } finally {
+            second.shutdown();
+            db.close();
+        }
+    }
+
+    private static final UUID PROFILE = UUID.fromString("aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb");
+
+    private static final class FixtureMicrosoft extends MicrosoftOAuthClient {
+
+        int status = 200;
+        int renewals;
+
+        @Override
+        public LoginResult loginInteractive(ClientProvider provider, Consumer<String> statusSink) {
+            statusSink.accept("started");
+            return new LoginResult("Profile", PROFILE, "mc", "refresh");
+        }
+
+        @Override
+        public MinecraftProfile fetchMinecraftProfile(String token, ClientProvider provider) throws IOException {
+            if (status != 200) throw new HttpStatusException(status, "fixture");
+            return new MinecraftProfile("Renamed", PROFILE);
+        }
+
+        @Override
+        public LoginResult refreshFromToken(String token, ClientProvider provider, Consumer<String> statusSink) {
+            renewals++;
+            return new LoginResult("Profile", PROFILE, "new-mc", "new-refresh");
+        }
+    }
+
+    private static final class FixtureDevice implements DeviceOAuthClient {
+
+        boolean profileValidation;
+
+        @Override
+        public ProviderOAuthClient.LoginResult loginInteractive(ClientProvider provider, String hint,
+            Consumer<String> status, Consumer<String> deviceCode) {
+            deviceCode.accept("fixture-code");
+            return new ProviderOAuthClient.LoginResult(
+                hint,
+                PROFILE,
+                "fixture-token",
+                "fixture-refresh",
+                "fixture-client");
+        }
+
+        @Override
+        public ProviderOAuthClient.LoginResult refreshFromToken(String token, ClientProvider provider, UUID uuid,
+            String name, String current, Consumer<String> status) {
+            return new ProviderOAuthClient.LoginResult(name, uuid, "next-token", "next-refresh", "next-client");
+        }
+
+        @Override
+        public boolean supportsProfileValidation() {
+            return profileValidation;
+        }
+
+        @Override
+        public ProviderOAuthClient.MinecraftProfile fetchProfile(String token, ClientProvider provider) {
+            return new ProviderOAuthClient.MinecraftProfile("Renamed", PROFILE);
+        }
+    }
+
     private static void rejected(CompletableFuture<?> future) throws Exception {
         try {
             future.get(5, TimeUnit.SECONDS);
@@ -226,6 +647,10 @@ public class AccountManagerTest {
         private final List<String> urls = new ArrayList<>();
         private JsonObject actions;
         private int probes;
+        private int validationStatus = 403;
+        private int refreshStatus = 200;
+        private JsonObject login;
+        private String selectedName;
 
         @Override
         public JsonObject getJson(ClientProvider provider, String url) throws IOException {
@@ -254,10 +679,17 @@ public class AccountManagerTest {
         public JsonObject postJson(ClientProvider provider, String url, JsonObject body)
             throws YggdrasilRequestException {
             urls.add(url);
+            if (url.endsWith("/authenticate")) return login;
             if (url.endsWith("/validate")) {
-                throw new YggdrasilRequestException(403, "ForbiddenOperationException", "Invalid token.");
+                if (validationStatus == 204) return null;
+                throw new YggdrasilRequestException(validationStatus, "Fixture", "Validation failed.");
             }
             if (url.endsWith("/refresh")) {
+                if (refreshStatus != 200)
+                    throw new YggdrasilRequestException(refreshStatus, "Fixture", "Refresh failed.");
+                if (body.has("selectedProfile")) selectedName = body.getAsJsonObject("selectedProfile")
+                    .get("name")
+                    .getAsString();
                 JsonObject response = new JsonObject();
                 response.addProperty("accessToken", "refreshed-token");
                 response.addProperty("clientToken", "own-client");
@@ -318,9 +750,15 @@ public class AccountManagerTest {
 
         private final Map<Long, ClientAccount> accounts = new LinkedHashMap<>();
         private long nextId = 1L;
+        private ClientAccount nextRead;
 
         @Override
         public synchronized ClientAccount findById(long id) {
+            if (nextRead != null && nextRead.getId() == id) {
+                ClientAccount row = nextRead;
+                nextRead = null;
+                return row;
+            }
             return accounts.get(id);
         }
 
@@ -330,13 +768,19 @@ public class AccountManagerTest {
         }
 
         @Override
-        public ClientAccount findByProviderAndProfile(String providerName, UUID profileUuid) {
-            throw new UnsupportedOperationException();
+        public synchronized ClientAccount findByProviderAndProfile(String providerName, UUID profileUuid) {
+            for (ClientAccount account : findByProvider(providerName)) {
+                if (profileUuid.equals(account.getProfileUuid())) return account;
+            }
+            return null;
         }
 
         @Override
-        public ClientAccount findUnboundByProviderAndUser(String providerName, String userUuid) {
-            throw new UnsupportedOperationException();
+        public synchronized ClientAccount findUnboundByProviderAndUser(String providerName, String userUuid) {
+            for (ClientAccount account : findByProvider(providerName)) {
+                if (account.getProfileUuid() == null && userUuid.equals(account.getUserUuid())) return account;
+            }
+            return null;
         }
 
         @Override
