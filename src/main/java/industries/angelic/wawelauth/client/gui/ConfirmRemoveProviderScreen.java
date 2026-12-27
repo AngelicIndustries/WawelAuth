@@ -23,52 +23,35 @@ import industries.angelic.wawelauth.wawelclient.WawelClient;
 
 public class ConfirmRemoveProviderScreen extends ParentAwareModularScreen {
 
-    private static Pending pending;
-
-    private final Pending data;
+    @Override
+    public ModularPanel buildUI(ModularGuiContext context) {
+        return ModularPanel.defaultPanel("wawelauth_confirm_remove_provider", 340, 144)
+            .align(Alignment.Center);
+    }
 
     public ConfirmRemoveProviderScreen(GuiScreen returnTo, String providerName, String title, String subtitle,
         String hintLine) {
-        this(storePending(returnTo, providerName, title, subtitle, hintLine));
-    }
-
-    private ConfirmRemoveProviderScreen(Pending data) {
         super("wawelauth");
-        this.data = data;
-        pending = null;
-    }
+        int textWidthPx = 340 - 20;
+        List<String> titleLines = wrapText(title, textWidthPx, 2);
+        List<String> subtitleLines = wrapText(subtitle, textWidthPx, 2);
+        List<String> hintLines = wrapText(hintLine, textWidthPx, 2);
 
-    @Override
-    public ModularPanel buildUI(ModularGuiContext context) {
-        Pending current = data != null ? data : pending;
-        if (current == null) {
-            current = new Pending(null, "", "", "", "");
-        }
-        final Pending screenData = current;
-
-        int panelWidth = 340;
-        int panelHeight = 144;
-        int textWidthPx = panelWidth - 20;
-        List<String> titleLines = wrapText(screenData.title, textWidthPx, 2);
-        List<String> subtitleLines = wrapText(screenData.subtitle, textWidthPx, 2);
-        List<String> hintLines = wrapText(screenData.hintLine, textWidthPx, 2);
-
-        ModularPanel panel = ModularPanel.defaultPanel("wawelauth_confirm_remove_provider", panelWidth, panelHeight)
-            .align(Alignment.Center);
+        ModularPanel panel = getMainPanel();
         WawelAuthStyle.dialog(panel);
 
         ButtonWidget<?> cancelBtn = new ButtonWidget<>();
         WawelAuthStyle.textButton(cancelBtn.size(64, 18), 56, "wawelauth.gui.common.cancel")
             .onMousePressed(mouseButton -> {
-                closeTo(screenData.returnTo);
+                closeTo(returnTo);
                 return true;
             });
 
         ButtonWidget<?> removeBtn = new ButtonWidget<>();
         WawelAuthStyle.dangerTextButton(removeBtn.size(64, 18), 56, "wawelauth.gui.common.remove")
             .onMousePressed(mouseButton -> {
-                removeProvider(screenData.providerName);
-                closeTo(screenData.returnTo);
+                removeProvider(providerName);
+                closeTo(returnTo);
                 return true;
             });
 
@@ -110,8 +93,6 @@ public class ConfirmRemoveProviderScreen extends ParentAwareModularScreen {
                     .child(removeBtn));
 
         panel.child(root);
-
-        return panel;
     }
 
     private void removeProvider(String providerName) {
@@ -130,12 +111,6 @@ public class ConfirmRemoveProviderScreen extends ParentAwareModularScreen {
     private void closeTo(GuiScreen returnTo) {
         Minecraft.getMinecraft()
             .displayGuiScreen(returnTo);
-    }
-
-    private static Pending storePending(GuiScreen returnTo, String providerName, String title, String subtitle,
-        String hintLine) {
-        pending = new Pending(returnTo, providerName, title, subtitle, hintLine);
-        return pending;
     }
 
     private static List<String> wrapText(String text, int maxWidthPx, int maxLines) {
@@ -176,22 +151,5 @@ public class ConfirmRemoveProviderScreen extends ParentAwareModularScreen {
         int last = lines.size() - 1;
         lines.set(last, GuiText.ellipsizeToPixelWidth(lines.get(last), maxWidthPx));
         return lines;
-    }
-
-    private static final class Pending {
-
-        private final GuiScreen returnTo;
-        private final String providerName;
-        private final String title;
-        private final String subtitle;
-        private final String hintLine;
-
-        private Pending(GuiScreen returnTo, String providerName, String title, String subtitle, String hintLine) {
-            this.returnTo = returnTo;
-            this.providerName = providerName;
-            this.title = title != null ? title : "";
-            this.subtitle = subtitle != null ? subtitle : "";
-            this.hintLine = hintLine != null ? hintLine : "";
-        }
     }
 }

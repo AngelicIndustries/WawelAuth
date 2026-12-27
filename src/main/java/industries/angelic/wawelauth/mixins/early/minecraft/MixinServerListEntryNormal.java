@@ -27,10 +27,9 @@ import industries.angelic.angellib.util.GuiText;
 import industries.angelic.angellib.util.NetworkAddressUtil;
 import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
-import industries.angelic.wawelauth.client.gui.AccountManagerScreen;
+import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
 import industries.angelic.wawelauth.client.gui.ProviderDisplayName;
-import industries.angelic.wawelauth.client.gui.ServerAccountPickerScreen;
 import industries.angelic.wawelauth.client.gui.StatusColors;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
@@ -391,12 +390,12 @@ public class MixinServerListEntryNormal {
 
             if (shiftDown
                 && isLocalAuthAvailable(ServerBindingPersistence.getEffectiveLocalAuthCapabilities(field_148301_e))) {
-                AccountManagerScreen.openForLocalAuth(field_148301_e);
+                AccountNavigator.openForLocalAuth(field_148301_e);
                 cir.setReturnValue(true);
                 return;
             }
 
-            ServerAccountPickerScreen.open(field_148301_e);
+            AccountNavigator.openPicker(field_148301_e);
             cir.setReturnValue(true);
         }
     }

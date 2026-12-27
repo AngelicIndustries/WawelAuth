@@ -23,7 +23,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import com.cleanroommc.modularui.factory.ClientGUI;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
@@ -31,8 +30,7 @@ import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
-import industries.angelic.wawelauth.client.gui.AccountManagerScreen;
-import industries.angelic.wawelauth.client.gui.ConfirmRemoveProviderScreen;
+import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
 import industries.angelic.wawelauth.client.gui.LogoButton;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
@@ -114,7 +112,7 @@ public abstract class MixinGuiMultiplayer extends GuiScreen implements IServerTo
     @Inject(method = "actionPerformed", at = @At("HEAD"), cancellable = true)
     private void wawelauth$onAction(GuiButton button, CallbackInfo ci) {
         if (button.id == WAWELAUTH_ACCOUNTS_BUTTON_ID) {
-            ClientGUI.open(new AccountManagerScreen());
+            AccountNavigator.openAccounts();
             ci.cancel();
         }
     }
@@ -183,7 +181,7 @@ public abstract class MixinGuiMultiplayer extends GuiScreen implements IServerTo
             String title = GuiText.tr("wawelauth.gui.multiplayer.remove_provider.title", orphan.getName());
             String subtitle = GuiText.tr("wawelauth.gui.multiplayer.remove_provider.subtitle");
             String hint = GuiText.tr("wawelauth.gui.multiplayer.remove_provider.hint");
-            ClientGUI.open(new ConfirmRemoveProviderScreen(this, orphan.getName(), title, subtitle, hint));
+            AccountNavigator.confirmProviderRemoval(this, orphan.getName(), title, subtitle, hint);
         } finally {
             wawelauth$pendingRemovedServerData = null;
             wawelauth$pendingEditedServerRetarget = false;

@@ -33,7 +33,6 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.drawable.ColorType;
 import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.drawable.UITexture;
-import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
@@ -420,10 +419,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         TEXTURE_MODEL_ICON_OFFSET_X,
         TEXTURE_MODEL_ICON_OFFSET_Y);
 
-    private static String pendingSelectedProviderName;
-    private static long pendingSelectedAccountId = -1L;
-
-    private AccountManagerScreenState state;
+    private final AccountManagerScreenState state = new AccountManagerScreenState();
 
     private PlayerPreviewEntity previewFrontEntity;
     private PlayerPreviewEntity previewBackEntity;
@@ -465,8 +461,13 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     private final VanillaPanoramaBackdrop panoramaBackdrop = new VanillaPanoramaBackdrop(Minecraft.getMinecraft());
 
     public AccountManagerScreen() {
+        this(null, -1L);
+    }
+
+    AccountManagerScreen(String providerName, long accountId) {
         super("wawelauth");
         openParentOnClose(true);
+        populate(providerName, accountId);
     }
 
     @Override
@@ -479,19 +480,12 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         return true;
     }
 
-    private AccountManagerScreenState state() {
-        if (state == null) {
-            state = new AccountManagerScreenState();
-        }
-        return state;
-    }
-
     /**
      * Whether the texture preview is active (an account with a profile is selected).
      * Used by the drop handler to decide if file drops should show the texture zone overlay.
      */
     public boolean isTexturePreviewActive() {
-        return previewFrontEntity != null && state().selectedAccount != null;
+        return previewFrontEntity != null && state.selectedAccount != null;
     }
 
     public boolean canAcceptTextureDrop() {
@@ -509,7 +503,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
      * Accept a file dropped from outside the GUI as a skin or cape selection.
      */
     public void acceptDroppedTextureFile(File file, boolean isSkin) {
-        AccountManagerScreenState state = state();
         if (!hasSelectedTextureAccount()) {
             state.textureUploadStatus = selectedTextureAccountMissingMessage();
             return;
@@ -546,27 +539,11 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     }
 
     public static void openForProvider(String providerName, long accountId) {
-        pendingSelectedProviderName = providerName;
-        pendingSelectedAccountId = accountId;
-        ClientGUI.open(new AccountManagerScreen());
+        AccountNavigator.openForProvider(providerName, accountId);
     }
 
     public static void openForLocalAuth(ServerData serverData) {
-        ServerCapabilities capabilities = ServerBindingPersistence.getEffectiveLocalAuthCapabilities(serverData);
-        WawelClient client = WawelClient.instance();
-        if (client != null && hasLocalAuthMetadata(capabilities)) {
-            try {
-                ClientProvider provider = client.getLocalAuthProviderResolver()
-                    .resolveOrCreate(capabilities);
-                if (provider != null && !isBlank(provider.getName())) {
-                    openForProvider(provider.getName());
-                    return;
-                }
-            } catch (Exception e) {
-                WawelAuth.LOG.warn("Failed to resolve local auth provider: {}", e.getMessage());
-            }
-        }
-        ClientGUI.open(new AccountManagerScreen());
+        AccountNavigator.openForLocalAuth(serverData);
     }
 
     private static double panelWidth() {
@@ -578,8 +555,12 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
     @Override
     public ModularPanel buildUI(ModularGuiContext context) {
-        AccountManagerScreenState state = state();
-        mainPanel = ModularPanel.defaultPanel("wawelauth_account_manager", PANEL_WIDTH, PANEL_HEIGHT);
+        // ModularUI calls this from super(), before the initial selection is available.
+        return ModularPanel.defaultPanel("wawelauth_account_manager", PANEL_WIDTH, PANEL_HEIGHT);
+    }
+
+    private void populate(String targetName, long targetAccountId) {
+        mainPanel = getMainPanel();
         // Narrow screens, down to the narrowest Minecraft picks, take the width from the account details; the sidebar
         // keeps its own. Read on every layout, so it follows the window as it's resized.
         mainPanel.width(AccountManagerScreen::panelWidth, Unit.Measure.PIXEL)
@@ -857,11 +838,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                 .child(rightPanel));
 
         clearTextureSelection();
-        if (pendingSelectedProviderName != null) {
-            String targetName = pendingSelectedProviderName;
-            long targetAccountId = pendingSelectedAccountId;
-            pendingSelectedProviderName = null;
-            pendingSelectedAccountId = -1L;
+        if (targetName != null) {
             WawelClient targetClient = WawelClient.instance();
             if (targetClient != null) {
                 ClientProvider target = targetClient.getProviderRegistry()
@@ -875,7 +852,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                     if (targetAccountId >= 0) {
                         ClientAccount targetAccount = targetClient.getAccountManager()
                             .getAccount(targetAccountId);
-                        if (targetAccount != null) {
+                        if (targetAccount != null && target.getName()
+                            .equals(targetAccount.getProviderName())) {
                             selectAccount(targetAccount);
                         }
                     }
@@ -883,8 +861,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             }
         }
         rebuildProviderList();
-
-        return mainPanel;
     }
 
     private void populateGeneralSidebar(Column leftSidebar, Column providerListFrame, Column accountListFrame) {
@@ -1244,7 +1220,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         extension.pressed(info, preview, () -> {
             Minecraft.getMinecraft()
                 .displayGuiScreen(parent);
-            openForProvider(provider, accountId);
+            AccountNavigator.openForProvider(provider, accountId);
         });
     }
 
@@ -1411,8 +1387,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
     /** Opens Wawel Auth's Forge config; leaving it shows the account manager again, on the same account. */
     private void openConfig() {
-        ClientProvider provider = state().selectedProvider;
-        ClientAccount account = state().selectedAccount;
+        ClientProvider provider = state.selectedProvider;
+        ClientAccount account = state.selectedAccount;
         GuiScreen reopen = new ReopenAccountManager(
             getContext().getParentScreen(),
             provider != null ? provider.getName() : null,
@@ -1437,7 +1413,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         @Override
         public void initGui() {
             mc.displayGuiScreen(parent);
-            openForProvider(providerName, accountId);
+            AccountNavigator.openForProvider(providerName, accountId);
         }
     }
 
@@ -1565,12 +1541,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             }
         }
         return null;
-    }
-
-    private static boolean hasLocalAuthMetadata(ServerCapabilities capabilities) {
-        return capabilities != null && capabilities.isLocalAuthSupported()
-            && !isBlank(capabilities.getLocalAuthApiRoot())
-            && !isBlank(capabilities.getLocalAuthPublicKeyFingerprint());
     }
 
     private ClientProvider selectedLocalAuthProvider() {

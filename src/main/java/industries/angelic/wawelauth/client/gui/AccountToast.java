@@ -106,7 +106,7 @@ public final class AccountToast {
         // The same click sound as a button
         mc.getSoundHandler()
             .playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));
-        AccountManagerScreen.openForProvider(toast.provider.getName(), toast.accountId);
+        AccountNavigator.openForProvider(toast.provider.getName(), toast.accountId);
         return true;
     }
 

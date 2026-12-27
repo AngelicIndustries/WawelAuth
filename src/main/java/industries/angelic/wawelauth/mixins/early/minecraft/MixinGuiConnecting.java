@@ -43,36 +43,24 @@ public class MixinGuiConnecting {
 
         IServerDataExt ext = (IServerDataExt) serverData;
         ServerCapabilities capabilities = ext.getWawelCapabilities();
-        long accountId = ext.getWawelAccountId();
+        long boundId = ext.getWawelAccountId();
+        // If the binding disappeared after the FML prompt, do not silently substitute a different account.
+        if (ServerBindingPersistence.clearMissingBinding(serverData, client.getAccountManager())) {
+            bridge.clearActiveAccount();
+            WawelAuth.LOG.warn("Cleared stale account binding {} for server '{}'", boundId, serverData.serverIP);
+            return;
+        }
+        long accountId = bridge.chooseAccount(boundId, capabilities).accountId;
         if (accountId < 0) {
-            // No persisted binding: attempt one-shot in-memory auto-pick (the default account, or the only
-            // one the server accepts) from live ping capabilities. Never writes to ServerData/NBT.
-            long autoSelected = bridge.findAccountForUnboundServer(capabilities);
-            if (autoSelected >= 0) {
-                bridge.activateAccount(autoSelected);
-                bridge.applyServerCapabilities(capabilities);
-                WawelAuth.debug(
-                    "Auto-selected account " + autoSelected
-                        + " for server "
-                        + serverData.serverIP
-                        + " (non-persistent)");
-                return;
-            }
-
-            // No unique auto-match: restore the original session.
             bridge.clearActiveAccount();
             WawelAuth.debug("No bound/auto-selected WawelAuth account for server, restored original session");
             return;
         }
-
-        // Auto-heal stale bindings (e.g. DB reset or account removed).
-        if (ServerBindingPersistence.clearMissingBinding(serverData, client.getAccountManager())) {
-            bridge.clearActiveAccount();
-            WawelAuth.LOG.warn("Cleared stale account binding {} for server '{}'", accountId, serverData.serverIP);
-            return;
-        }
-
         bridge.activateAccount(accountId);
         bridge.applyServerCapabilities(capabilities);
+        if (boundId < 0) {
+            WawelAuth.debug(
+                "Auto-selected account " + accountId + " for server " + serverData.serverIP + " (non-persistent)");
+        }
     }
 }

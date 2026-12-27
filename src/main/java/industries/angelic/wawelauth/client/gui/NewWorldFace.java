@@ -116,7 +116,7 @@ public final class NewWorldFace {
         Minecraft.getMinecraft()
             .getSoundHandler()
             .playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));
-        ServerAccountPickerScreen.openForNewWorld(worldName);
+        AccountNavigator.openForWorld(null, worldName);
         return true;
     }
 }

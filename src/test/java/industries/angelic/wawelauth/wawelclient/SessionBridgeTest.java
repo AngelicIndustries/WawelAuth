@@ -15,6 +15,7 @@ import com.google.gson.JsonPrimitive;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 
+import industries.angelic.wawelauth.client.picker.AccountChoice;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -77,6 +78,33 @@ public class SessionBridgeTest {
 
         Assert.assertSame(signedProfile, cache.get("provider:alpha|" + profileId + "|S"));
         Assert.assertSame(signedProfile, cache.get("provider:alpha|" + profileId + "|U"));
+    }
+
+    @Test
+    public void promptAndPreviewAgreeOnAmbiguousAndExpiredMatches() {
+        Accounts accounts = new Accounts();
+        ServerCapabilities alpha = advertisedCapabilities(ALPHA_AUTH);
+        Assert.assertEquals(AccountChoice.Source.ASK, accounts.bridge.chooseAccount(-1, alpha).source);
+        Assert.assertNull(accounts.bridge.peekAccountForUnboundServer(alpha));
+        accounts.accountDao.findById(accounts.beta)
+            .setStatus(AccountStatus.EXPIRED);
+        accounts.bridge.setDefaultAccountId(accounts.beta);
+        ServerCapabilities beta = advertisedCapabilities(BETA_AUTH);
+        Assert.assertTrue(accounts.bridge.hasAcceptedAccount(beta));
+        Assert.assertEquals(AccountChoice.Source.ASK, accounts.bridge.chooseAccount(-1, beta).source);
+        Assert.assertNull(accounts.bridge.peekAccountForUnboundServer(beta));
+        Assert.assertEquals(AccountChoice.Source.BOUND, accounts.bridge.chooseAccount(accounts.beta, beta).source);
+        Assert.assertEquals(AccountChoice.Source.NONE, accounts.bridge.chooseAccount(-1, null).source);
+    }
+
+    @Test
+    public void explicitBindingWinsOverDefaultWithoutChangingFutureSuggestions() {
+        Accounts accounts = new Accounts();
+        accounts.bridge.setDefaultAccountId(accounts.alphaFirst);
+        ServerCapabilities alpha = advertisedCapabilities(ALPHA_AUTH);
+        Assert.assertEquals(accounts.alphaSecond, accounts.bridge.chooseAccount(accounts.alphaSecond, alpha).accountId);
+        Assert.assertEquals(accounts.alphaFirst, accounts.bridge.peekAccountForUnboundServer(alpha).account.getId());
+        Assert.assertEquals(-1L, accounts.bridge.findSingleMatchingAccountId(alpha));
     }
 
     @Test

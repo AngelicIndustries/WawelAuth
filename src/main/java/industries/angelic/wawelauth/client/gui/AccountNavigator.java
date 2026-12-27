@@ -1,0 +1,95 @@
+package industries.angelic.wawelauth.client.gui;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.multiplayer.ServerData;
+
+import com.cleanroommc.modularui.factory.ClientGUI;
+
+import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
+import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
+import industries.angelic.wawelauth.wawelclient.WawelClient;
+import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+
+/** 1.7.10 account screen entry points. Keep renderer construction and screen stack details here. */
+public final class AccountNavigator {
+
+    private AccountNavigator() {}
+
+    public static void openAccounts() {
+        openForProvider(null, -1L);
+    }
+
+    public static void openForProvider(String providerName, long accountId) {
+        ClientGUI.open(new AccountManagerScreen(providerName, accountId));
+    }
+
+    public static void openForLocalAuth(ServerData serverData) {
+        ServerCapabilities capabilities = ServerBindingPersistence.getEffectiveLocalAuthCapabilities(serverData);
+        WawelClient client = WawelClient.instance();
+        if (client != null && localAuthAvailable(capabilities)) {
+            try {
+                ClientProvider provider = client.getLocalAuthProviderResolver()
+                    .resolveOrCreate(capabilities);
+                if (provider != null && notBlank(provider.getName())) {
+                    openForProvider(provider.getName(), -1L);
+                    return;
+                }
+            } catch (Exception e) {
+                WawelAuth.LOG.warn("Failed to resolve local auth provider: {}", e.getMessage());
+            }
+        }
+        openAccounts();
+    }
+
+    static boolean localAuthAvailable(ServerCapabilities capabilities) {
+        return capabilities != null && capabilities.isLocalAuthSupported()
+            && notBlank(capabilities.getLocalAuthApiRoot())
+            && notBlank(capabilities.getLocalAuthPublicKeyFingerprint());
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.trim()
+            .isEmpty();
+    }
+
+    public static void openPicker(ServerData server) {
+        openPicker(server, null);
+    }
+
+    static void openPicker(ServerData server, String status) {
+        showPicker(PickerTarget.server(server), status);
+    }
+
+    public static void openForJoin(GuiScreen parent, ServerData server) {
+        openForJoin(parent, server, null);
+    }
+
+    static void openForJoin(GuiScreen parent, ServerData server, String status) {
+        showPicker(PickerTarget.join(parent, server), status);
+    }
+
+    public static void openForWorld(String folder, String name) {
+        showPicker(PickerTarget.world(folder, name), null);
+    }
+
+    private static void showPicker(PickerTarget target, String status) {
+        if (Boolean.getBoolean("wawelauth.vanillaPicker")
+            && (target.server != null || target.picker.target.isWorld())) {
+            Minecraft mc = Minecraft.getMinecraft();
+            mc.displayGuiScreen(new VanillaAccountPickerScreen(mc.currentScreen, target, status));
+        } else {
+            ClientGUI.open(new ServerAccountPickerScreen(target, status, null));
+        }
+    }
+
+    static void openDialog(PickerTarget target, PickerTarget.Dialog dialog) {
+        ClientGUI.open(new ServerAccountPickerScreen(target.refresh(), null, dialog));
+    }
+
+    public static void confirmProviderRemoval(GuiScreen parent, String provider, String title, String subtitle,
+        String hint) {
+        ClientGUI.open(new ConfirmRemoveProviderScreen(parent, provider, title, subtitle, hint));
+    }
+}

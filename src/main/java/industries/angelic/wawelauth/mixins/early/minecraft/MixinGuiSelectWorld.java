@@ -15,10 +15,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import com.cleanroommc.modularui.factory.ClientGUI;
-
 import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.client.gui.AccountManagerScreen;
+import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.LogoButton;
 import industries.angelic.wawelauth.client.gui.WorldRowIcons;
 import industries.angelic.wawelauth.wawelclient.IGuiSelectWorldExt;
@@ -63,7 +61,7 @@ public abstract class MixinGuiSelectWorld extends GuiScreen implements IGuiSelec
     @Inject(method = "actionPerformed", at = @At("HEAD"), cancellable = true)
     private void wawelauth$onAction(GuiButton button, CallbackInfo ci) {
         if (button.id == WAWELAUTH_ACCOUNTS_BUTTON_ID) {
-            ClientGUI.open(new AccountManagerScreen());
+            AccountNavigator.openAccounts();
             ci.cancel();
         }
     }

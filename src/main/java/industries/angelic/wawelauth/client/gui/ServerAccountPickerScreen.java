@@ -1,13 +1,8 @@
 package industries.angelic.wawelauth.client.gui;
 
 import java.io.File;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
 import net.minecraft.client.Minecraft;
@@ -15,6 +10,8 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerAddress;
 import net.minecraft.client.multiplayer.ServerData;
+
+import org.lwjgl.input.Mouse;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
@@ -25,7 +22,6 @@ import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.drawable.ColorType;
 import com.cleanroommc.modularui.drawable.Rectangle;
 import com.cleanroommc.modularui.drawable.UITexture;
-import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
@@ -39,22 +35,18 @@ import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Column;
 import com.cleanroommc.modularui.widgets.layout.Row;
 
-import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.angellib.util.drop.GuiTransitionScheduler;
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
-import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.ServerConnectionProxySupport;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
-import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
-import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
@@ -87,92 +79,85 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
     private static final IDrawable CLOSE_ICON = closeIcon(() -> WawelAuthStyle.TEXT_BUTTON_IDLE);
     private static final IDrawable CLOSE_ICON_HOVER = closeIcon(() -> WawelAuthStyle.TEXT_PRIMARY);
 
-    /**
-     * ModularScreen's constructor calls buildUI() immediately, before subclass
-     * field assignments execute. Pass serverData through a static field so it
-     * is available during buildUI(). Single-threaded (render thread only).
-     */
-    private static ServerData pendingServerData;
-    private static String pendingStatusMessage;
-    private static boolean pendingSingleplayerMode;
-    private static String pendingWorldFolder;
-    private static String pendingWorldName;
-    private static GuiScreen pendingJoinParent;
-
-    private final ServerData serverData;
-    private final boolean singleplayerMode;
-    /** In singleplayer mode, the world whose account is picked. */
-    private final String worldFolder;
-    private final String worldName;
-    /** When joining the server needs an account picked first: the screen the join started from. */
-    private final GuiScreen joinParent;
+    private final PickerTarget target;
+    private String trustedLocalProviderName;
+    private Runnable initialDialog;
 
     public static void open(ServerData serverData) {
-        open(serverData, null);
+        AccountNavigator.openPicker(serverData);
     }
 
     public static void open(ServerData serverData, String statusMessage) {
-        pendingServerData = serverData;
-        pendingStatusMessage = statusMessage;
-        pendingSingleplayerMode = false;
-        ClientGUI.open(new ServerAccountPickerScreen());
+        AccountNavigator.openPicker(serverData, statusMessage);
     }
 
-    /**
-     * Asks for an account before joining a server that has none bound and no automatic one, though the player has
-     * accounts it accepts. Picking one binds it and goes on joining; Cancel goes back.
-     */
     public static void openForJoin(GuiScreen parent, ServerData serverData) {
-        pendingServerData = serverData;
-        pendingStatusMessage = null;
-        pendingSingleplayerMode = false;
-        pendingWorldFolder = null;
-        pendingWorldName = null;
-        pendingJoinParent = parent;
-        ClientGUI.open(new ServerAccountPickerScreen());
+        AccountNavigator.openForJoin(parent, serverData);
     }
 
-    /** Picks the account a world being created will be played with, before its folder exists. */
     public static void openForNewWorld(String worldName) {
-        openForWorld(null, worldName);
+        AccountNavigator.openForWorld(null, worldName);
     }
 
-    /** Picks the account one singleplayer world is played with. */
     public static void openForWorld(String folderName, String worldName) {
-        pendingServerData = null;
-        pendingStatusMessage = null;
-        pendingSingleplayerMode = true;
-        pendingWorldFolder = folderName;
-        pendingWorldName = worldName;
-        ClientGUI.open(new ServerAccountPickerScreen());
+        AccountNavigator.openForWorld(folderName, worldName);
     }
 
-    private ServerAccountPickerScreen() {
+    ServerAccountPickerScreen(PickerTarget target, String statusMessage, PickerTarget.Dialog dialog) {
         super("wawelauth");
+        this.target = target;
         openParentOnClose(true);
-        this.serverData = pendingServerData;
-        this.singleplayerMode = pendingSingleplayerMode;
-        this.worldFolder = pendingWorldFolder;
-        this.worldName = pendingWorldName;
-        this.joinParent = pendingJoinParent;
-        pendingJoinParent = null;
-        pendingServerData = null;
-        pendingSingleplayerMode = false;
-        pendingWorldFolder = null;
-        pendingWorldName = null;
+        populate(getMainPanel(), statusMessage, dialog);
+    }
+
+    @Override
+    public void onUpdate() {
+        super.onUpdate();
+        // A delegated dialog needs an initialized panel and a live screen context.
+        if (initialDialog != null && isActive() && target.picker.isOpen()) {
+            Runnable open = initialDialog;
+            initialDialog = null;
+            open.run();
+        }
     }
 
     @Override
     public ModularPanel buildUI(ModularGuiContext context) {
-        boolean singleplayerMode = pendingSingleplayerMode || this.singleplayerMode;
-        String worldFolder = pendingWorldFolder != null ? pendingWorldFolder : this.worldFolder;
-        String worldName = pendingWorldName != null ? pendingWorldName : this.worldName;
-        GuiScreen joinParent = pendingJoinParent != null ? pendingJoinParent : this.joinParent;
-        File worldDirectory = singleplayerMode && worldFolder != null ? WorldAuthSettings.worldDirectory(worldFolder)
-            : null;
-        ServerData targetServerData = pendingServerData != null ? pendingServerData : serverData;
+        // Called from super(), before the request is available.
+        return ModularPanel.defaultPanel("wawelauth_server_picker", 200, 80);
+    }
+
+    @Override
+    public boolean onMousePressed(int button) {
+        // ModularUI dispatches clicks to the last rendered hover list. A move and press in one tick can otherwise
+        // bind (and join with) the previous row. Refresh the picker hit test at the event coordinates.
+        if (getPanelManager().getTopMostPanel() == getMainPanel() && Mouse.getEventButton() == button) {
+            Minecraft mc = Minecraft.getMinecraft();
+            GuiScreen screen = getScreenWrapper().getGuiScreen();
+            int x = Mouse.getEventX() * screen.width / mc.displayWidth;
+            int y = screen.height - Mouse.getEventY() * screen.height / mc.displayHeight - 1;
+            ModularGuiContext context = getContext();
+            if (x != context.getAbsMouseX() || y != context.getAbsMouseY()) {
+                context.updateState(x, y, context.getPartialTicks());
+                onFrameUpdate();
+            }
+        }
+        return super.onMousePressed(button);
+    }
+
+    @Override
+    public void onClose() {
+        target.picker.cancel();
+        super.onClose();
+    }
+
+    private void populate(ModularPanel panel, String statusMessage, PickerTarget.Dialog dialog) {
+        AccountPicker picker = target.picker;
+        boolean singleplayerMode = picker.target.isWorld();
+        boolean joining = picker.target == AccountPicker.Target.JOIN;
+        File worldDirectory = target.worldDirectory;
+        ServerData targetServerData = target.server;
         if (targetServerData == null && !singleplayerMode) {
-            ModularPanel panel = ModularPanel.defaultPanel("wawelauth_server_picker", 200, 80);
             WawelAuthStyle.dialog(panel);
             Column content = new Column();
             content.widthRel(1.0f)
@@ -185,75 +170,21 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
                         .widthRelOffset(1.0f, TITLE_WIDTH_OFFSET)
                         .height(14)
                         .color(WawelAuthStyle.THEME_LIGHTER));
-            return panel.child(content)
+            panel.child(content)
                 .child(closeButton(panel));
+            return;
         }
 
-        WawelClient client = WawelClient.instance();
-
-        IServerDataExt ext = null;
-        String title;
-        String statusMessage = singleplayerMode ? null : pendingStatusMessage;
-        ServerCapabilities localAuthCapabilities = null;
-        boolean wawelAuthServer = false;
-        boolean localAuthAvailable = false;
-        String[] trustedLocalProviderName = { null };
-        long selectedAccountId;
-
-        if (singleplayerMode && worldDirectory == null) {
-            // A world being created: the pick waits for its folder.
-            String typedName = worldName != null ? worldName.trim() : "";
-            title = typedName.isEmpty() ? GuiText.tr("wawelauth.gui.new_world.title")
-                : GuiText.tr("wawelauth.gui.world_picker.title", typedName);
-            selectedAccountId = client != null && NewWorldAccount.get(client.getAccountManager()) != null
-                ? NewWorldAccount.id()
-                : -1L;
-        } else if (worldDirectory != null) {
-            title = GuiText.tr("wawelauth.gui.world_picker.title", worldName != null ? worldName : worldFolder);
-            ClientAccount worldAccount = client != null
-                ? WorldAuthSettings.account(worldDirectory, client.getAccountManager())
-                : null;
-            selectedAccountId = worldAccount != null ? worldAccount.getId() : -1L;
-        } else {
-            ext = (IServerDataExt) targetServerData;
-            String serverName = targetServerData.serverName != null ? targetServerData.serverName
-                : GuiText.tr("wawelauth.gui.common.server");
-            title = GuiText.tr(
-                joinParent != null ? "wawelauth.gui.server_picker.join_title" : "wawelauth.gui.server_picker.title",
-                serverName);
-
-            ServerCapabilities capabilities = ext.getWawelCapabilities();
-            localAuthCapabilities = ServerBindingPersistence.getEffectiveLocalAuthCapabilities(targetServerData);
-            wawelAuthServer = capabilities != null && capabilities.isWawelAuthAdvertised();
-            localAuthAvailable = localAuthCapabilities != null && localAuthCapabilities.isLocalAuthSupported()
-                && notBlank(localAuthCapabilities.getLocalAuthApiRoot())
-                && notBlank(localAuthCapabilities.getLocalAuthPublicKeyFingerprint());
-            selectedAccountId = ext.getWawelAccountId();
-        }
-        pendingStatusMessage = null;
-
-        List<ClientAccount> allAccounts = client != null ? new ArrayList<>(
-            client.getAccountManager()
-                .listAccounts())
-            : new ArrayList<ClientAccount>();
-        Collections.sort(
-            allAccounts,
-            Comparator.comparing(ServerAccountPickerScreen::sortKeyForAccount, String.CASE_INSENSITIVE_ORDER)
-                .thenComparing(
-                    account -> ProviderDisplayName.displayName(account.getProviderName()),
-                    String.CASE_INSENSITIVE_ORDER)
-                .thenComparingLong(ClientAccount::getId));
-
-        boolean showLocalAuthControls = !singleplayerMode && localAuthCapabilities != null
-            && localAuthCapabilities.isLocalAuthSupported();
-        boolean showLocalAuthActions = wawelAuthServer && showLocalAuthControls;
-        int accountRowCount = allAccounts.size() + (singleplayerMode ? 1 : 0);
+        long selectedAccountId = picker.selectedId;
+        boolean showLocalAuthControls = target.showLocalControls();
+        boolean showLocalAuthActions = target.showLocalActions;
+        int accountRowCount = picker.rows.size() + (singleplayerMode ? 1 : 0);
         int visibleRowCount = Math.max(1, Math.min(accountRowCount, ACCOUNT_LIST_MAX_VISIBLE_ROWS));
         int listHeight = visibleRowCount * ACCOUNT_ENTRY_HEIGHT;
 
         int baseHeight = 12 + 14 + ACCOUNT_LIST_TOP_MARGIN * 2 + 18; // padding + title + list margins + manage btn
         if (!singleplayerMode || worldDirectory != null) baseHeight += 21; // server proxy or LAN btn
-        if (joinParent != null) baseHeight += 21; // cancel btn
+        if (joining) baseHeight += 21; // cancel btn
         if (showLocalAuthControls) baseHeight += 21; // manage local auth btn
         if (showLocalAuthActions) baseHeight += 23; // login/register row
         if (statusMessage != null && !statusMessage.isEmpty()) baseHeight += 14;
@@ -270,35 +201,24 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             panelHeight = baseHeight + listHeight;
         }
 
-        ModularPanel panel = ModularPanel.defaultPanel("wawelauth_server_picker", 200, panelHeight);
+        panel.height(panelHeight);
         WawelAuthStyle.dialog(panel);
 
-        final ServerData serverDataRef = targetServerData;
-        final IServerDataExt serverExt = ext;
-        final ServerCapabilities localAuthCapabilitiesRef = localAuthCapabilities;
-        final IPanelHandler serverProxyDialogHandler = !singleplayerMode && serverExt != null
-            ? IPanelHandler.simple(panel, (parent, player) -> buildServerProxyDialog(serverDataRef), true)
+        final ServerCapabilities localAuthCapabilitiesRef = target.localAuth;
+        final IPanelHandler serverProxyDialogHandler = !singleplayerMode
+            ? IPanelHandler.simple(panel, (parent, player) -> buildServerProxyDialog(targetServerData), true)
             : null;
 
         LoginDialog loginDialog = LoginDialog.attach(panel, account -> {
-            if (account == null) return;
-            trustedLocalProviderName[0] = account.getProviderName();
-            if (serverExt == null || serverDataRef == null) {
-                return;
+            if (picker.isOpen() && account != null
+                && account.getProviderName()
+                    .equals(trustedLocalProviderName)) {
+                select(PickerTarget.row(account, null), true);
             }
-            serverExt.setWawelAccountId(account.getId());
-            serverExt.setWawelProviderName(account.getProviderName());
-            ServerBindingPersistence.markServerBindingOrigin(serverDataRef);
-            ServerBindingPersistence.persistServerSelection(serverDataRef);
-            String successMessage = GuiText.tr(
-                "wawelauth.gui.server_picker.status.bound",
-                account.getProfileName() != null ? account.getProfileName() : "?");
-            GuiTransitionScheduler
-                .transition(panel, () -> ServerAccountPickerScreen.open(serverDataRef, successMessage));
         });
         RegisterDialog registerDialog = RegisterDialog.attach(panel, success -> {
-            if (Boolean.TRUE.equals(success) && trustedLocalProviderName[0] != null) {
-                loginDialog.openAfterRegister(trustedLocalProviderName[0]);
+            if (picker.isOpen() && Boolean.TRUE.equals(success) && trustedLocalProviderName != null) {
+                loginDialog.openAfterRegister(trustedLocalProviderName);
             }
         });
 
@@ -308,35 +228,10 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .height(listHeight);
 
         if (singleplayerMode) {
-            accountList.child(buildSingleplayerClearEntry(selectedAccountId, panel, worldDirectory));
+            accountList.child(buildSingleplayerClearEntry(selectedAccountId));
         }
-        for (ClientAccount account : allAccounts) {
-            if (singleplayerMode && worldDirectory == null) {
-                accountList.child(buildAccountEntry(account, selectedAccountId, panel, NewWorldAccount::set));
-            } else if (worldDirectory != null) {
-                accountList.child(
-                    buildAccountEntry(
-                        account,
-                        selectedAccountId,
-                        panel,
-                        selected -> WorldAuthSettings.setAccount(worldDirectory, selected)));
-            } else {
-                accountList.child(buildAccountEntry(account, selectedAccountId, panel, selected -> {
-                    if (serverExt == null || serverDataRef == null) {
-                        return;
-                    }
-                    serverExt.setWawelAccountId(selected.getId());
-                    serverExt.setWawelProviderName(selected.getProviderName());
-                    ServerBindingPersistence.markServerBindingOrigin(serverDataRef);
-                    ServerBindingPersistence.persistServerSelection(serverDataRef);
-                    if (joinParent != null) {
-                        GuiTransitionScheduler.transition(
-                            panel,
-                            () -> FMLClientHandler.instance()
-                                .connectToServer(joinParent, serverDataRef));
-                    }
-                }));
-            }
+        for (AccountPicker.Row account : picker.rows) {
+            accountList.child(buildAccountEntry(account, selectedAccountId));
         }
 
         accountList.margin(0, ACCOUNT_LIST_TOP_MARGIN);
@@ -346,11 +241,11 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .height(18)
             .margin(0, 3, 0, 0)
             .onMousePressed(mouseButton -> {
-                GuiTransitionScheduler.transition(panel, () -> AccountManagerScreen.openForLocalAuth(targetServerData));
+                leave(() -> AccountNavigator.openForLocalAuth(targetServerData));
                 return true;
             });
         WawelAuthStyle.textButton(manageLocalAuthBtn, 180, "wawelauth.gui.server_picker.manage_local_auth");
-        manageLocalAuthBtn.setEnabled(localAuthAvailable);
+        manageLocalAuthBtn.setEnabled(target.localAvailable);
 
         ButtonWidget<?> serverProxyBtn = new ButtonWidget<>();
         serverProxyBtn.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
@@ -383,6 +278,21 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             });
         WawelAuthStyle.textButton(lanBtn, 180, "wawelauth.gui.lan_providers.button");
 
+        if (dialog == PickerTarget.Dialog.PROXY && serverProxyDialogHandler != null) {
+            initialDialog = serverProxyDialogHandler::openPanel;
+        } else if (dialog == PickerTarget.Dialog.LAN && lanDialogHandler != null) {
+            initialDialog = lanDialogHandler::openPanel;
+        } else if (target.showLocalActions && target.localAvailable
+            && (dialog == PickerTarget.Dialog.LOGIN
+                || (dialog == PickerTarget.Dialog.REGISTER && target.canRegister))) {
+                    initialDialog = () -> openLocalAuthAction(
+                        targetServerData,
+                        target.localAuth,
+                        loginDialog,
+                        registerDialog,
+                        dialog == PickerTarget.Dialog.REGISTER);
+                }
+
         Column content = new Column();
         content.widthRel(1.0f)
             .heightRel(1.0f)
@@ -390,7 +300,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .background(IDrawable.EMPTY)
             .disableHoverBackground();
         content.child(
-            new TextWidget<>(IKey.str(title)).widthRelOffset(1.0f, TITLE_WIDTH_OFFSET)
+            new TextWidget<>(IKey.str(target.title())).widthRelOffset(1.0f, TITLE_WIDTH_OFFSET)
                 .height(14)
                 .color(WawelAuthStyle.THEME_LIGHTER));
         content.child(accountList);
@@ -405,7 +315,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         manageAccountsBtn.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
             .height(18)
             .onMousePressed(mouseButton -> {
-                GuiTransitionScheduler.transition(panel, () -> ClientGUI.open(new AccountManagerScreen()));
+                leave(AccountNavigator::openAccounts);
                 return true;
             });
         WawelAuthStyle.textButton(manageAccountsBtn, 180, "wawelauth.gui.common.manage_accounts");
@@ -416,12 +326,13 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         if (!singleplayerMode) {
             content.child(serverProxyBtn);
         }
-        if (joinParent != null) {
+        if (joining) {
             ButtonWidget<?> cancelBtn = new ButtonWidget<>();
             cancelBtn.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
                 .height(18)
                 .margin(0, 3, 0, 0)
                 .onMousePressed(mouseButton -> {
+                    target.picker.cancel();
                     panel.closeIfOpen();
                     return true;
                 });
@@ -437,16 +348,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             loginLocalBtn.width(90)
                 .height(18);
             WawelAuthStyle.textButton(loginLocalBtn, 82, "wawelauth.gui.common.login");
-            loginLocalBtn.setEnabled(localAuthAvailable);
+            loginLocalBtn.setEnabled(target.localAvailable);
             loginLocalBtn.onMousePressed(mouseButton -> {
-                openLocalAuthAction(
-                    targetServerData,
-                    localAuthCapabilitiesRef,
-                    panel,
-                    trustedLocalProviderName,
-                    loginDialog,
-                    registerDialog,
-                    false);
+                openLocalAuthAction(targetServerData, localAuthCapabilitiesRef, loginDialog, registerDialog, false);
                 return true;
             });
 
@@ -454,22 +358,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             registerLocalBtn.width(90)
                 .height(18);
             WawelAuthStyle.textButton(registerLocalBtn, 82, "wawelauth.gui.common.register");
-            ClientProvider existing = client == null ? null
-                : client.getLocalAuthProviderResolver()
-                    .findExisting(localAuthCapabilities);
-            registerLocalBtn.setEnabled(
-                localAuthAvailable && client != null
-                    && AccountActionPolicy.forServer(localAuthCapabilities, existing)
-                        .canRegister());
+            registerLocalBtn.setEnabled(target.canRegister);
             registerLocalBtn.onMousePressed(mouseButton -> {
-                openLocalAuthAction(
-                    targetServerData,
-                    localAuthCapabilitiesRef,
-                    panel,
-                    trustedLocalProviderName,
-                    loginDialog,
-                    registerDialog,
-                    true);
+                openLocalAuthAction(targetServerData, localAuthCapabilitiesRef, loginDialog, registerDialog, true);
                 return true;
             });
 
@@ -484,11 +375,24 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
 
         panel.child(content)
             .child(closeButton(panel));
-
-        return panel;
     }
 
-    private static ButtonWidget<?> closeButton(ModularPanel panel) {
+    private void select(AccountPicker.Row selected, boolean fromLogin) {
+        ModularPanel panel = getMainPanel();
+        target.select(
+            selected,
+            fromLogin,
+            panel::closeIfOpen,
+            action -> GuiTransitionScheduler.transition(panel, action));
+    }
+
+    private void leave(Runnable action) {
+        if (!target.picker.isOpen()) return;
+        target.picker.cancel();
+        GuiTransitionScheduler.transition(getMainPanel(), action);
+    }
+
+    private ButtonWidget<?> closeButton(ModularPanel panel) {
         ButtonWidget<?> button = new ButtonWidget<>();
         WawelAuthStyle.iconButton(button);
         button.size(CLOSE_BUTTON_SIZE, CLOSE_BUTTON_SIZE)
@@ -500,6 +404,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .hoverOverlay(CLOSE_ICON_HOVER)
             .addTooltipLine(GuiText.tr("wawelauth.gui.common.close"))
             .onMousePressed(mouseButton -> {
+                target.picker.cancel();
                 panel.closeIfOpen();
                 return true;
             });
@@ -518,10 +423,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         };
     }
 
-    private static void openLocalAuthAction(ServerData targetServerData, ServerCapabilities capabilities,
-        ModularPanel panel, String[] trustedLocalProviderName, LoginDialog loginDialog, RegisterDialog registerDialog,
-        boolean register) {
-        if (capabilities == null) {
+    private void openLocalAuthAction(ServerData targetServerData, ServerCapabilities capabilities,
+        LoginDialog loginDialog, RegisterDialog registerDialog, boolean register) {
+        if (capabilities == null || !target.picker.isOpen()) {
             return;
         }
 
@@ -530,6 +434,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             return;
         }
 
+        AccountPicker.Request request = target.picker.beginRequest();
         ClientProvider trustedProvider = client.getLocalAuthProviderResolver()
             .findExisting(capabilities);
         if (trustedProvider == null) {
@@ -539,34 +444,22 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
                 .whenComplete(
                     (provider, err) -> Minecraft.getMinecraft()
                         .func_152344_a(() -> {
+                            if (!target.picker.isCurrent(request) || !isActive()) return;
                             if (err != null || provider == null) {
-                                GuiTransitionScheduler
-                                    .transition(panel, () -> AccountManagerScreen.openForLocalAuth(targetServerData));
+                                leave(() -> AccountNavigator.openForLocalAuth(targetServerData));
                                 return;
                             }
-                            openLocalAuthDialog(
-                                capabilities,
-                                provider,
-                                trustedLocalProviderName,
-                                loginDialog,
-                                registerDialog,
-                                register);
+                            openLocalAuthDialog(capabilities, provider, loginDialog, registerDialog, register);
                         }));
             return;
         }
 
-        openLocalAuthDialog(
-            capabilities,
-            trustedProvider,
-            trustedLocalProviderName,
-            loginDialog,
-            registerDialog,
-            register);
+        openLocalAuthDialog(capabilities, trustedProvider, loginDialog, registerDialog, register);
     }
 
-    private static void openLocalAuthDialog(ServerCapabilities capabilities, ClientProvider provider,
-        String[] trustedLocalProviderName, LoginDialog loginDialog, RegisterDialog registerDialog, boolean register) {
-        trustedLocalProviderName[0] = provider.getName();
+    private void openLocalAuthDialog(ServerCapabilities capabilities, ClientProvider provider, LoginDialog loginDialog,
+        RegisterDialog registerDialog, boolean register) {
+        trustedLocalProviderName = provider.getName();
         if (register) {
             registerDialog.open(provider.getName(), AccountActionPolicy.forServer(capabilities, provider));
         } else {
@@ -667,13 +560,11 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         return null;
     }
 
-    private Row buildAccountEntry(ClientAccount account, long selectedAccountId, ModularPanel panel,
-        Consumer<ClientAccount> onSelect) {
-        AccountStatus status = getLiveStatus(account);
-        int statusColor = StatusColors.getColor(status);
-        String profileName = account.getProfileName() != null ? account.getProfileName() : "?";
-        String providerName = ProviderDisplayName.displayName(account.getProviderName());
-        boolean isSelected = selectedAccountId == account.getId();
+    private Row buildAccountEntry(AccountPicker.Row account, long selectedAccountId) {
+        int statusColor = StatusColors.getColor(account.status);
+        String profileName = account.name != null ? account.name : "?";
+        String providerName = account.providerLabel;
+        boolean isSelected = selectedAccountId == account.id;
 
         ButtonWidget<?> manageButton = new ButtonWidget<>();
         WawelAuthStyle.iconButton(manageButton);
@@ -684,9 +575,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .hoverOverlay(MANAGE_PROVIDER_ICON_HOVER)
             .addTooltipLine(GuiText.tr("wawelauth.gui.server_picker.manage_account"))
             .onMousePressed(mouseButton -> {
-                GuiTransitionScheduler.transition(
-                    panel,
-                    () -> AccountManagerScreen.openForProvider(account.getProviderName(), account.getId()));
+                leave(() -> AccountNavigator.openForProvider(account.provider, account.id));
                 return true;
             });
 
@@ -738,9 +627,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .heightRel(1.0f)
             .crossAxisAlignment(Alignment.CrossAxis.CENTER)
             .child(nonHoverable(2, 1));
-        if (account.getProfileUuid() != null) {
+        if (account.uuid != null) {
             innerRow.child(
-                createFaceWidget(profileName, account.getProfileUuid(), account.getProviderName())
+                createFaceWidget(profileName, account.uuid, account.provider)
                     .alpha(() -> isSelected || selectButton.isRowHovering() ? 1.0 : ACCOUNT_FACE_IDLE_ALPHA));
             innerRow.child(nonHoverable(2, 1));
         }
@@ -750,8 +639,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
 
         selectButton.child(innerRow);
         selectButton.onMousePressed(mouseButton -> {
-            onSelect.accept(account);
-            panel.closeIfOpen();
+            select(account, false);
             return true;
         });
 
@@ -778,8 +666,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .draw(context, x + 1, y, width, height, widgetTheme);
     }
 
-    private ButtonWidget<?> buildSingleplayerClearEntry(long selectedAccountId, ModularPanel panel,
-        File worldDirectory) {
+    private ButtonWidget<?> buildSingleplayerClearEntry(long selectedAccountId) {
         boolean isSelected = selectedAccountId < 0L;
 
         ButtonWidget<?> entry = new ButtonWidget<>();
@@ -787,17 +674,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         entry.widthRel(1.0f)
             .height(16);
 
-        // A world without its own account uses the singleplayer default chosen before Wawel Auth 1.0.6, if any and the
-        // world didn't stop using it, else the account the launcher started the game with.
-        WorldAuthSettings.WorldAccount fallback = WorldAuthSettings
-            .fallbackAccount(worldDirectory, WawelClient.instance());
-        String automaticName = fallback != null ? fallback.account.getProfileName() : null;
-        String automaticKey = fallback != null && fallback.source == WorldAuthSettings.AccountSource.DEFAULT
-            ? "wawelauth.gui.world_picker.default"
-            : "wawelauth.gui.singleplayer_picker.automatic";
-        TextWidget<?> label = new TextWidget<>(
-            automaticName != null ? IKey.str(GuiText.tr(automaticKey, automaticName))
-                : GuiText.key("wawelauth.gui.common.no_account_selected"));
+        TextWidget<?> label = new TextWidget<>(IKey.str(target.automaticLabel()));
         label.widthRel(1.0f)
             .heightRel(1.0f)
             .color(
@@ -814,12 +691,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
 
         entry.child(row);
         entry.onMousePressed(mouseButton -> {
-            if (worldDirectory != null) {
-                WorldAuthSettings.setAccount(worldDirectory, null);
-            } else {
-                NewWorldAccount.reset();
-            }
-            panel.closeIfOpen();
+            select(null, false);
             return true;
         });
         return entry;
@@ -875,26 +747,6 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
                 IViewport.getChildrenAt(this, stack, widgets, mouseX, mouseY);
             }
         }
-    }
-
-    private static AccountStatus getLiveStatus(ClientAccount account) {
-        if (account == null) return null;
-        WawelClient client = WawelClient.instance();
-        if (client == null) return account.getStatus();
-        AccountStatus cached = client.getAccountManager()
-            .getAccountStatus(account.getId());
-        if (cached != null) {
-            account.setStatus(cached);
-            return cached;
-        }
-        return account.getStatus();
-    }
-
-    private static String sortKeyForAccount(ClientAccount account) {
-        if (account == null || account.getProfileName() == null) {
-            return "";
-        }
-        return account.getProfileName();
     }
 
     private static FaceWidget createFaceWidget(String displayName, java.util.UUID profileUuid, String providerName) {

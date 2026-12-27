@@ -507,7 +507,20 @@ val verifyCurseForgeJars = tasks.register("verifyCurseForgeJars") {
     }
 }
 
+// Compile the shared picker a second time without the mod, toolkits, game or annotation processors.
+val compilePortablePicker = tasks.register<JavaCompile>("compilePortablePicker") {
+    source(mainSourceSet.java.matching {
+        include("industries/angelic/wawelauth/client/picker/**")
+        include("industries/angelic/wawelauth/wawelclient/data/AccountStatus.java")
+    })
+    classpath = files()
+    options.annotationProcessorPath = files()
+    options.release.set(8)
+    destinationDirectory.set(layout.buildDirectory.dir("portablePicker"))
+}
+
 tasks.named("check").configure {
+    dependsOn(compilePortablePicker)
     dependsOn(verifyCurseForgeJars, verifyDistributionJars)
 }
 

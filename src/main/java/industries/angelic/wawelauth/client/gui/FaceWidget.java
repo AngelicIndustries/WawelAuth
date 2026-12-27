@@ -3,21 +3,13 @@ package industries.angelic.wawelauth.client.gui;
 import java.util.UUID;
 import java.util.function.DoubleSupplier;
 
-import net.minecraft.client.renderer.RenderHelper;
-import net.minecraft.util.ResourceLocation;
-
-import org.lwjgl.opengl.GL11;
-
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
 import com.cleanroommc.modularui.widget.Widget;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
-import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
 /**
  * ModularUI widget that renders a player face at 8x8 pixels.
@@ -58,32 +50,14 @@ public class FaceWidget extends Widget<FaceWidget> {
 
     @Override
     public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
-        WawelClient client = WawelClient.instance();
-        ResourceLocation skin;
-        if (client != null && profileUuid != null) {
-            ClientProvider provider = client.resolveProviderByName(providerName);
-            skin = client.getTextureResolver()
-                .getSkin(profileUuid, displayName, provider, false);
-        } else {
-            skin = WawelTextureResolver.getDefaultSkin();
-        }
-
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        try {
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
-            GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glDisable(GL11.GL_DEPTH_TEST);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-            RenderHelper.disableStandardItemLighting();
-
-            float alpha = (float) alphaSupplier.getAsDouble();
-            WawelFaceRendererClient
-                .drawFace(skin, 0, 0, getArea().width, getArea().height, Math.max(0.0f, Math.min(1.0f, alpha)));
-        } finally {
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-            GL11.glPopAttrib();
-        }
+        AccountFace.draw(
+            displayName,
+            profileUuid,
+            providerName,
+            0,
+            0,
+            getArea().width,
+            getArea().height,
+            (float) alphaSupplier.getAsDouble());
     }
 }

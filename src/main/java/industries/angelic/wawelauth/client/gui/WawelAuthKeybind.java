@@ -4,8 +4,6 @@ import net.minecraft.client.settings.KeyBinding;
 
 import org.lwjgl.input.Keyboard;
 
-import com.cleanroommc.modularui.factory.ClientGUI;
-
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.InputEvent;
 import cpw.mods.fml.relauncher.Side;
@@ -27,7 +25,7 @@ public class WawelAuthKeybind {
     @SubscribeEvent
     public void onKeyInput(InputEvent.KeyInputEvent event) {
         if (keyBinding.isPressed() && WawelClient.instance() != null) {
-            ClientGUI.open(new AccountManagerScreen());
+            AccountNavigator.openAccounts();
         }
     }
 }

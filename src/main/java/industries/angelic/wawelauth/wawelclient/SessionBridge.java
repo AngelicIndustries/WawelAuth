@@ -7,10 +7,10 @@ import java.security.PublicKey;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -18,6 +18,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
@@ -35,6 +36,8 @@ import com.mojang.authlib.properties.Property;
 
 import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.client.picker.AcceptedAccounts;
+import industries.angelic.wawelauth.client.picker.AccountChoice;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorMinecraft;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -302,32 +305,7 @@ public class SessionBridge {
      * Returns account id if exactly one matches, -1 otherwise.
      */
     public long findSingleMatchingAccountId(ServerCapabilities capabilities) {
-        AcceptedAccounts accepted = AcceptedAccounts.of(capabilities);
-        if (accepted == null) return -1L;
-
-        long selectedId = -1L;
-        int matches = 0;
-
-        for (ClientAccount account : accountDAO.listAll()) {
-            // EXPIRED needs user action
-            if (account.getStatus() == AccountStatus.EXPIRED) {
-                continue;
-            }
-
-            ClientProvider provider = providerDAO.findByName(account.getProviderName());
-            if (provider == null || !accepted.accepts(provider)) {
-                continue;
-            }
-
-            matches++;
-            if (matches == 1) {
-                selectedId = account.getId();
-            } else {
-                return -1L;
-            }
-        }
-
-        return matches == 1 ? selectedId : -1L;
+        return chooseAccount(-1L, capabilities, -1L).accountId;
     }
 
     /**
@@ -343,30 +321,38 @@ public class SessionBridge {
      * it accepts (a server without Wawel Auth), otherwise the only account the server accepts. -1 when there's none.
      */
     public long findAccountForUnboundServer(ServerCapabilities capabilities) {
-        long defaultId = this.defaultAccountId;
-        ClientAccount account = defaultId < 0 ? null : accountDAO.findById(defaultId);
-        ClientProvider provider = account == null || account.getStatus() == AccountStatus.EXPIRED ? null
-            : providerDAO.findByName(account.getProviderName());
-        if (provider != null) {
-            AcceptedAccounts accepted = AcceptedAccounts.of(capabilities);
-            if (accepted == null || accepted.accepts(provider)) {
-                return defaultId;
-            }
-        }
-        return findSingleMatchingAccountId(capabilities);
+        return chooseAccount(-1L, capabilities).accountId;
     }
 
-    /** Whether any saved account is one the server says it accepts. */
+    /** The caller repairs deleted bindings first. This decision never changes a binding or session. */
+    public AccountChoice chooseAccount(long boundId, ServerCapabilities capabilities) {
+        return chooseAccount(boundId, capabilities, defaultAccountId);
+    }
+
+    private AccountChoice chooseAccount(long boundId, ServerCapabilities capabilities, long preferredId) {
+        AcceptedAccounts accepted = boundId >= 0 ? null : acceptedAccounts(capabilities);
+        AccountChoice.Candidate preferred = boundId >= 0 || preferredId < 0 ? null
+            : candidate(accountDAO.findById(preferredId), accepted);
+        return AccountChoice.resolve(
+            boundId,
+            accepted != null,
+            preferred,
+            () -> accountDAO.listAll()
+                .stream()
+                .map(account -> candidate(account, accepted))
+                .filter(Objects::nonNull));
+    }
+
+    private AccountChoice.Candidate candidate(ClientAccount account, AcceptedAccounts accepted) {
+        if (account == null) return null;
+        ClientProvider provider = providerDAO.findByName(account.getProviderName());
+        if (provider == null || (accepted != null && !accepts(accepted, provider))) return null;
+        return new AccountChoice.Candidate(account.getId(), account.getStatus() == AccountStatus.EXPIRED);
+    }
+
+    /** Whether any saved account is one the server says it accepts, including expired accounts. */
     public boolean hasAcceptedAccount(ServerCapabilities capabilities) {
-        AcceptedAccounts accepted = AcceptedAccounts.of(capabilities);
-        if (accepted == null) return false;
-        for (ClientAccount account : accountDAO.listAll()) {
-            ClientProvider provider = providerDAO.findByName(account.getProviderName());
-            if (provider != null && accepted.accepts(provider)) {
-                return true;
-            }
-        }
-        return false;
+        return chooseAccount(-1L, capabilities, -1L).source != AccountChoice.Source.NONE;
     }
 
     /**
@@ -385,9 +371,11 @@ public class SessionBridge {
             return cached.account;
         }
 
-        long accountId = findAccountForUnboundServer(capabilities);
+        AccountChoice result = chooseAccount(-1L, capabilities, defaultId);
+        long accountId = result.accountId;
         ClientAccount account = accountId < 0 ? null : accountDAO.findById(accountId);
-        AutomaticAccount automatic = account == null ? null : new AutomaticAccount(account, accountId == defaultId);
+        AutomaticAccount automatic = account == null ? null
+            : new AutomaticAccount(account, result.source == AccountChoice.Source.DEFAULT);
         AutomaticChoice choice = new AutomaticChoice(writes, defaultId, now, automatic);
         if (capabilities == null) {
             automaticChoiceWithoutCapabilities = choice;
@@ -445,80 +433,25 @@ public class SessionBridge {
         }
     }
 
-    /** The accounts a server says it accepts, by local auth key, auth server or provider name. */
-    private static final class AcceptedAccounts {
+    private static AcceptedAccounts acceptedAccounts(ServerCapabilities capabilities) {
+        if (capabilities == null) return null;
+        AcceptedAccounts accepted = new AcceptedAccounts(
+            capabilities.getLocalAuthPublicKeyFingerprint(),
+            capabilities.getAcceptedAuthServerUrls()
+                .stream()
+                .map(WawelPingPayload::normalizeUrl)
+                .collect(Collectors.toList()),
+            capabilities.getAcceptedProviderNames());
+        return accepted.known() ? accepted : null;
+    }
 
-        private final String fingerprint;
-        private final Set<String> authUrls;
-        private final Set<String> authHosts;
-        private final Set<String> providerNames;
-
-        private AcceptedAccounts(String fingerprint, Set<String> authUrls, Set<String> authHosts,
-            Set<String> providerNames) {
-            this.fingerprint = fingerprint;
-            this.authUrls = authUrls;
-            this.authHosts = authHosts;
-            this.providerNames = providerNames;
-        }
-
-        /** Null when the server says nothing about it. */
-        static AcceptedAccounts of(ServerCapabilities capabilities) {
-            if (capabilities == null) return null;
-
-            String fingerprint = normalizeFingerprint(capabilities.getLocalAuthPublicKeyFingerprint());
-
-            Set<String> authUrls = new HashSet<>();
-            Set<String> authHosts = new HashSet<>();
-            for (String url : capabilities.getAcceptedAuthServerUrls()) {
-                String normalized = WawelPingPayload.normalizeUrl(url);
-                if (normalized != null) {
-                    authUrls.add(normalized);
-                    String host = extractHost(normalized);
-                    if (host != null) {
-                        authHosts.add(host);
-                    }
-                }
-            }
-
-            Set<String> providerNames = new HashSet<>();
-            for (String providerName : capabilities.getAcceptedProviderNames()) {
-                if (providerName != null && !providerName.trim()
-                    .isEmpty()) {
-                    providerNames.add(
-                        providerName.trim()
-                            .toLowerCase());
-                }
-            }
-
-            if (fingerprint == null && authUrls.isEmpty() && providerNames.isEmpty()) {
-                return null;
-            }
-            return new AcceptedAccounts(fingerprint, authUrls, authHosts, providerNames);
-        }
-
-        /**
-         * The same match as the providers a server is shown to accept: its local auth key, an auth address, a host
-         * (a server may advertise another path on the provider's host than the provider uses), or the name.
-         */
-        boolean accepts(ClientProvider provider) {
-            if (fingerprint != null && fingerprint.equals(normalizeFingerprint(provider.getPublicKeyFingerprint()))) {
-                return true;
-            }
-            String authUrl = WawelPingPayload.normalizeUrl(provider.getAuthServerUrl());
-            if (authUrl != null && authUrls.contains(authUrl)) {
-                return true;
-            }
-            if (matchesAnyAcceptedHost(authHosts, extractHost(authUrl))
-                || matchesAnyAcceptedHost(authHosts, extractHost(provider.getSessionServerUrl()))
-                || matchesAnyAcceptedHost(authHosts, extractHost(provider.getApiRoot()))) {
-                return true;
-            }
-            // Compat for older payloads that only have names
-            String name = provider.getName();
-            return name != null && providerNames.contains(
-                name.trim()
-                    .toLowerCase());
-        }
+    private static boolean accepts(AcceptedAccounts accepted, ClientProvider provider) {
+        return accepted.accepts(
+            provider.getPublicKeyFingerprint(),
+            WawelPingPayload.normalizeUrl(provider.getAuthServerUrl()),
+            provider.getSessionServerUrl(),
+            provider.getApiRoot(),
+            provider.getName());
     }
 
     // =========================================================================
@@ -781,10 +714,10 @@ public class SessionBridge {
         List<ClientProvider> resolved = new ArrayList<>();
         LinkedHashSet<String> seen = new LinkedHashSet<>();
 
-        AcceptedAccounts accepted = AcceptedAccounts.of(capabilities);
+        AcceptedAccounts accepted = acceptedAccounts(capabilities);
         if (accepted != null && providerDAO != null) {
             for (ClientProvider provider : providerDAO.listAll()) {
-                if (accepted.accepts(provider)) {
+                if (accepts(accepted, provider)) {
                     addTrustedProvider(resolved, seen, provider);
                 }
             }
@@ -829,53 +762,6 @@ public class SessionBridge {
             if (host.endsWith(domain)) return true;
         }
         return false;
-    }
-
-    private static String extractHost(String rawUrl) {
-        if (rawUrl == null || rawUrl.trim()
-            .isEmpty()) return null;
-        try {
-            String host = new URI(rawUrl).getHost();
-            if (host == null) return null;
-            return host.toLowerCase();
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static boolean matchesAnyAcceptedHost(Set<String> acceptedHosts, String candidateHost) {
-        if (candidateHost == null || acceptedHosts == null || acceptedHosts.isEmpty()) {
-            return false;
-        }
-        for (String accepted : acceptedHosts) {
-            if (hostMatchesAccepted(accepted, candidateHost)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean hostMatchesAccepted(String acceptedHost, String candidateHost) {
-        if (acceptedHost == null || candidateHost == null) return false;
-        String accepted = acceptedHost.toLowerCase();
-        String candidate = candidateHost.toLowerCase();
-        if (accepted.equals(candidate)) return true;
-
-        // IP literals must match exactly; never treat them as domains.
-        if (isIpLiteral(accepted) || isIpLiteral(candidate)) {
-            return false;
-        }
-
-        // Match only when the candidate falls under the accepted host as a
-        // proper subdomain. The old registrable-domain check matched on the
-        // last two labels, so sibling subdomains (auth.example.com vs
-        // evil.example.com) and shared public suffixes (a.co.uk vs b.co.uk)
-        // wrongly compared equal.
-        return candidate.endsWith("." + accepted);
-    }
-
-    private static boolean isIpLiteral(String host) {
-        return host.matches("^[0-9.]+$") || host.contains(":");
     }
 
     private static ClientProvider buildEphemeralLocalProvider(ServerCapabilities capabilities) {

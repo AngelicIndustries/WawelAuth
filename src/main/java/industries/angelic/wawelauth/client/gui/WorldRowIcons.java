@@ -165,7 +165,7 @@ public final class WorldRowIcons {
             .getSoundHandler()
             .playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));
         beginFrame();
-        ServerAccountPickerScreen.openForWorld(folder, name);
+        AccountNavigator.openForWorld(folder, name);
         return true;
     }
 
