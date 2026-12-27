@@ -16,7 +16,6 @@ import net.minecraft.server.management.UserListEntry;
 
 import com.mojang.authlib.GameProfile;
 
-import industries.angelic.angellib.util.NetUtil;
 import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
@@ -27,6 +26,7 @@ import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.storage.UserListProviderBindingDAO;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 public final class ProviderAwareUserListManager {
 
@@ -303,7 +303,7 @@ public final class ProviderAwareUserListManager {
     }
 
     private static String resolveProviderKeyFromSessionUrl(String providerSessionUrl) {
-        String normalizedSessionUrl = NetUtil.normalizeHttpUrl(providerSessionUrl);
+        String normalizedSessionUrl = ProviderEndpoint.configuredKey(providerSessionUrl);
         if (normalizedSessionUrl == null) {
             return null;
         }
@@ -318,10 +318,9 @@ public final class ProviderAwareUserListManager {
                 continue;
             }
 
-            String fallbackSessionUrl = NetUtil.normalizeHttpUrl(fallback.getSessionServerUrl());
+            String fallbackSessionUrl = ProviderEndpoint.configuredKey(fallback.getSessionServerUrl());
             String fallbackName = StringUtil.trimToNull(fallback.getName());
-            if (fallbackSessionUrl != null && fallbackName != null
-                && fallbackSessionUrl.equalsIgnoreCase(normalizedSessionUrl)) {
+            if (fallbackSessionUrl != null && fallbackName != null && fallbackSessionUrl.equals(normalizedSessionUrl)) {
                 return fallbackName;
             }
         }

@@ -46,6 +46,7 @@ import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /**
  * Bridge between WawelAuth account system and vanilla auth/session.
@@ -759,9 +760,9 @@ public class SessionBridge {
                 .toLowerCase();
         }
 
-        String authUrl = WawelPingPayload.normalizeUrl(provider.getAuthServerUrl());
+        String authUrl = ProviderEndpoint.key(provider.getAuthServerUrl());
         if (authUrl != null) {
-            return "auth:" + authUrl.toLowerCase();
+            return "auth:" + authUrl;
         }
 
         String fingerprint = normalizeFingerprint(provider.getPublicKeyFingerprint());
@@ -804,11 +805,11 @@ public class SessionBridge {
      * One with a key or skin domains that ours lacks is kept, as the connection trusts those.
      */
     private static boolean isCoveredByOwnProvider(ClientProvider advertised, List<ClientProvider> ownProviders) {
-        String sessionUrl = WawelPingPayload.normalizeUrl(advertised.getSessionServerUrl());
+        String sessionUrl = ProviderEndpoint.key(advertised.getSessionServerUrl());
         if (sessionUrl == null) return false;
 
         for (ClientProvider own : ownProviders) {
-            if (!sessionUrl.equalsIgnoreCase(WawelPingPayload.normalizeUrl(own.getSessionServerUrl()))) continue;
+            if (!sessionUrl.equals(ProviderEndpoint.key(own.getSessionServerUrl()))) continue;
 
             String key = advertised.getPublicKeyBase64();
             if (key != null && !key.equals(own.getPublicKeyBase64())) continue;

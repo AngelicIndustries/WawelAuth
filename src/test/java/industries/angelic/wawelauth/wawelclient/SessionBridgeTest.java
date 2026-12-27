@@ -214,6 +214,23 @@ public class SessionBridgeTest {
             trusted(own, advertised(ALPHA_AUTH, "https://alpha.example/other", "alphaKey", "alpha.example")).size());
     }
 
+    @Test
+    public void advertisedPathsRemainDistinctOnTheSameHost() {
+        JsonObject upper = advertised(
+            "https://a.invalid/North/authserver",
+            "https://a.invalid/North/sessionserver",
+            null);
+        JsonObject lower = advertised(
+            "https://a.invalid/north/authserver",
+            "https://a.invalid/north/sessionserver",
+            null);
+        Assert.assertEquals(2, trusted(new ClientProvider[0], upper, lower).size());
+
+        ClientProvider own = provider("Upper", "https://a.invalid/North/authserver");
+        own.setSessionServerUrl("https://a.invalid/North/sessionserver");
+        Assert.assertEquals(2, trusted(new ClientProvider[] { own }, upper, lower).size());
+    }
+
     private static List<ClientProvider> trusted(ClientProvider[] own, JsonObject... advertised) {
         InMemoryProviderDao providerDao = new InMemoryProviderDao();
         for (ClientProvider provider : own) {

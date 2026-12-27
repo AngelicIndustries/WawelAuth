@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /**
  * Providers advertised by the current server. Populated on join, cleared on disconnect.
@@ -50,16 +51,11 @@ public class ConnectionProviderCache {
 
     /** Find a provider by session server URL, or null. */
     public ClientProvider findBySessionServerUrl(String sessionServerUrl) {
-        if (sessionServerUrl == null || sessionServerUrl.trim()
-            .isEmpty()) return null;
-        String normalized = normalizeUrl(sessionServerUrl);
+        String target = ProviderEndpoint.key(sessionServerUrl);
+        if (target == null) return null;
         for (ClientProvider provider : providers) {
-            if (normalized.equals(normalizeUrl(provider.getSessionServerUrl()))) {
-                return provider;
-            }
-            // Also check apiRoot-derived session URL
-            String apiRoot = provider.getApiRoot();
-            if (apiRoot != null && normalized.equals(normalizeUrl(apiRoot + "/sessionserver"))) {
+            if (target.equals(ProviderEndpoint.key(provider.getSessionServerUrl()))
+                || target.equals(ProviderEndpoint.sessionKeyFromRoot(provider.getApiRoot()))) {
                 return provider;
             }
         }
@@ -106,15 +102,5 @@ public class ConnectionProviderCache {
         providers = Collections.emptyList();
         playerProviders.clear();
         serverNameLookup = false;
-    }
-
-    private static String normalizeUrl(String url) {
-        if (url == null) return "";
-        String trimmed = url.trim()
-            .toLowerCase();
-        while (trimmed.endsWith("/")) {
-            trimmed = trimmed.substring(0, trimmed.length() - 1);
-        }
-        return trimmed;
     }
 }

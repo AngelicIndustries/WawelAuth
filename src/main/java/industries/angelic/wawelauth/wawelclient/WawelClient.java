@@ -23,6 +23,7 @@ import industries.angelic.wawelauth.wawelclient.storage.sqlite.ClientDatabase;
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientProviderDAO;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /**
  * Client module singleton. Owns the SQLite DB, provider registry, account manager,
@@ -285,14 +286,14 @@ public class WawelClient {
             return "name:" + name.toLowerCase();
         }
 
-        String sessionUrl = StringUtil.trimToNull(provider.getSessionServerUrl());
+        String sessionUrl = ProviderEndpoint.key(provider.getSessionServerUrl());
         if (sessionUrl != null) {
-            return "session:" + sessionUrl.toLowerCase();
+            return "session:" + sessionUrl;
         }
 
-        String apiRoot = StringUtil.trimToNull(provider.getApiRoot());
+        String apiRoot = ProviderEndpoint.key(provider.getApiRoot());
         if (apiRoot != null) {
-            return "api:" + apiRoot.toLowerCase();
+            return "api:" + apiRoot;
         }
 
         return "identity:" + System.identityHashCode(provider);
