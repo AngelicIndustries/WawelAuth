@@ -8,6 +8,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import industries.angelic.wawelauth.wawelcore.data.AccountActions;
+import industries.angelic.wawelauth.wawelcore.ping.AccountActionMetadata;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
 
@@ -19,6 +21,7 @@ public final class ServerCapabilities {
 
     private final boolean wawelAuthAdvertised;
     private final boolean localAuthSupported;
+    private final AccountActions localAccountActions;
     private final String localAuthApiRoot;
     private final String localAuthPublicKeyFingerprint;
     private final String localAuthPublicKeyBase64;
@@ -32,9 +35,11 @@ public final class ServerCapabilities {
     private ServerCapabilities(boolean wawelAuthAdvertised, boolean localAuthSupported, String localAuthApiRoot,
         String localAuthPublicKeyFingerprint, String localAuthPublicKeyBase64, List<String> localAuthSkinDomains,
         List<String> acceptedProviderNames, List<String> acceptedAuthServerUrls,
-        List<AcceptedProviderDescriptor> acceptedProviders, long updatedAtMs, String rawPayloadJson) {
+        List<AcceptedProviderDescriptor> acceptedProviders, long updatedAtMs, String rawPayloadJson,
+        AccountActions localAccountActions) {
         this.wawelAuthAdvertised = wawelAuthAdvertised;
         this.localAuthSupported = localAuthSupported;
+        this.localAccountActions = localAccountActions;
         this.localAuthApiRoot = localAuthApiRoot;
         this.localAuthPublicKeyFingerprint = localAuthPublicKeyFingerprint;
         this.localAuthPublicKeyBase64 = localAuthPublicKeyBase64;
@@ -58,7 +63,8 @@ public final class ServerCapabilities {
             Collections.emptyList(),
             Collections.emptyList(),
             0L,
-            null);
+            null,
+            AccountActions.UNSUPPORTED);
     }
 
     /**
@@ -77,7 +83,8 @@ public final class ServerCapabilities {
             Collections.emptyList(),
             Collections.emptyList(),
             nowMs,
-            null);
+            null,
+            AccountActions.UNSUPPORTED);
     }
 
     /**
@@ -103,7 +110,8 @@ public final class ServerCapabilities {
             Collections.emptyList(),
             Collections.emptyList(),
             0L,
-            null);
+            null,
+            AccountActions.UNSUPPORTED);
     }
 
     public static ServerCapabilities fromPayload(JsonObject payload, long nowMs) {
@@ -152,7 +160,9 @@ public final class ServerCapabilities {
             urls,
             acceptedProviders,
             nowMs,
-            payload == null ? null : payload.toString());
+            payload == null ? null : payload.toString(),
+            localAuth ? AccountActionMetadata.decode(payload.get(AccountActionMetadata.KEY), AccountActions.LEGACY)
+                : AccountActions.UNSUPPORTED);
     }
 
     private static List<String> toUnmodifiableCopy(List<String> source) {
@@ -168,6 +178,10 @@ public final class ServerCapabilities {
 
     public boolean isLocalAuthSupported() {
         return localAuthSupported;
+    }
+
+    public AccountActions getLocalAccountActions() {
+        return localAccountActions;
     }
 
     public String getLocalAuthApiRoot() {

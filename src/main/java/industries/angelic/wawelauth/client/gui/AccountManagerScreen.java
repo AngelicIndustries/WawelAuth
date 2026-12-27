@@ -72,6 +72,7 @@ import industries.angelic.wawelauth.client.render.ProviderThreadDownloadImageDat
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTexture;
 import industries.angelic.wawelauth.compat.ears.EarsCompat;
 import industries.angelic.wawelauth.compat.etfuturum.EtFuturumCompat;
+import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.LocalAuthProviderResolver;
@@ -83,7 +84,7 @@ import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
-import industries.angelic.wawelauth.wawelcore.config.ClientConfig;
+import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
 
@@ -631,7 +632,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             () -> providerSettingsDialogHandler.closePanel());
         credentialDialogs = new AccountManagerCredentialDialogs(
             state,
-            this::isCredentialManagementSupported,
             this::openCredentialDeleteDialog,
             this::clearPreview,
             this::rebuildAccountList,
@@ -1551,7 +1551,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
     private void handlePrimaryRegisterAction() {
         if (state.selectedProvider != null) {
-            openRegisterDialog(state.selectedProvider.getName());
+            registerDialog.open(state.selectedProvider.getName(), state.actions.current(state.selectedProvider));
         }
     }
 
@@ -1623,7 +1623,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             return;
         }
         state.selectedProvider = resolved;
-        ensureRegisterCapabilityProbe(resolved);
+        state.actions.invalidate();
         if (providerListPanel != null) {
             providerListPanel.expandLocal();
             providerListPanel.scrollToSelected();
@@ -1640,6 +1640,10 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             panoramaBackdrop.update();
         }
 
+        WawelClient client = WawelClient.instance();
+        if (client != null) {
+            state.actions.update(state.selectedProvider, client.getAccountManager()::probeAccountActions);
+        }
         if (providerListPanel != null) {
             providerListPanel.applyPendingScroll();
         }
@@ -1667,7 +1671,10 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
     private void selectProvider(ClientProvider provider) {
         state.selectedProvider = resolveProvider(provider);
-        ensureRegisterCapabilityProbe(state.selectedProvider);
+        if (state.actions.current(state.selectedProvider)
+            .status() == AccountActions.Status.FAILED) {
+            state.actions.invalidate();
+        }
         state.selectedAccount = null;
         clearTextureSelection();
         clearPreview();
@@ -1899,14 +1906,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
     private void openLoginDialog(String providerName) {
         this.openLoginDialog(providerName, null);
-    }
-
-    private void openRegisterDialog(String providerName) {
-        if (providerName == null || providerName.trim()
-            .isEmpty()) {
-            return;
-        }
-        this.registerDialog.open(providerName);
     }
 
     private void openCredentialDialog() {
@@ -2789,20 +2788,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         }
     }
 
-    private ClientProvider selectedTextureProvider() {
-        if (state.selectedAccount != null) {
-            WawelClient client = WawelClient.instance();
-            if (client != null) {
-                ClientProvider provider = client.getProviderRegistry()
-                    .getProvider(state.selectedAccount.getProviderName());
-                if (provider != null) {
-                    return resolveProvider(provider);
-                }
-            }
-        }
-        return resolveProvider(state.selectedProvider);
-    }
-
     private boolean hasSelectedTextureAccount() {
         return state.selectedAccount != null && state.selectedAccount.getProfileUuid() != null;
     }
@@ -2812,65 +2797,36 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             : GuiText.tr("wawelauth.gui.account_manager.no_profile_bound");
     }
 
-    private boolean isSkinUploadDisabledForSelectedProvider() {
-        ClientProvider provider = selectedTextureProvider();
-        if (provider == null) return false;
-        if (ProviderDisplayName.isOfflineProvider(provider.getName())) {
-            return false;
-        }
-        return ClientConfig.isSkinUploadDisabled(provider.getName(), provider.getApiRoot());
-    }
-
-    private boolean isCapeUploadDisabledForSelectedProvider() {
-        ClientProvider provider = selectedTextureProvider();
-        if (provider == null) return false;
-        if (ProviderDisplayName.isOfflineProvider(provider.getName())) {
-            return false;
-        }
-        return ClientConfig.isCapeUploadDisabled(provider.getName(), provider.getApiRoot());
-    }
-
-    private boolean isTextureResetDisabledForSelectedProvider() {
-        ClientProvider provider = selectedTextureProvider();
-        if (provider == null) return false;
-        if (ProviderDisplayName.isOfflineProvider(provider.getName())) {
-            return false;
-        }
-        return ClientConfig.isTextureResetDisabled(provider.getName(), provider.getApiRoot());
-    }
-
-    private boolean isTextureResetEnabledForSelectedProvider() {
-        return !isTextureResetDisabledForSelectedProvider();
-    }
-
-    /** Which textures the selected account may upload, and so clear; none until its provider has answered. */
-    private TextureUploadSupport selectedUploadSupport() {
+    private TextureUploadSupport selectedTextureRights() {
         ClientAccount account = state.selectedAccount;
         WawelClient client = WawelClient.instance();
-        if (account == null || client == null) return TextureUploadSupport.NONE;
-        TextureUploadSupport support = client.getAccountManager()
-            .getUploadSupport(account.getId(), account.getProviderName());
-        return support != null ? support : TextureUploadSupport.NONE;
+        if (!hasSelectedTextureAccount() || client == null
+            || state.selectedProvider == null
+            || !account.getProviderName()
+                .equals(state.selectedProvider.getName()))
+            return TextureUploadSupport.NONE;
+        return client.getAccountManager()
+            .peekUploadSupport(account.getId(), account.getProviderName());
     }
 
     private boolean isSkinUploadEnabledForSelectedAccount() {
-        return hasSelectedTextureAccount() && selectedUploadSupport().skin()
-            && !isSkinUploadDisabledForSelectedProvider();
+        return AccountActionPolicy.uploads(state.selectedProvider, selectedTextureRights())
+            .skin();
     }
 
     private boolean isCapeUploadEnabledForSelectedAccount() {
-        return hasSelectedTextureAccount() && selectedUploadSupport().cape()
-            && !isCapeUploadDisabledForSelectedProvider();
+        return AccountActionPolicy.uploads(state.selectedProvider, selectedTextureRights())
+            .cape();
     }
 
     private boolean isSkinResetEnabledForSelectedAccount() {
-        return hasSelectedTextureAccount() && selectedUploadSupport().skin()
-            && isTextureResetEnabledForSelectedProvider();
+        return AccountActionPolicy.resets(state.selectedProvider, selectedTextureRights())
+            .skin();
     }
 
     private boolean isCapeResetEnabledForSelectedAccount() {
-        return hasSelectedTextureAccount() && selectedUploadSupport().cape()
-            && isTextureResetEnabledForSelectedProvider();
+        return AccountActionPolicy.resets(state.selectedProvider, selectedTextureRights())
+            .cape();
     }
 
     private boolean isAnyTextureManagementEnabledForSelectedAccount() {
@@ -3034,18 +2990,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     }
 
     private boolean isCredentialManagementAvailableForSelectedAccount() {
-        if (state.selectedAccount == null) {
-            return false;
-        }
-
-        WawelClient client = WawelClient.instance();
-        if (client == null) {
-            return false;
-        }
-
-        ClientProvider provider = client.getProviderRegistry()
-            .getProvider(state.selectedAccount.getProviderName());
-        return isCredentialManagementSupported(provider);
+        return state.credentialActions()
+            .canManageCredentials();
     }
 
     private boolean isReauthVisibleForSelectedAccount() {
@@ -3053,129 +2999,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             || !ProviderDisplayName.isOfflineProvider(state.selectedAccount.getProviderName());
     }
 
-    private boolean isCredentialManagementSupported(ClientProvider provider) {
-        provider = resolveProvider(provider);
-        if (provider == null) {
-            return false;
-        }
-
-        String providerName = provider.getName();
-        if (providerName == null || providerName.trim()
-            .isEmpty()) {
-            return false;
-        }
-
-        if (ProviderDisplayName.isMicrosoftProvider(providerName) || provider.getType() == ProviderType.BUILTIN) {
-            return false;
-        }
-
-        if (ClientConfig.isCredentialsDisabled(providerName, provider.getApiRoot())) {
-            if (state.registerCapabilityByProvider != null) {
-                state.registerCapabilityByProvider.put(providerName, Boolean.FALSE);
-            }
-            return false;
-        }
-
-        if (LocalAuthProviderResolver.isLocalAuthProvider(provider)) {
-            if (state.registerCapabilityByProvider != null) {
-                state.registerCapabilityByProvider.put(providerName, Boolean.TRUE);
-            }
-            return true;
-        }
-
-        if (state.registerCapabilityByProvider != null) {
-            Boolean supported = state.registerCapabilityByProvider.get(providerName);
-            if (supported != null) {
-                return supported.booleanValue();
-            }
-        }
-
-        ensureRegisterCapabilityProbe(provider);
-        return false;
-    }
-
     private boolean isRegisterVisibleForSelectedProvider() {
-        ClientProvider provider = resolveProvider(state.selectedProvider);
-        if (provider == null) {
-            return false;
-        }
-
-        String providerName = provider.getName();
-        if (providerName == null || providerName.trim()
-            .isEmpty()) {
-            return false;
-        }
-
-        if (ProviderDisplayName.isMicrosoftProvider(providerName) || provider.getType() == ProviderType.BUILTIN) {
-            state.registerCapabilityByProvider.put(providerName, Boolean.FALSE);
-            return false;
-        }
-
-        if (ClientConfig.isCredentialsDisabled(providerName, provider.getApiRoot())) {
-            state.registerCapabilityByProvider.put(providerName, Boolean.FALSE);
-            return false;
-        }
-
-        if (LocalAuthProviderResolver.isLocalAuthProvider(provider)) {
-            state.registerCapabilityByProvider.put(providerName, Boolean.TRUE);
-            return true;
-        }
-
-        Boolean supported = state.registerCapabilityByProvider.get(providerName);
-        if (supported != null) {
-            return supported.booleanValue();
-        }
-
-        ensureRegisterCapabilityProbe(provider);
-        return false;
+        return state.actions.current(state.selectedProvider)
+            .canRegister();
     }
-
-    private void ensureRegisterCapabilityProbe(ClientProvider provider) {
-        if (provider == null) return;
-
-        String providerName = provider.getName();
-        if (providerName == null || providerName.trim()
-            .isEmpty()) {
-            return;
-        }
-
-        if (state.registerCapabilityByProvider.containsKey(providerName)
-            || state.registerCapabilityProbeInFlight.contains(providerName)) {
-            return;
-        }
-
-        if (ProviderDisplayName.isMicrosoftProvider(providerName) || provider.getType() == ProviderType.BUILTIN) {
-            state.registerCapabilityByProvider.put(providerName, Boolean.FALSE);
-            return;
-        }
-
-        if (ClientConfig.isCredentialsDisabled(providerName, provider.getApiRoot())) {
-            state.registerCapabilityByProvider.put(providerName, Boolean.FALSE);
-            return;
-        }
-
-        if (LocalAuthProviderResolver.isLocalAuthProvider(provider)) {
-            state.registerCapabilityByProvider.put(providerName, Boolean.TRUE);
-            return;
-        }
-
-        WawelClient client = WawelClient.instance();
-        if (client == null) {
-            state.registerCapabilityByProvider.put(providerName, Boolean.FALSE);
-            return;
-        }
-
-        state.registerCapabilityProbeInFlight.add(providerName);
-        client.getAccountManager()
-            .probeSupportsWawelRegister(providerName)
-            .whenComplete((supported, err) -> {
-                Minecraft.getMinecraft()
-                    .func_152344_a(() -> {
-                        state.registerCapabilityProbeInFlight.remove(providerName);
-                        state.registerCapabilityByProvider
-                            .put(providerName, err == null && Boolean.TRUE.equals(supported));
-                    });
-            });
-    }
-
 }

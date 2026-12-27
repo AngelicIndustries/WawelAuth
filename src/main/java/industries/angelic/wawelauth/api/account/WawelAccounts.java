@@ -11,12 +11,12 @@ import net.minecraft.client.Minecraft;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.TextureUploadSupport;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelcore.config.ClientConfig;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
 
@@ -56,7 +56,8 @@ public final class WawelAccounts {
         if (support == null || !support.skin()) return false;
         ClientProvider provider = client.getProviderRegistry()
             .getProvider(account.providerName());
-        return provider == null || !ClientConfig.isSkinUploadDisabled(provider.getName(), provider.getApiRoot());
+        return AccountActionPolicy.uploads(provider, support)
+            .skin();
     }
 
     /**

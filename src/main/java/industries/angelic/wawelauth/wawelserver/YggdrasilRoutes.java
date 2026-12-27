@@ -12,6 +12,7 @@ import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.crypto.KeyManager;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
+import industries.angelic.wawelauth.wawelcore.ping.AccountActionMetadata;
 import industries.angelic.wawelauth.wawelcore.storage.ProfileDAO;
 import industries.angelic.wawelauth.wawelnet.BinaryResponse;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
@@ -30,9 +31,9 @@ public final class YggdrasilRoutes {
         String prefix = config.getApiRoutePrefix();
 
         // GET apiRoot path: API metadata
-        router.get(route(prefix, "/"), ctx -> buildMetadata(config, keyManager));
+        router.get(route(prefix, "/"), ctx -> buildMetadata(config, keyManager.getPublicKeyBase64()));
         if (!prefix.isEmpty()) {
-            router.get(prefix + "/", ctx -> buildMetadata(config, keyManager));
+            router.get(prefix + "/", ctx -> buildMetadata(config, keyManager.getPublicKeyBase64()));
         }
 
         // Auth endpoints
@@ -143,7 +144,7 @@ public final class YggdrasilRoutes {
         return prefix + path;
     }
 
-    private static Map<String, Object> buildMetadata(ServerConfig config, KeyManager keyManager) {
+    static Map<String, Object> buildMetadata(ServerConfig config, String publicKeyBase64) {
         Map<String, Object> root = new LinkedHashMap<>();
 
         // Meta section
@@ -202,6 +203,11 @@ public final class YggdrasilRoutes {
         textures.put("animatedCapeFormats", java.util.Arrays.asList("gif", "apng"));
         Map<String, Object> wawelAuth = new LinkedHashMap<>();
         wawelAuth.put("textures", textures);
+        wawelAuth.put(
+            AccountActionMetadata.KEY,
+            AccountActionMetadata.encode(
+                config.getRegistration()
+                    .getPolicy()));
         meta.put("wawelauth", wawelAuth);
 
         root.put("meta", meta);
@@ -211,9 +217,7 @@ public final class YggdrasilRoutes {
 
         // Signature public key: PEM format (authlib-injector requires the headers
         // despite the spec saying "base64-encoded DER")
-        root.put(
-            "signaturePublickey",
-            "-----BEGIN PUBLIC KEY-----\n" + keyManager.getPublicKeyBase64() + "\n-----END PUBLIC KEY-----");
+        root.put("signaturePublickey", "-----BEGIN PUBLIC KEY-----\n" + publicKeyBase64 + "\n-----END PUBLIC KEY-----");
 
         return root;
     }

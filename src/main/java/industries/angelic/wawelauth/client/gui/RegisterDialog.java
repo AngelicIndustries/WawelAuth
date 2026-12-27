@@ -27,6 +27,7 @@ import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.ClipboardHelper;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
+import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
 @SideOnly(Side.CLIENT)
 public final class RegisterDialog {
@@ -58,11 +59,13 @@ public final class RegisterDialog {
     private final Consumer<Boolean> onResult;
     private final IPanelHandler panelHandler;
     private String providerName;
+    private boolean requiresInvite;
 
     private RegisterDialog(ModularPanel parentPanel, Consumer<Boolean> onResult) {
         this.onResult = onResult;
         this.panelHandler = IPanelHandler.simple(parentPanel, (parent, player) -> {
             String provider = this.providerName != null ? this.providerName : "";
+            boolean inviteRequired = requiresInvite;
             String providerLabel = ProviderDisplayName.displayName(provider);
             Dialog<Boolean> dialog = new Dialog<>("wawelauth_register", this.onResult);
             dialog.setCloseOnOutOfBoundsClick(false);
@@ -79,7 +82,10 @@ public final class RegisterDialog {
                 .applyWawelAuthStyle();
             StringValue inviteTokenValue = new StringValue(prefilledInviteToken());
             TabTextFieldWidget inviteTokenField = new TabTextFieldWidget();
-            inviteTokenField.hintText(GuiText.tr("wawelauth.gui.register.hint.invite_token"));
+            inviteTokenField.hintText(
+                GuiText.tr(
+                    inviteRequired ? "wawelauth.gui.register.hint.invite_required"
+                        : "wawelauth.gui.register.hint.invite_token"));
             inviteTokenField.value(inviteTokenValue);
             WawelAuthStyle.textField(inviteTokenField);
             GuiFocus.focusAfterOpen(usernameField);
@@ -119,11 +125,6 @@ public final class RegisterDialog {
                     statusText[0] = GuiText.tr("wawelauth.gui.register.error.no_provider");
                     return;
                 }
-                if (ProviderDisplayName.isMicrosoftProvider(provider)) {
-                    statusText[0] = GuiText.tr("wawelauth.gui.register.error.microsoft_unsupported");
-                    return;
-                }
-
                 String username = usernameField.getText()
                     .trim();
                 String password = passwordField.getText();
@@ -145,6 +146,10 @@ public final class RegisterDialog {
                 String inviteToken = inviteTokenField.getText()
                     .trim();
 
+                if (inviteRequired && inviteToken.isEmpty()) {
+                    statusText[0] = GuiText.tr("wawelauth.gui.register.hint.invite_required");
+                    return;
+                }
                 busy[0] = true;
                 statusText[0] = GuiText.tr("wawelauth.gui.register.status.registering");
 
@@ -254,7 +259,9 @@ public final class RegisterDialog {
         return new RegisterDialog(parentPanel, onResult);
     }
 
-    public void open(String providerName) {
+    public void open(String providerName, AccountActions actions) {
+        if (!actions.canRegister()) return;
+        this.requiresInvite = actions.requiresInvite();
         this.providerName = providerName;
         this.panelHandler.deleteCachedPanel();
         this.panelHandler.openPanel();

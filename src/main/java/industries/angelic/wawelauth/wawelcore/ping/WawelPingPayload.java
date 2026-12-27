@@ -76,6 +76,11 @@ public final class WawelPingPayload {
         payload.addProperty(KEY_LOCAL_AUTH_SUPPORTED, localAuthSupported);
         if (localAuthSupported) {
             payload.addProperty(KEY_LOCAL_AUTH_API_ROOT, apiRoot);
+            payload.add(
+                AccountActionMetadata.KEY,
+                AccountActionMetadata.encode(
+                    config.getRegistration()
+                        .getPolicy()));
             payload.addProperty(KEY_LOCAL_AUTH_PUBLIC_KEY_FINGERPRINT, localFingerprint);
             payload.addProperty(KEY_LOCAL_AUTH_PUBLIC_KEY_BASE64, normalizedLocalKey);
             payload.add(KEY_LOCAL_AUTH_SKIN_DOMAINS, toJsonArray(config.getSkinDomains()));

@@ -430,6 +430,7 @@ final class AccountManagerProviderDialogs {
                 .equals(current.getName())) {
                 state.selectedProvider = client.getProviderRegistry()
                     .getProvider(provider.getName());
+                state.actions.invalidate();
             }
             invalidateProviderSettingsDialog.run();
         };

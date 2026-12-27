@@ -180,12 +180,12 @@ wawelauth.oauth.callback.message_rejected=State verification failed.
 wawelauth.oauth.callback.message_complete=Authorization code received. You can return to Minecraft.
 
 wawelauth.gui.register.title=Register on %s
-wawelauth.gui.register.error.microsoft_unsupported=Microsoft accounts cannot be registered from this dialog.
 wawelauth.gui.register.error.no_provider=No provider selected.
 wawelauth.gui.register.error.password_mismatch=Passwords do not match.
 wawelauth.gui.register.error.password_required=Password is required.
 wawelauth.gui.register.error.username_required=Username is required.
 wawelauth.gui.register.hint.confirm_password=Confirm password
+wawelauth.gui.register.hint.invite_required=Invite token required
 wawelauth.gui.register.hint.invite_token=Invite token (optional)
 wawelauth.gui.register.status.registering=Registering...
 

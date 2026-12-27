@@ -1,7 +1,5 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.function.Predicate;
-
 import net.minecraft.client.Minecraft;
 
 import com.cleanroommc.modularui.api.drawable.IDrawable;
@@ -19,7 +17,7 @@ import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
-import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
 final class AccountManagerCredentialDialogs {
 
@@ -34,17 +32,14 @@ final class AccountManagerCredentialDialogs {
     private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - ROOT_PADDING * 2 - 4;
 
     private final AccountManagerScreenState state;
-    private final Predicate<ClientProvider> credentialManagementSupported;
     private final Runnable openCredentialDeleteDialog;
     private final Runnable clearPreview;
     private final Runnable rebuildAccountList;
     private final Runnable requestAccountListRebuild;
 
-    AccountManagerCredentialDialogs(AccountManagerScreenState state,
-        Predicate<ClientProvider> credentialManagementSupported, Runnable openCredentialDeleteDialog,
+    AccountManagerCredentialDialogs(AccountManagerScreenState state, Runnable openCredentialDeleteDialog,
         Runnable clearPreview, Runnable rebuildAccountList, Runnable requestAccountListRebuild) {
         this.state = state;
-        this.credentialManagementSupported = credentialManagementSupported;
         this.openCredentialDeleteDialog = openCredentialDeleteDialog;
         this.clearPreview = clearPreview;
         this.rebuildAccountList = rebuildAccountList;
@@ -60,11 +55,9 @@ final class AccountManagerCredentialDialogs {
         String profileName = account != null && account.getProfileName() != null ? account.getProfileName()
             : GuiText.tr("wawelauth.gui.common.account");
         String providerName = account != null ? account.getProviderName() : null;
-        ClientProvider provider = client != null && providerName != null ? client.getProviderRegistry()
-            .getProvider(providerName) : null;
-        boolean credentialSupported = credentialManagementSupported.test(provider);
+        AccountActions actions = state.credentialActions();
 
-        if (account == null || client == null || !credentialSupported) {
+        if (account == null || client == null || !actions.canManageCredentials()) {
             String reason = account == null ? GuiText.tr("wawelauth.gui.common.no_account_selected")
                 : GuiText.tr("wawelauth.gui.account_manager.credentials_unavailable");
             ButtonWidget<?> closeBtn = new ButtonWidget<>();
@@ -215,27 +208,31 @@ final class AccountManagerCredentialDialogs {
             .child(
                 currentPasswordField.widthRel(1.0f)
                     .height(FIELD_HEIGHT)
-                    .setMaxLength(128))
-            .child(new Widget<>().size(1, 7))
-            .child(
-                newPasswordField.widthRel(1.0f)
-                    .height(FIELD_HEIGHT)
-                    .setMaxLength(128))
-            .child(new Widget<>().size(1, 7))
-            .child(
-                confirmPasswordField.widthRel(1.0f)
-                    .height(FIELD_HEIGHT)
-                    .setMaxLength(128))
-            .child(new Widget<>().size(1, 8))
+                    .setMaxLength(128));
+        if (actions.canChangePassword()) {
+            root.child(new Widget<>().size(1, 7))
+                .child(
+                    newPasswordField.widthRel(1.0f)
+                        .height(FIELD_HEIGHT)
+                        .setMaxLength(128))
+                .child(new Widget<>().size(1, 7))
+                .child(
+                    confirmPasswordField.widthRel(1.0f)
+                        .height(FIELD_HEIGHT)
+                        .setMaxLength(128));
+        }
+        Row buttons = new Row();
+        buttons.widthRel(1.0f)
+            .height(BUTTON_HEIGHT)
+            .mainAxisAlignment(Alignment.MainAxis.CENTER);
+        if (actions.canChangePassword()) buttons.child(changePasswordBtn);
+        if (actions.canChangePassword() && actions.canDeleteAccount())
+            buttons.child(new Widget<>().size(8, BUTTON_HEIGHT));
+        if (actions.canDeleteAccount()) buttons.child(deleteServerAccountBtn);
+        root.child(new Widget<>().size(1, 8))
             .child(statusText(statusText))
             .child(new Widget<>().size(1, 10))
-            .child(
-                new Row().widthRel(1.0f)
-                    .height(BUTTON_HEIGHT)
-                    .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                    .child(changePasswordBtn)
-                    .child(new Widget<>().size(8, BUTTON_HEIGHT))
-                    .child(deleteServerAccountBtn))
+            .child(buttons)
             .child(new Widget<>().size(1, 8))
             .child(
                 new Row().widthRel(1.0f)
@@ -244,7 +241,11 @@ final class AccountManagerCredentialDialogs {
                     .child(closeBtn));
 
         WawelAuthStyle.dialog(dialog);
-        dialog.size(DIALOG_WIDTH, CREDENTIAL_DIALOG_HEIGHT)
+        dialog
+            .size(
+                DIALOG_WIDTH,
+                actions.canChangePassword() ? CREDENTIAL_DIALOG_HEIGHT
+                    : CREDENTIAL_DIALOG_HEIGHT - 2 * (FIELD_HEIGHT + 7))
             .child(root);
         return dialog;
     }

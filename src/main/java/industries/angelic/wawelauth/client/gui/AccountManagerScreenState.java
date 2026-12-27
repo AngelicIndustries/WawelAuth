@@ -1,14 +1,12 @@
 package industries.angelic.wawelauth.client.gui;
 
 import java.io.File;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
 
+import industries.angelic.wawelauth.wawelclient.AccountActionQuery;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
 
 final class AccountManagerScreenState {
@@ -40,9 +38,16 @@ final class AccountManagerScreenState {
     boolean pendingTextureUploadSlim;
     TextureType pendingTextureResetType;
 
-    Map<String, Boolean> registerCapabilityByProvider = new HashMap<>();
-    Set<String> registerCapabilityProbeInFlight = new HashSet<>();
+    final AccountActionQuery actions = new AccountActionQuery();
     long nextStatusUiRefreshAtMs;
+
+    AccountActions credentialActions() {
+        if (selectedAccount == null || selectedProvider == null
+            || !selectedProvider.getName()
+                .equals(selectedAccount.getProviderName()))
+            return AccountActions.UNSUPPORTED;
+        return actions.current(selectedProvider);
+    }
 
     void resetForBuild() {
         this.localAuthFingerprintCopiedUntilMs = 0L;
@@ -65,8 +70,7 @@ final class AccountManagerScreenState {
         this.pendingTextureUploadFile = null;
         this.pendingTextureUploadSlim = true;
         this.pendingTextureResetType = null;
-        this.registerCapabilityByProvider = new HashMap<>();
-        this.registerCapabilityProbeInFlight = new HashSet<>();
+        this.actions.invalidate();
         this.nextStatusUiRefreshAtMs = 0L;
     }
 }

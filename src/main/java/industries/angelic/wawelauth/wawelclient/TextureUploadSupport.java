@@ -25,6 +25,11 @@ public final class TextureUploadSupport {
         this.cape = cape;
     }
 
+    static TextureUploadSupport of(boolean skin, boolean cape) {
+        if (skin) return cape ? ALL : SKIN_ONLY;
+        return cape ? CAPE_ONLY : NONE;
+    }
+
     public boolean skin() {
         return skin;
     }
@@ -60,7 +65,7 @@ public final class TextureUploadSupport {
                     skin |= name.equals("skin");
                     cape |= name.equals("cape");
                 }
-                return skin ? cape ? ALL : SKIN_ONLY : cape ? CAPE_ONLY : NONE;
+                return of(skin, cape);
             } catch (RuntimeException e) {
                 return NONE;
             }

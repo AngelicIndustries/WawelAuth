@@ -23,7 +23,6 @@ import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilHttpClient;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
 import industries.angelic.wawelauth.wawelclient.oauth.MicrosoftOAuthClient;
@@ -31,6 +30,7 @@ import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClient;
 import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
 import industries.angelic.wawelauth.wawelclient.storage.ClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
+import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
@@ -210,21 +210,20 @@ public class AccountManager {
     }
 
     /**
-     * Probe whether a provider supports WawelAuth registration extension.
-     * <p>
-     * Current rule: GET {services/api root}/ and require
-     * meta.implementationName == WawelAuth.MODNAME (case-insensitive).
-     */
-    /**
      * Which textures this account may upload, and so clear: offline and Microsoft accounts' right away, others' once
      * their provider has answered. Null until then; asking starts on the first call.
      */
     public TextureUploadSupport getUploadSupport(long accountId, String providerName) {
-        if (BuiltinProviders.isOfflineProvider(providerName)) return TextureUploadSupport.ALL;
-        if (BuiltinProviders.isMojangProvider(providerName)) return TextureUploadSupport.SKIN_ONLY;
-        TextureUploadSupport known = uploadSupport.get(accountId);
+        TextureUploadSupport known = peekUploadSupport(accountId, providerName);
         if (known == null) refreshUploadSupport(accountId);
         return known;
+    }
+
+    /** A widget may read the current profile rights without starting a request. */
+    public TextureUploadSupport peekUploadSupport(long accountId, String providerName) {
+        if (BuiltinProviders.isOfflineProvider(providerName)) return TextureUploadSupport.ALL;
+        if (BuiltinProviders.isMojangProvider(providerName)) return TextureUploadSupport.SKIN_ONLY;
+        return uploadSupport.get(accountId);
     }
 
     /**
@@ -236,7 +235,7 @@ public class AccountManager {
         scheduler.submit(() -> {
             try {
                 ClientAccount account = accountDAO.findById(accountId);
-                if (account != null) fetchUploadSupport(account);
+                if (account != null) fetchUploadSupport(account, providerDAO.findByName(account.getProviderName()));
             } catch (Exception e) {
                 // Until the account is picked again, nothing to upload: a provider that can't answer can't take one.
                 WawelAuth.debug("Couldn't ask which textures account " + accountId + " may upload: " + e.getMessage());
@@ -247,12 +246,11 @@ public class AccountManager {
         });
     }
 
-    private TextureUploadSupport fetchUploadSupport(ClientAccount account)
+    private TextureUploadSupport fetchUploadSupport(ClientAccount account, ClientProvider provider)
         throws IOException, YggdrasilRequestException {
         String providerName = account.getProviderName();
         if (BuiltinProviders.isOfflineProvider(providerName)) return TextureUploadSupport.ALL;
         if (BuiltinProviders.isMojangProvider(providerName)) return TextureUploadSupport.SKIN_ONLY;
-        ClientProvider provider = providerDAO.findByName(providerName);
         TextureUploadSupport support = TextureUploadSupport.NONE;
         if (provider != null && account.getProfileUuid() != null && provider.getSessionServerUrl() != null) {
             support = TextureUploadSupport.fromProfile(
@@ -295,11 +293,11 @@ public class AccountManager {
         if (provider == null) {
             return CapeUploadInfo.unavailable("wawelauth.gui.cape_creator.upload_unsupported");
         }
-        if (industries.angelic.wawelauth.wawelcore.config.ClientConfig
-            .isCapeUploadDisabled(provider.getName(), provider.getApiRoot())) {
+        if (!AccountActionPolicy.uploads(provider, TextureUploadSupport.CAPE_ONLY)
+            .cape()) {
             return CapeUploadInfo.unavailable("wawelauth.gui.cape_creator.upload_disabled");
         }
-        if (!fetchUploadSupport(account).cape()) {
+        if (!fetchUploadSupport(account, provider).cape()) {
             return CapeUploadInfo.unavailable("wawelauth.gui.cape_creator.upload_unsupported");
         }
 
@@ -368,17 +366,19 @@ public class AccountManager {
         }
     }
 
-    public CompletableFuture<Boolean> probeSupportsWawelRegister(String providerName) {
-        CompletableFuture<Boolean> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
+    public CompletableFuture<AccountActions> probeAccountActions(String providerName) {
+        return CompletableFuture.supplyAsync(() -> {
             try {
-                future.complete(doProbeSupportsWawelRegister(providerName));
+                return discoverAccountActions(providerDAO.findByName(providerName));
             } catch (Exception e) {
-                WawelAuth.debug("Register capability probe failed for '" + providerName + "': " + e.getMessage());
-                future.complete(false);
+                WawelAuth.debug("Account action probe failed for '" + providerName + "': " + e.getMessage());
+                return AccountActions.FAILED;
             }
-        });
-        return future;
+        }, scheduler);
+    }
+
+    public CompletableFuture<Boolean> probeSupportsWawelRegister(String providerName) {
+        return probeAccountActions(providerName).thenApply(AccountActions::canRegister);
     }
 
     /**
@@ -988,16 +988,20 @@ public class AccountManager {
         if (provider == null) {
             throw new IllegalArgumentException("Unknown provider: " + providerName);
         }
-        if (provider.getType() == ProviderType.BUILTIN) {
-            throw new IllegalArgumentException("Registration is not supported for built-in providers.");
-        }
-
         String cleanUsername = username == null ? null : username.trim();
         if (cleanUsername == null || cleanUsername.isEmpty()) {
             throw new IllegalArgumentException("Username is required.");
         }
         if (password == null || password.isEmpty()) {
             throw new IllegalArgumentException("Password is required.");
+        }
+
+        AccountActions actions = discoverAccountActions(provider);
+        if (!actions.canRegister()) {
+            throw new IllegalArgumentException("Registration is unavailable for this provider.");
+        }
+        if (actions.requiresInvite() && StringUtil.trimToNull(inviteToken) == null) {
+            throw new IllegalArgumentException("Invite token is required.");
         }
 
         JsonObject body = new JsonObject();
@@ -1033,8 +1037,8 @@ public class AccountManager {
         }
 
         ClientProvider provider = providerDAO.findByName(account.getProviderName());
-        if (!supportsWawelAuthCredentialManagement(provider)) {
-            throw new IllegalArgumentException("Credential management is only available for WawelAuth providers.");
+        if (!discoverAccountActions(provider).canChangePassword()) {
+            throw new IllegalArgumentException("Password changes are unavailable for this provider.");
         }
 
         AccountStatus status = doValidateOrRefresh(account);
@@ -1075,8 +1079,8 @@ public class AccountManager {
         }
 
         ClientProvider provider = providerDAO.findByName(account.getProviderName());
-        if (!supportsWawelAuthCredentialManagement(provider)) {
-            throw new IllegalArgumentException("Credential management is only available for WawelAuth providers.");
+        if (!discoverAccountActions(provider).canDeleteAccount()) {
+            throw new IllegalArgumentException("Account deletion is unavailable for this provider.");
         }
 
         AccountStatus status = doValidateOrRefresh(account);
@@ -1125,41 +1129,12 @@ public class AccountManager {
             removed > 0 ? removed : 1);
     }
 
-    private boolean doProbeSupportsWawelRegister(String providerName) throws IOException, YggdrasilRequestException {
-        ClientProvider provider = providerDAO.findByName(providerName);
-        if (provider == null) {
-            return false;
-        }
-        if (provider.getType() == ProviderType.BUILTIN) {
-            return false;
-        }
-        if (LocalAuthProviderResolver.isLocalAuthProvider(provider)) {
-            return true;
-        }
-
-        String baseUrl = resolveMetadataBase(provider);
-        JsonObject metadata = httpClient.getJson(provider, baseUrl);
-        if (metadata == null || !metadata.has("meta")
-            || metadata.get("meta")
-                .isJsonNull()
-            || !metadata.get("meta")
-                .isJsonObject()) {
-            return false;
-        }
-
-        JsonObject meta = metadata.getAsJsonObject("meta");
-        if (!meta.has("implementationName") || meta.get("implementationName")
-            .isJsonNull()) {
-            return false;
-        }
-        String implementationName;
-        try {
-            implementationName = meta.get("implementationName")
-                .getAsString();
-        } catch (Exception e) {
-            return false;
-        }
-        return WawelAuth.MODNAME.equalsIgnoreCase(implementationName.trim());
+    private AccountActions discoverAccountActions(ClientProvider provider)
+        throws IOException, YggdrasilRequestException {
+        AccountActions restriction = AccountActionPolicy.beforeProbe(provider);
+        if (restriction != AccountActions.PENDING) return restriction;
+        JsonObject metadata = httpClient.getJson(provider, resolveMetadataBase(provider));
+        return AccountActionPolicy.fromMetadata(provider, metadata);
     }
 
     private ClientAccount doAuthenticateMicrosoft(String providerName, Consumer<String> statusSink) throws IOException {
@@ -1760,6 +1735,10 @@ public class AccountManager {
         if (provider == null) {
             throw new IllegalArgumentException("Provider not found: " + account.getProviderName());
         }
+        TextureUploadSupport resets = AccountActionPolicy.resets(provider, fetchUploadSupport(account, provider));
+        if (!resets.skin() || (!BuiltinProviders.isMojangProvider(provider.getName()) && !resets.cape())) {
+            throw new IllegalArgumentException("Resetting all textures is unavailable for this account.");
+        }
         if (BuiltinProviders.isOfflineProvider(provider.getName())) {
             return doDeleteOfflineTextures(account);
         }
@@ -1804,13 +1783,14 @@ public class AccountManager {
         if (provider == null) {
             throw new IllegalArgumentException("Provider not found: " + account.getProviderName());
         }
+        TextureUploadSupport resets = AccountActionPolicy.resets(provider, fetchUploadSupport(account, provider));
+        if (textureType == TextureType.SKIN ? !resets.skin() : !resets.cape()) {
+            throw new IllegalArgumentException("Resetting this texture is unavailable for this account.");
+        }
         if (BuiltinProviders.isOfflineProvider(provider.getName())) {
             return doDeleteOfflineTexture(account, textureType);
         }
         if (BuiltinProviders.isMojangProvider(provider.getName())) {
-            if (textureType == TextureType.CAPE) {
-                throw new IllegalArgumentException("Microsoft accounts do not support cape removal.");
-            }
             return doDeleteTexturesMicrosoft(account, provider);
         }
 
@@ -1904,23 +1884,6 @@ public class AccountManager {
             base = base.substring(0, base.length() - 1);
         }
         return base;
-    }
-
-    private boolean supportsWawelAuthCredentialManagement(ClientProvider provider)
-        throws IOException, YggdrasilRequestException {
-        if (provider == null) {
-            return false;
-        }
-        if (provider.getType() == ProviderType.BUILTIN) {
-            return false;
-        }
-        if (BuiltinProviders.isMojangProvider(provider.getName())) {
-            return false;
-        }
-        if (LocalAuthProviderResolver.isLocalAuthProvider(provider)) {
-            return true;
-        }
-        return doProbeSupportsWawelRegister(provider.getName());
     }
 
     private static boolean shouldRemoveLocalAccountAfterServerDelete(ClientAccount candidate, ClientAccount anchor,
@@ -2028,6 +1991,13 @@ public class AccountManager {
         ClientProvider provider = providerDAO.findByName(account.getProviderName());
         if (provider == null) {
             throw new IllegalArgumentException("Provider not found: " + account.getProviderName());
+        }
+        TextureUploadSupport uploads = AccountActionPolicy.uploads(provider, fetchUploadSupport(account, provider));
+        if (skinFile != null && !uploads.skin()) {
+            throw new IllegalArgumentException("Skin upload is unavailable for this account.");
+        }
+        if (capeFile != null && !uploads.cape() && !BuiltinProviders.isMojangProvider(provider.getName())) {
+            throw new IllegalArgumentException("Cape upload is unavailable for this account.");
         }
         if (BuiltinProviders.isOfflineProvider(provider.getName())) {
             return doUploadOfflineTextures(account, skinFile, capeFile, skinSlim);

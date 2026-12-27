@@ -44,6 +44,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.angellib.util.drop.GuiTransitionScheduler;
+import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
@@ -453,7 +454,13 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             registerLocalBtn.width(90)
                 .height(18);
             WawelAuthStyle.textButton(registerLocalBtn, 82, "wawelauth.gui.common.register");
-            registerLocalBtn.setEnabled(localAuthAvailable);
+            ClientProvider existing = client == null ? null
+                : client.getLocalAuthProviderResolver()
+                    .findExisting(localAuthCapabilities);
+            registerLocalBtn.setEnabled(
+                localAuthAvailable && client != null
+                    && AccountActionPolicy.forServer(localAuthCapabilities, existing)
+                        .canRegister());
             registerLocalBtn.onMousePressed(mouseButton -> {
                 openLocalAuthAction(
                     targetServerData,
@@ -538,7 +545,8 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
                                 return;
                             }
                             openLocalAuthDialog(
-                                provider.getName(),
+                                capabilities,
+                                provider,
                                 trustedLocalProviderName,
                                 loginDialog,
                                 registerDialog,
@@ -547,16 +555,22 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             return;
         }
 
-        openLocalAuthDialog(trustedProvider.getName(), trustedLocalProviderName, loginDialog, registerDialog, register);
+        openLocalAuthDialog(
+            capabilities,
+            trustedProvider,
+            trustedLocalProviderName,
+            loginDialog,
+            registerDialog,
+            register);
     }
 
-    private static void openLocalAuthDialog(String providerName, String[] trustedLocalProviderName,
-        LoginDialog loginDialog, RegisterDialog registerDialog, boolean register) {
-        trustedLocalProviderName[0] = providerName;
+    private static void openLocalAuthDialog(ServerCapabilities capabilities, ClientProvider provider,
+        String[] trustedLocalProviderName, LoginDialog loginDialog, RegisterDialog registerDialog, boolean register) {
+        trustedLocalProviderName[0] = provider.getName();
         if (register) {
-            registerDialog.open(providerName);
+            registerDialog.open(provider.getName(), AccountActionPolicy.forServer(capabilities, provider));
         } else {
-            loginDialog.open(providerName);
+            loginDialog.open(provider.getName());
         }
     }
 

@@ -180,12 +180,12 @@ wawelauth.oauth.callback.message_rejected=状态验证失败。
 wawelauth.oauth.callback.message_complete=已收到授权码，可以返回 Minecraft。
 
 wawelauth.gui.register.title=在 %s 注册
-wawelauth.gui.register.error.microsoft_unsupported=无法在此界面注册 Microsoft 账户
 wawelauth.gui.register.error.no_provider=未选择认证服务器
 wawelauth.gui.register.error.password_mismatch=两次输入的密码不一致
 wawelauth.gui.register.error.password_required=必须填写密码
 wawelauth.gui.register.error.username_required=必须填写用户名
 wawelauth.gui.register.hint.confirm_password=确认密码
+wawelauth.gui.register.hint.invite_required=需要邀请码
 wawelauth.gui.register.hint.invite_token=邀请码（可选）
 wawelauth.gui.register.status.registering=正在注册...
 
