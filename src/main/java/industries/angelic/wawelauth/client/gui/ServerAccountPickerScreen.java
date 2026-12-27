@@ -184,6 +184,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
 
         int baseHeight = 12 + 14 + ACCOUNT_LIST_TOP_MARGIN * 2 + 18; // padding + title + list margins + manage btn
         if (!singleplayerMode || worldDirectory != null) baseHeight += 21; // server proxy or LAN btn
+        if (target.canEditServerLogin) baseHeight += 21;
         if (joining) baseHeight += 21; // cancel btn
         if (showLocalAuthControls) baseHeight += 21; // manage local auth btn
         if (showLocalAuthActions) baseHeight += 23; // login/register row
@@ -326,6 +327,25 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         }
         if (!singleplayerMode) {
             content.child(serverProxyBtn);
+            if (target.canEditServerLogin) {
+                ButtonWidget<?> reminder = new ButtonWidget<>();
+                reminder.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
+                    .height(18)
+                    .margin(0, 3, 0, 0)
+                    .background(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_IDLE))
+                    .hoverBackground(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_HOVER))
+                    .overlay(
+                        IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(target.serverLoginLabel()), 180))
+                            .color(
+                                () -> reminder.isBelowMouse() ? WawelAuthStyle.TEXT_PRIMARY
+                                    : WawelAuthStyle.TEXT_BUTTON_IDLE))
+                    .addTooltipLine(GuiText.tr("wawelauth.gui.server_login.tooltip"))
+                    .onMousePressed(button -> {
+                        if (button == 0) target.cycleServerLogin();
+                        return true;
+                    });
+                content.child(reminder);
+            }
         }
         if (joining) {
             ButtonWidget<?> cancelBtn = new ButtonWidget<>();

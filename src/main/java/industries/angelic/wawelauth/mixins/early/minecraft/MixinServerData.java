@@ -4,19 +4,28 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.nbt.NBTTagCompound;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
+import industries.angelic.wawelauth.wawelclient.ServerLoginNbt;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxyType;
 
 @Mixin(ServerData.class)
 public class MixinServerData implements IServerDataExt {
+
+    @Shadow
+    public String serverIP;
+
+    @Unique
+    private ServerLoginBinding wawelServerLogin;
 
     @Unique
     private long wawelAccountId;
@@ -64,6 +73,17 @@ public class MixinServerData implements IServerDataExt {
         wawelAccountId = -1L;
         wawelServerProxyType = ProviderProxyType.SOCKS;
         wawelCapabilities = ServerCapabilities.empty();
+    }
+
+    @Override
+    public ServerLoginBinding getWawelServerLogin() {
+        if (wawelServerLogin != null && !wawelServerLogin.matches(serverIP)) wawelServerLogin = null;
+        return wawelServerLogin;
+    }
+
+    @Override
+    public void setWawelServerLogin(ServerLoginBinding binding) {
+        wawelServerLogin = binding != null && binding.matches(serverIP) ? binding : null;
     }
 
     @Override
@@ -171,6 +191,7 @@ public class MixinServerData implements IServerDataExt {
     @Inject(method = "getNBTCompound", at = @At("RETURN"))
     private void wawelauth$saveNbt(CallbackInfoReturnable<NBTTagCompound> cir) {
         NBTTagCompound nbt = cir.getReturnValue();
+        ServerLoginNbt.write(nbt, getWawelServerLogin());
         if (wawelAccountId >= 0) {
             nbt.setLong("wawelAccountId", wawelAccountId);
         }
@@ -212,6 +233,7 @@ public class MixinServerData implements IServerDataExt {
     @Inject(method = "getServerDataFromNBTCompound", at = @At("RETURN"))
     private static void wawelauth$loadNbt(NBTTagCompound nbt, CallbackInfoReturnable<ServerData> cir) {
         IServerDataExt ext = (IServerDataExt) cir.getReturnValue();
+        ext.setWawelServerLogin(ServerLoginNbt.read(nbt));
         if (nbt.hasKey("wawelAccountId")) {
             ext.setWawelAccountId(nbt.getLong("wawelAccountId"));
         }
@@ -265,6 +287,7 @@ public class MixinServerData implements IServerDataExt {
     @Inject(method = "func_152583_a", at = @At("RETURN")) // ServerData.copyFrom
     private void wawelauth$copyFrom(ServerData other, CallbackInfo ci) {
         IServerDataExt otherExt = (IServerDataExt) other;
+        setWawelServerLogin(otherExt.getWawelServerLogin());
         this.wawelAccountId = otherExt.getWawelAccountId();
         this.wawelProviderName = otherExt.getWawelProviderName();
         this.wawelLocalAuthFingerprint = otherExt.getWawelLocalAuthFingerprint();

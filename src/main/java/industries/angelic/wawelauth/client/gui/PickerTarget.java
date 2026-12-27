@@ -14,6 +14,8 @@ import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Target;
+import industries.angelic.wawelauth.client.picker.ManualServerLogin;
+import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.AccountManager;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
@@ -41,6 +43,9 @@ final class PickerTarget {
     final boolean showLocalActions;
     final boolean localAvailable;
     final boolean canRegister;
+    final boolean canEditServerLogin;
+    private ServerLoginBinding serverLogin;
+    private boolean loginSaveFailed;
     private final String worldName;
     final File worldDirectory;
     final AccountPicker picker;
@@ -64,6 +69,8 @@ final class PickerTarget {
         this.server = server;
         this.address = server != null ? server.serverIP : null;
         this.parent = parent;
+        canEditServerLogin = ServerBindingPersistence.isSavedEntry(server);
+        if (canEditServerLogin) serverLogin = ((IServerDataExt) server).getWawelServerLogin();
         this.folder = folder;
         this.worldName = name == null ? folder : name;
         this.worldDirectory = folder == null ? null : WorldAuthSettings.worldDirectory(folder);
@@ -90,6 +97,21 @@ final class PickerTarget {
             }
         }
         picker = new AccountPicker(target, binding(manager), rows);
+    }
+
+    String serverLoginLabel() {
+        return loginSaveFailed ? "wawelauth.gui.server_login.failed"
+            : ManualServerLogin.current(serverLogin, address).labelKey;
+    }
+
+    void cycleServerLogin() {
+        if (!picker.isOpen() || !canEditServerLogin) return;
+        ServerLoginBinding next = ManualServerLogin.current(serverLogin, address)
+            .next()
+            .bind(address);
+        loginSaveFailed = !Objects.equals(address, server.serverIP)
+            || !ServerBindingPersistence.saveServerLogin(server, serverLogin, next);
+        if (!loginSaveFailed) serverLogin = next;
     }
 
     boolean showLocalControls() {

@@ -6,7 +6,9 @@ import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.network.NetHandlerPlayClient;
+import net.minecraft.network.play.server.S01PacketJoinGame;
 import net.minecraft.network.play.server.S3FPacketCustomPayload;
+import net.minecraft.util.ChatComponentTranslation;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -17,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.google.gson.JsonObject;
 
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.client.skin.sync.ClientSkinSync;
 import industries.angelic.wawelauth.wawelclient.ConnectionProviderCache;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
@@ -32,6 +35,22 @@ import industries.angelic.wawelauth.wawelcore.skin.SkinPartFlags;
 
 @Mixin(NetHandlerPlayClient.class)
 public class MixinNetHandlerPlayClientJoinSync {
+
+    @Unique
+    private boolean wawelauth$reminderChecked;
+
+    @Inject(method = "handleJoinGame", at = @At("RETURN"))
+    private void wawelauth$showServerLoginReminder(S01PacketJoinGame packet, CallbackInfo ci) {
+        if (wawelauth$reminderChecked) return;
+        wawelauth$reminderChecked = true;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.isSingleplayer() || mc.thePlayer == null || mc.getNetHandler() != (Object) this) return;
+        ServerData server = mc.func_147104_D();
+        if (!(server instanceof IServerDataExt ext)) return;
+        ServerLoginBinding login = ext.getWawelServerLogin();
+        if (login != null && login.matches(server.serverIP))
+            mc.thePlayer.addChatMessage(new ChatComponentTranslation(login.reminderKey));
+    }
 
     @Inject(method = "handleCustomPayload", at = @At("HEAD"), cancellable = true)
     private void wawelauth$handleJoinCapabilities(S3FPacketCustomPayload packetIn, CallbackInfo ci) {

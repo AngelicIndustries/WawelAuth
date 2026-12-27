@@ -137,6 +137,13 @@ wawelauth.gui.local_auth.status.trust_first=Faites confiance et créez un fourni
 wawelauth.gui.local_auth.trust_refresh=Confiance & Rafraîchir
 
 wawelauth.gui.server_picker.manage_local_auth=Gérer l'auth locale...
+wawelauth.gui.server_login.off=Rappel : désactivé
+wawelauth.gui.server_login.sign_in=Rappel : connexion
+wawelauth.gui.server_login.register=Rappel : inscription
+wawelauth.gui.server_login.tooltip=Rappel local après la connexion. Sauvegarde immédiate.
+wawelauth.gui.server_login.failed=Échec. Rouvrez le menu Multijoueur.
+wawelauth.server_login.sign_in=[Wawel Auth] Suivez les instructions du serveur pour vous connecter.
+wawelauth.server_login.register=[Wawel Auth] Suivez les instructions du serveur pour vous inscrire.
 wawelauth.gui.server_picker.server_proxy=Proxy serveur...
 wawelauth.gui.server_picker.proxy_server_line=Serveur : %s
 wawelauth.gui.server_picker.proxy_target_line=Cible : %s

@@ -28,6 +28,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
     private static final int LOCAL = 5;
     private static final int LOGIN = 6;
     private static final int REGISTER = 7;
+    private static final int REMINDER = 8;
     private static final int ROW_BASE = 100;
     private static final int EDIT_BASE = 10000;
 
@@ -40,6 +41,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
     private int top;
     private int listWidth;
     private int visibleRows;
+    private GuiButton reminder;
 
     VanillaAccountPickerScreen(GuiScreen parent, PickerTarget target, String status) {
         this.parent = parent;
@@ -61,6 +63,10 @@ final class VanillaAccountPickerScreen extends GuiScreen {
         button(CANCEL, right, y, half, "gui.cancel", true);
         if (target.server != null) {
             y -= 24;
+            if (target.canEditServerLogin) {
+                reminder = button(REMINDER, left, y, listWidth, target.serverLoginLabel(), true);
+                y -= 24;
+            }
             if (target.showLocalControls()) {
                 button(PROXY, left, y, half, "wawelauth.gui.server_picker.server_proxy", true);
                 button(LOCAL, right, y, half, "wawelauth.gui.server_picker.manage_local_auth", target.localAvailable);
@@ -95,7 +101,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
         }
     }
 
-    private void button(int id, int x, int y, int width, String key, boolean enabled) {
+    private GuiButton button(int id, int x, int y, int width, String key, boolean enabled) {
         GuiButton button = new GuiButton(
             id,
             x,
@@ -105,6 +111,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
             GuiText.ellipsizeToPixelWidth(GuiText.tr(key), width - 8));
         button.enabled = enabled;
         buttonList.add(button);
+        return button;
     }
 
     @Override
@@ -139,6 +146,15 @@ final class VanillaAccountPickerScreen extends GuiScreen {
             drawRect(left + listWidth + 4, pos, left + listWidth + 7, pos + bar, 0xFFA0A0A0);
         }
         super.drawScreen(mouseX, mouseY, partialTicks);
+        if (reminder != null && reminder.func_146115_a()) {
+            drawHoveringText(
+                fontRendererObj.listFormattedStringToWidth(
+                    GuiText.tr("wawelauth.gui.server_login.tooltip"),
+                    Math.max(72, width / 2 - 24)),
+                mouseX,
+                mouseY,
+                fontRendererObj);
+        }
         if (mouseX < left || mouseX >= left + listWidth || mouseY < top || mouseY >= top + area) return;
         int index = list.first() + (mouseY - top) / ROW_HEIGHT;
         if (index >= list.size()) return;
@@ -225,6 +241,11 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                 case MANAGE -> leave(AccountNavigator::openAccounts);
                 case LOCAL -> leave(() -> AccountNavigator.openForLocalAuth(target.server));
                 case PROXY -> dialog(PickerTarget.Dialog.PROXY);
+                case REMINDER -> {
+                    target.cycleServerLogin();
+                    button.displayString = GuiText
+                        .ellipsizeToPixelWidth(GuiText.tr(target.serverLoginLabel()), listWidth - 8);
+                }
                 case LAN -> dialog(PickerTarget.Dialog.LAN);
                 case LOGIN -> dialog(PickerTarget.Dialog.LOGIN);
                 case REGISTER -> dialog(PickerTarget.Dialog.REGISTER);

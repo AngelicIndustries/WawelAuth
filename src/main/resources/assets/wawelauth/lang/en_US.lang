@@ -210,6 +210,13 @@ wawelauth.gui.local_auth.status.trust_first=Trust and create a local provider to
 wawelauth.gui.local_auth.trust_refresh=Trust & Refresh
 
 wawelauth.gui.server_picker.manage_local_auth=Manage Local Auth...
+wawelauth.gui.server_login.off=Login reminder: Off
+wawelauth.gui.server_login.sign_in=Login reminder: Sign in
+wawelauth.gui.server_login.register=Login reminder: Register
+wawelauth.gui.server_login.tooltip=Show a local reminder after joining. Saves immediately.
+wawelauth.gui.server_login.failed=Save failed. Reopen Multiplayer.
+wawelauth.server_login.sign_in=[Wawel Auth] Follow this server's instructions to sign in.
+wawelauth.server_login.register=[Wawel Auth] Follow this server's instructions to register.
 wawelauth.gui.server_picker.server_proxy=Server Proxy...
 wawelauth.gui.server_picker.proxy_server_line=Server: %s
 wawelauth.gui.server_picker.proxy_target_line=Target: %s

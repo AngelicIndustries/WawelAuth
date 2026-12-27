@@ -20,6 +20,7 @@ import net.minecraft.client.multiplayer.ServerList;
 
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
@@ -50,6 +51,38 @@ public final class ServerBindingPersistence {
             return true;
         }
         return false;
+    }
+
+    // A direct connection or a stale copy may share the exact address and name of a saved entry.
+    public static boolean isSavedEntry(ServerData server) {
+        ServerList list = activeServerListRef.get();
+        if (list == null || server == null
+            || server.serverIP == null
+            || server.serverIP.trim()
+                .isEmpty())
+            return false;
+        for (int i = 0; i < list.countServers(); i++) {
+            if (list.getServerData(i) == server) return true;
+        }
+        return false;
+    }
+
+    /** Save just the reminder. Never copy account, proxy or ping data from a detached row. */
+    public static boolean saveServerLogin(ServerData server, ServerLoginBinding expected, ServerLoginBinding next) {
+        ServerList list = activeServerListRef.get();
+        if (list == null || !Minecraft.getMinecraft()
+            .func_152345_ab() || !isSavedEntry(server) || !((IServerListPersistence) list).wawelauth$isCurrent())
+            return false;
+        IServerDataExt ext = (IServerDataExt) server;
+        if (ext.getWawelServerLogin() != expected || (next != null && !next.matches(server.serverIP))) return false;
+        boolean saved = false;
+        try {
+            ext.setWawelServerLogin(next);
+            saved = saveServerListWithBackup(list);
+            return saved;
+        } finally {
+            if (!saved) ext.setWawelServerLogin(expected);
+        }
     }
 
     /**

@@ -210,6 +210,13 @@ wawelauth.gui.local_auth.status.trust_first=请先信任并创建本地认证服
 wawelauth.gui.local_auth.trust_refresh=信任 / 刷新
 
 wawelauth.gui.server_picker.manage_local_auth=管理本地登录...
+wawelauth.gui.server_login.off=登录提醒：关闭
+wawelauth.gui.server_login.sign_in=登录提醒：登录
+wawelauth.gui.server_login.register=登录提醒：注册
+wawelauth.gui.server_login.tooltip=加入服务器后在本地显示提醒。设置立即保存。
+wawelauth.gui.server_login.failed=保存失败。请重新打开多人游戏菜单。
+wawelauth.server_login.sign_in=[Wawel Auth] 请按照服务器的提示登录。
+wawelauth.server_login.register=[Wawel Auth] 请按照服务器的提示注册。
 wawelauth.gui.server_picker.server_proxy=服务器代理...
 wawelauth.gui.server_picker.proxy_server_line=服务器: %s
 wawelauth.gui.server_picker.proxy_target_line=目标: %s
