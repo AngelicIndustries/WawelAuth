@@ -107,9 +107,51 @@ alone does not establish compatibility.
 The runner stops the server, checks both UUID-named player files and reopens
 the same world. XP is deterministic. In 1.7.10 the give command drops an item
 that a stationary player can miss. The test covers saved player state.
-Inventory contents, team membership, plugin approval and same-name
-accounts on different providers need separate checks.
-A missing-team message from GTNHLib is reported as a warning.
+The single-client control covers XP. The two-client replay below adds inventory
+markers and teams. Plugin approval remains a separate check. A missing-team
+message from GTNHLib is reported as a warning.
+
+## Same-name replay
+
+Use the same arguments as the Forge or Crucible control above. Use the matching
+McHarness checkout with the `skin`, `source`, `markers` and `team` probe actions.
+Budget for two bare clients and two dedicated servers. Run one distribution at
+a time.
+
+```sh
+python3 -Bu tests/harness/collisions.py "$@"
+python3 -Bu tests/harness/collisions.py "$@" --seed 67 --expect-shared-team
+```
+
+The default checks for separate scoreboard teams and currently reports a
+regression on 1.7.10. The second command requires the exact known behavior.
+Remove `--expect-shared-team` when verifying a fix. Other discrepancies fail
+either way. The optional seed varies join order and adds one to three extra
+reconnects on each side of the restart. The sequence is printed before play.
+
+The primary server accepts its own local accounts and the second WA server
+as a fallback called Zeta. Both issue a profile named WaTwin. The test reads
+their UUIDs independently from the two temporary databases, checks the saved
+picker choice, the server's remembered provider, the client's provider mapping
+and the ordinary and AngelLib status samples. It checks both UUID-named
+player files and repeats the visits after restarting only the primary.
+
+| Issuer | XP | Inventory marker | Skin RGB | Operator command | Intended team |
+| --- | --- | --- | --- | --- | --- |
+| local | 7 | One diamond | d44617 | Allowed | TwinRed |
+| Zeta | 19 | One emerald | 176bd4 | Denied | None |
+
+The probe uploads solid-color skins through the account manager. It reads
+a face pixel from each entity's decoded skin. A second client stays on the
+server across the post-restart switches and checks those same pixels and
+provider associations. This checks the selected texture, not the rendered
+frame. Only the local profile gets assigned to TwinRed. On affected builds
+the other profile inherits the team after that assignment.
+
+Finally the other issuer supplies a second WaAlpha while the observer is
+online as WaAlpha. Require duplicate-name refusal, continued observer
+presence with the original UUID and issuer, and no admission, saved player
+file or remembered join binding for the rejected UUID.
 
 ## Cleanup and limits
 

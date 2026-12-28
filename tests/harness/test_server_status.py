@@ -22,6 +22,17 @@ class StatusTest(unittest.TestCase):
                 with patch("server_status.status_packets", side_effect=[[("none", ordinary)], [("local", marked)]]):
                     self.assertFalse(check(25565, "WaAlpha", "first"))
 
+    def test_two_players_require_exact_identity_pairs_in_either_order(self):
+        roster = {"WaTwin": "second", "WaAlpha": "observer"}
+        first = {"name": "WaTwin", "id": "second"}
+        second = {"name": "WaAlpha", "id": "observer"}
+        good = {"online": 2, "sample": [first, second]}
+        for sample, expected in [([second, first], True), ([first], False), ([first, first], False),
+                                 ([second, dict(first, id="old")], False), ([first, second, first], False)]:
+            marked = dict(good, sample=sample)
+            with patch("server_status.status_packets", side_effect=[[("none", good)], [("local", marked)]]):
+                self.assertEqual(expected, server_status.has_local_roster(25565, roster))
+
     def test_reads_multiple_status_packets_before_pong(self):
         local = b'{"angellib":{"wawelauth":{"localAuthSupported":true}}}'
         plain = b'{"angellib":{}}'

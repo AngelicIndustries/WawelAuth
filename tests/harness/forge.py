@@ -235,7 +235,8 @@ class Client:
 
         reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
                      self.process, 90 if action.startswith("open ") else 20)
-        require(action in ("observe", "status", "pick") or reply == "ok", "unexpected receipt")
+        queries = {"observe", "status", "pick", "markers", "source", "team", "skin"}
+        require(action.split()[0] in queries or reply == "ok", "unexpected receipt")
         return reply
 
     def expect(self, name, marker, identity):
@@ -263,6 +264,9 @@ def client(root, args):
     scripts.mkdir(parents=True)
     for file in ("scratch.py", "new-instance.sh", "build-probe.sh", "run.sh"):
         shutil.copy(args.mcharness / "scripts" / file, scripts)
+    check_space = args.mcharness / "scripts/check-space.sh"
+    if check_space.is_file():
+        shutil.copy(check_space, scripts)
     shutil.copytree(args.mcharness / "probe/src", tools / "probe/src")
     require((tools / "probe/src/harness/WawelAuthVerbs.java").is_file(), "missing McHarness WA verbs")
     base = {"HOME": str(Path.home()), "PATH": os.environ["PATH"], "MC_HARNESS_HOME": str(root / "mc"),
@@ -358,7 +362,23 @@ def attempt(c, server, name, mode, before, award=None):
     print(f"Verified {name} {identity} {mode}, XP {before} -> {award or before}")
 
 
-def run(args):
+def control(root, args, c, dist):
+    with socket.socket() as sock:
+        sock.bind((HOST, 0))
+        port = sock.getsockname()[1]
+    server = Server(root / "server", args.java, port, args.mode, dist)
+    prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist)
+    with server.running(1):
+        attempt(c, server, "WaAlpha", "SIGN_IN", 0, 7)
+        attempt(c, server, "WaBeta", "OFF", 0, 19)
+    for name in ("WaAlpha", "WaBeta"):
+        require((server.root / "world/playerdata" / (server.identity(name) + ".dat")).is_file(), "missing " + name)
+    with server.running(2):
+        attempt(c, server, "WaAlpha", "REGISTER", 7)
+        attempt(c, server, "WaBeta", "SIGN_IN", 19)
+
+
+def run(args, scenario=control):
     dist = DISTRIBUTIONS[args.server]
     dist.verify(args.runtime)
     for source in (args.wa, args.angel):
@@ -367,35 +387,28 @@ def run(args):
         root = Path(temp).resolve()
         require(not re.search(r"[\s,]", str(root)), "use a simple temporary path")
         with client(root, args) as c:
-            with socket.socket() as sock:
-                sock.bind((HOST, 0))
-                port = sock.getsockname()[1]
-            server = Server(root / "server", args.java, port, args.mode, dist)
-            prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist)
-            with server.running(1):
-                attempt(c, server, "WaAlpha", "SIGN_IN", 0, 7)
-                attempt(c, server, "WaBeta", "OFF", 0, 19)
-            for name in ("WaAlpha", "WaBeta"):
-                require((server.root / "world/playerdata" / (server.identity(name) + ".dat")).is_file(), "missing " + name)
-            with server.running(2):
-                attempt(c, server, "WaAlpha", "REGISTER", 7)
-                attempt(c, server, "WaBeta", "SIGN_IN", 19)
+            scenario(root, args, c, dist)
     require(not root.exists(), "scratch directory retained")
-    print(f"PASS: {server.mode} {dist.name} control and cleanup")
+    print(f"PASS: {args.mode} {dist.name} control and cleanup")
 
 
 def terminate(signum, frame):
     raise SystemExit(128 + signum)
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+def arguments(description):
+    parser = argparse.ArgumentParser(description=description)
     for option in ("mcharness", "runtime", "wa", "angel", "java"):
         parser.add_argument("--" + option, required=True, type=lambda s: Path(s).resolve(strict=True))
     parser.add_argument("--server", choices=DISTRIBUTIONS, default="forge")
+    signal.signal(signal.SIGTERM, terminate)
+    return parser
+
+
+if __name__ == "__main__":
+    parser = arguments(__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--local-auth", dest="mode", action="store_const", const="local")
     modes.add_argument("--wa-disabled", dest="mode", action="store_const", const="disabled")
     parser.set_defaults(mode="stock")
-    signal.signal(signal.SIGTERM, terminate)
     run(parser.parse_args())

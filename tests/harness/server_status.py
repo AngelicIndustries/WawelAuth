@@ -58,16 +58,19 @@ def replies(port, angel):
 
 
 def has_local_player_sample(port, name, identity):
+    return has_local_roster(port, {name: identity})
+
+
+def has_local_roster(port, roster):
     # Vanilla refreshes its sample on a timer. The caller waits for the current player after each switch.
     for angel, expected in [(False, "none"), (True, "local")]:
         packets = status_packets(port, angel)
         if len(packets) != 1 or packets[0][0] != expected:
             raise RuntimeError("unexpected WA status while a player was online")
         players = packets[0][1]
-        if players.get("online") != 1 or not any(
-            profile.get("name") == name and profile.get("id") == identity
-            for profile in players.get("sample", [])
-        ):
+        sample = players.get("sample", [])
+        if (players.get("online") != len(roster) or len(sample) != len(roster)
+                or {profile.get("name"): profile.get("id") for profile in sample} != roster):
             return False
     return True
 
