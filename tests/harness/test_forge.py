@@ -87,6 +87,27 @@ class FixtureTest(unittest.TestCase):
             self.assertIs(config["wawelAuthEnabled"], mode == "local")
             self.assertIs(config["enableLocalAuth"], mode == "local")
 
+    def test_admission_uses_the_server_event(self):
+        record = "WaAlpha[/127.0.0.1:51004] logged in with entity id 23 at ([world] 90, 4, 85)"
+        for source in ("[Server thread/INFO]", "[Server thread/INFO] [net.minecraft.server.management.ServerConfigurationManager]"):
+            log = source + ": " + record
+            self.assertTrue(forge.admitted(log, "WaAlpha"))
+            self.assertFalse(forge.admitted(log, "WaBeta"))
+            self.assertFalse(forge.admitted(log, "Alpha"))
+            self.assertFalse(forge.admitted(log.replace("127.0.0.1", "192.0.2.1"), "WaAlpha"))
+        for line in ("[CHAT] WaAlpha joined the game.", "UUID of player WaAlpha is 123", "WaAlpha left the game."):
+            self.assertFalse(forge.admitted(line, "WaAlpha"))
+
+    def test_crucible_requires_the_pinned_release_and_loopback_port(self):
+        release = forge.CRUCIBLE
+        (self.root / release.jar).write_bytes(b"some other build")
+        self.assertRaisesRegex(RuntimeError, "wrong Crucible release", release.verify, self.root)
+        bind = "[Server thread/INFO]: Starting Minecraft server on 127.0.0.1:12345\n"
+        log = "[Minecraft]: " + release.banner + "(MC: 1.7.10)\n" + bind
+        release.check_start(log, 12345)
+        self.assertRaises(RuntimeError, release.check_start, bind, 12345)
+        self.assertRaises(RuntimeError, release.check_start, log, 1234)
+
     def test_failed_start_reaps_the_server(self):
         server = forge.Server(self.game, sys.executable, 25565, "stock")
         with self.assertRaisesRegex(RuntimeError, "process exited during Forge readiness"):

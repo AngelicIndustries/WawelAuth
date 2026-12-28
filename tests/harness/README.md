@@ -1,8 +1,8 @@
-# Direct Forge checks
+# Direct Forge and Crucible checks
 
 This opt-in test runs a real 1.7.10 client against a disposable dedicated server on
 127.0.0.1. All three modes use the built WA client with the vanilla picker enabled.
-Run all three before comparing another server implementation.
+Run all three against Forge first, then change only the server distribution.
 
 ## Run locally
 
@@ -46,12 +46,31 @@ python3 -Bu tests/harness/forge.py "$@" --local-auth
   fixture's exact local endpoint. It creates two synthetic accounts using
   WA's account manager. Expected UUIDs come from the private server database.
 
+## Crucible dev-286
+
+Use a prepared [staging 945aae8 server](https://github.com/CrucibleMC/Crucible/releases/tag/staging-945aae8).
+Point `CRUCIBLE_RUNTIME` at the directory with the original
+`Crucible-1.7.10-staging-945aae8-dev-286-server.jar`, accepted `eula.txt` and
+the installed `libraries/` tree including its `.jar.md5` files. The runner
+checks the release SHA-256 and the startup banner. It copies no plugins,
+server configs or worlds. Use the same Java 8 runtime and client jars.
+
+```sh
+set -- --mcharness ../McHarness --server crucible --runtime "$CRUCIBLE_RUNTIME" \
+  --wa "$WA_JAR" --angel "$ANGEL_JAR" --java "$JAVA8_HOME/bin/java"
+python3 -Bu tests/harness/forge.py "$@"
+python3 -Bu tests/harness/forge.py "$@" --wa-disabled
+python3 -Bu tests/harness/forge.py "$@" --local-auth
+```
+
 ## What counts as a pass
 
 Each row starts with a new ping. The probe saves the reminder through WA,
 uses the picker keyboard controls, reloads the saved entry from disk and
 connects via Forge. The client must see the expected UUID, name and XP level.
-The server must log both admission and departure. The reminder count comes
+The server must log a loopback login with an entity ID and a departure.
+Crucible can send the join announcement to the client without logging it.
+The reminder count comes
 from the client chat log for that join alone.
 
 | Server start | Account | Reminder | XP level |
@@ -60,6 +79,30 @@ from the client chat log for that join alone.
 | First | WaBeta | None | 0 to 19 |
 | Second | WaAlpha | Register once | 7 |
 | Second | WaBeta | Sign in once | 19 |
+
+With local auth, the first ping after each server start also triggers three
+independent protocol 5 status checks. An ordinary ping should get one reply
+without WA, an AngelLib ping should get one with local auth, then another
+ordinary ping should get one without WA. The AngelLib handshake declares
+port zero while connecting to the same listening port. Count all status
+packets up to the pong. Reject duplicate replies even if the first is valid.
+After each local-account join, wait for the server's cached population
+sample to refresh. Both ordinary and AngelLib replies must report one
+online player and include the current name and UUID in the hover sample.
+This catches the case where the Bukkit response keeps the count but
+drops the profiles used by the multiplayer screen and TabFaces.
+
+The unpatched dev-286 run with AngelLib 1.0.4 and WA `3ec7762` fails here.
+The marked ping returns `['local', 'none']`. The second reply clears the
+provider in the real client. The dev-286 mixins keep the Bukkit reply and
+apply AngelLib metadata to it. The expected sequence matches Forge.
+Verify both accounts still join after restart. Offline controls exercise
+the join path without requiring the local provider.
+
+The dedicated server mixins target the original dev-286 jar by SHA-256.
+A different jar with the Crucible bootstrap marker stops at mixin
+selection, including when WA's server module is off. A version string
+alone does not establish compatibility.
 
 The runner stops the server, checks both UUID-named player files and reopens
 the same world. XP is deterministic. In 1.7.10 the give command drops an item

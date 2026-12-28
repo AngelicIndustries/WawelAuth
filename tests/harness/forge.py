@@ -1,6 +1,7 @@
-"""Opt-in Forge controls for stock, disabled and local auth. All profiles, worlds, settings and game logs are disposable."""
+"""Opt-in Forge and Crucible controls for stock, disabled and local auth. All profiles, worlds, settings and game logs are disposable."""
 import argparse
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -15,10 +16,41 @@ import tempfile
 import time
 import uuid
 
+from server_status import check_local_status, has_local_player_sample
+
 FORGE = "forge-1.7.10-10.13.4.1614-1.7.10-universal.jar"
 GAME = "minecraft_server.1.7.10.jar"
 HOST = "127.0.0.1"
 REMINDERS = {"OFF": [], "SIGN_IN": ["sign in"], "REGISTER": ["register"]}
+
+
+@dataclass(frozen=True)
+class Distribution:
+    name: str
+    jar: str
+    flags: tuple[str, ...] = ("nogui",)
+    digest: str = ""
+    banner: str = ""
+
+    def verify(self, runtime):
+        jar = runtime / self.jar
+        require(jar.is_file(), f"missing {jar}")
+        if self.digest:
+            require(hashlib.sha256(jar.read_bytes()).hexdigest() == self.digest,
+                    f"wrong {self.name} release, expected {self.jar}")
+
+    def check_start(self, log, port):
+        require(f"Starting Minecraft server on {HOST}:{port}\n" in log, "missing loopback bind evidence")
+        if self.banner:
+            require(self.banner in log, "unexpected " + self.name + " build")
+
+
+FORGE_1614 = Distribution("Forge", FORGE)
+CRUCIBLE = Distribution("Crucible", "Crucible-1.7.10-staging-945aae8-dev-286-server.jar",
+                        ("nogui", "--nojline"),
+                        "11987a29b1bd30c4443ad9681fa5aceac0d5e957bc8aae5aa9e597bab9864260",
+                        "This server is running Cauldron version 1.7.10-staging-945aae80 ")
+DISTRIBUTIONS = {"forge": FORGE_1614, "crucible": CRUCIBLE}
 
 
 def require(condition, message):
@@ -86,16 +118,21 @@ def offline_uuid(name):
     return str(uuid.UUID(bytes=digest, version=3))
 
 
-def prepare_server(runtime, server, port, mods, mode):
+def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614):
     local = mode == "local"
-    require("eula=true" in read(runtime / "eula.txt").splitlines(), "use an EULA-accepted Forge installation")
+    require("eula=true" in read(runtime / "eula.txt").splitlines(), "use an EULA-accepted installation")
     server.mkdir()
-    for filename in (GAME, FORGE, "eula.txt"):
+    for filename in (distribution.jar, "eula.txt"):
         shutil.copyfile(runtime / filename, server / filename)
+    distribution.verify(server)
+    if distribution == FORGE_1614:
+        shutil.copyfile(runtime / GAME, server / GAME)
     for jar in (runtime / "libraries").rglob("*.jar"):
         dest = server / jar.relative_to(runtime)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(jar, dest)
+        if distribution == CRUCIBLE:
+            shutil.copyfile(jar.with_suffix(".jar.md5"), dest.with_suffix(".jar.md5"))
     (server / "server.properties").write_text(
         f"server-ip={HOST}\nserver-port={port}\nonline-mode={str(local).lower()}\nlevel-type=FLAT\nlevel-seed=913\n"
         "snooper-enabled=false\nview-distance=3\nspawn-protection=0\nspawn-monsters=false\n"
@@ -119,7 +156,8 @@ def prepare_server(runtime, server, port, mods, mode):
 
 
 class Server:
-    def __init__(self, root, java, port, mode):
+    def __init__(self, root, java, port, mode, distribution=FORGE_1614):
+        self.distribution = distribution
         self.profiles = {}
         self.mode = mode
         self.expected_ping = "local" if mode == "local" else "stock"
@@ -139,24 +177,26 @@ class Server:
 
     @contextmanager
     def running(self, generation):
-        self.log = self.root / f"forge-{generation}.log"
+        dist = self.distribution
+        self.log = self.root / f"{dist.name.lower()}-{generation}.log"
         env = environment(self.root)
         preflight(self.root, self.root)
         cmd = [self.java, "-Xmx1024m", "-Duser.home=" + env["HOME"], "-Djava.io.tmpdir=" + env["TMPDIR"],
-               "-jar", FORGE, "nogui"]
+               "-jar", dist.jar, *dist.flags]
         with self.log.open("w") as out:
             self.process = subprocess.Popen(cmd, cwd=self.root, env=env, start_new_session=True,
                                             stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, text=True)
         try:
-            wait(lambda: 'Done (' in read(self.log), "Forge readiness", self.process, 100)
-            require(f"Starting Minecraft server on {HOST}:{self.port}" in read(self.log), "missing loopback bind evidence")
+            wait(lambda: 'Done (' in read(self.log), dist.name + " readiness", self.process, 100)
+            dist.check_start(read(self.log), self.port)
             if self.mode == "disabled":
                 wait(lambda: "Wawel Auth's server module is off" in read(self.log), "disabled WA", self.process)
                 require(not self.db.exists(), "disabled server initialized WA database")
             elif self.mode == "local":
                 wait(lambda: "WawelAuth server module started." in read(self.log), "WA readiness", self.process)
                 require(f"SQLite database initialized at {self.db}" in read(self.log), "wrong server database")
-            print(f"Forge {self.mode} generation {generation} ready")
+            self.status_checked = False
+            print(f"{dist.name} {self.mode} generation {generation} ready")
             yield self
         finally:
             try:
@@ -281,17 +321,31 @@ def check_reminders(chat, mode):
     require(reminders == REMINDERS[mode], f"expected {mode}, observed reminders {reminders}")
 
 
+def admitted(log, name):
+    # Crucible sends the join announcement to players without logging it.
+    pattern = rf": {re.escape(name)}\[/{re.escape(HOST)}:\d+\] logged in with entity id -?\d+ at "
+    return re.search(pattern, log) is not None
+
+
 def attempt(c, server, name, mode, before, award=None):
     start = len(read(server.log))
     chat = len(read(c.output))
     c.action(f"ping {server.port}")
-    wait(lambda: c.action("status") == server.expected_ping, "server ping", c.process, 12)
+    wait(lambda: c.action("status") != "waiting", "server ping", c.process, 12)
+    if server.mode == "local" and not server.status_checked:
+        check_local_status(server.port)
+        server.status_checked = True
+    wait(lambda: c.action("status") == server.expected_ping, "client provider discovery", c.process, 12)
     c.action(f"open {name} {mode} {server.expected_ping}")
     identity = server.identity(name)
     require(c.action("pick") == identity, "saved profile UUID differs from server for " + name)
     c.action("join")
-    wait(lambda: name + " joined the game" in read(server.log)[start:], "server admission " + name, server.process)
+    wait(lambda: admitted(read(server.log)[start:], name), "server admission " + name, server.process)
     c.expect(name, before, identity)
+    if server.mode == "local":
+        wait(lambda: has_local_player_sample(server.port, name, identity),
+             "ordinary and AngelLib player samples for " + name, server.process, 12)
+        print("Verified hover sample for " + name)
     if f"Unable to find team for player {identity}" in read(server.log)[start:]:
         print(f"Warning: GTNHLib reported no team for {name}")
     if award:
@@ -305,6 +359,8 @@ def attempt(c, server, name, mode, before, award=None):
 
 
 def run(args):
+    dist = DISTRIBUTIONS[args.server]
+    dist.verify(args.runtime)
     for source in (args.wa, args.angel):
         require(source.is_file() and not re.search(r"[,@\s]", str(source)), "expected a simple mod jar path")
     with tempfile.TemporaryDirectory(prefix="wa-forge-test-") as temp:
@@ -314,8 +370,8 @@ def run(args):
             with socket.socket() as sock:
                 sock.bind((HOST, 0))
                 port = sock.getsockname()[1]
-            server = Server(root / "server", args.java, port, args.mode)
-            prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode)
+            server = Server(root / "server", args.java, port, args.mode, dist)
+            prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist)
             with server.running(1):
                 attempt(c, server, "WaAlpha", "SIGN_IN", 0, 7)
                 attempt(c, server, "WaBeta", "OFF", 0, 19)
@@ -325,7 +381,7 @@ def run(args):
                 attempt(c, server, "WaAlpha", "REGISTER", 7)
                 attempt(c, server, "WaBeta", "SIGN_IN", 19)
     require(not root.exists(), "scratch directory retained")
-    print(f"PASS: {server.mode} Forge control and cleanup")
+    print(f"PASS: {server.mode} {dist.name} control and cleanup")
 
 
 def terminate(signum, frame):
@@ -336,6 +392,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("mcharness", "runtime", "wa", "angel", "java"):
         parser.add_argument("--" + option, required=True, type=lambda s: Path(s).resolve(strict=True))
+    parser.add_argument("--server", choices=DISTRIBUTIONS, default="forge")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--local-auth", dest="mode", action="store_const", const="local")
     modes.add_argument("--wa-disabled", dest="mode", action="store_const", const="disabled")
