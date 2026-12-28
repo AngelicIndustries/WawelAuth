@@ -168,6 +168,23 @@ names by UUID in `config/wawelauth/data/server-names-review.json`, restarts
 and checks both assignments before the players rejoin in reverse order.
 The original `collisions.py` tests an existing config without `uniquePlayerNames`.
 
+## Better Questing parties and GTNHLib teams
+
+Use the Forge arguments above and set `BQ_JAR` to the
+[Better Questing 3.10.1-GTNH release jar](https://nexus.gtnewhorizons.com/repository/public/com/github/GTNewHorizons/BetterQuesting/3.10.1-GTNH/BetterQuesting-3.10.1-GTNH.jar).
+The runner checks its SHA-256 and requires McHarness with `WawelParties.java`.
+
+```sh
+python3 -Bu tests/harness/parties.py "$@" --better-questing "$BQ_JAR"
+```
+
+Two clients use different issuers for the same name. The replay checks both
+clients' team IDs and roles through `/gtnhteam` invite, accept, promote,
+demote and kick. It then operates the Better Questing party buttons at
+320 × 240, where both names clip to the same text. Each Kick button must
+match its portrait UUID and show the full server name on hover. Both clients
+must agree on membership after a kick, a second invite and a voluntary exit.
+
 ## Cleanup and limits
 
 Each run gets a temporary McHarness root, game homes, databases, world, logs,

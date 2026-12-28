@@ -79,7 +79,7 @@ def review_legacy(primary, actor, ids, names):
     print("Legacy login held for review, both assignments approved by UUID")
 
 
-def replay(root, args, first, dist):
+def paired_servers(root, args, first, dist):
     other = prepare(root, args, first, dist, "other")
     primary = prepare(root, args, first, dist, "primary")
     config = primary.root / "config/wawelauth"
@@ -89,6 +89,11 @@ def replay(root, args, first, dist):
     fallback = {"name": OTHER, "apiRoot": base, "sessionServerUrl": base + "/sessionserver",
                 "accountUrl": base + "/authserver", "servicesUrl": base}
     (config / "fallback-servers.json").write_text(json.dumps({"fallbackServers": [fallback]}))
+    return primary, other
+
+
+def replay(root, args, first, dist):
+    primary, other = paired_servers(root, args, first, dist)
     settings = primary.root / "server.properties"
     properties = settings.read_text()
     plain = args.observer_injector is not None

@@ -247,7 +247,8 @@ class Client:
         reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
                      self.process, 90 if action.startswith("open ") or action == "signin" else 20)
         queries = {"observe", "status", "pick", "markers", "source", "team", "skin", "score", "signinstate", "providerstate", "disconnect"}
-        require(action.split()[0] in queries or reply == "ok", "unexpected receipt")
+        party_query = action in {"party team", "party members", "party invites", "party rows"}
+        require(action.split()[0] in queries or party_query or reply == "ok", "unexpected receipt")
         return reply
 
     def expect(self, name, marker, identity):
@@ -285,6 +286,8 @@ def client(root, args, observer_port=None):
             "MODPACKCI_HOME": os.environ.get("MODPACKCI_HOME", str(Path.home() / ".modpackci"))}
     scratch = scripts / "scratch.py"
     mods = str(args.angel) if plain else f"{args.wa},{args.angel}"
+    if getattr(args, "better_questing", None):
+        mods += "," + str(args.better_questing)
     install = [scratch, "new", "wa-forge", "--bare", mods,
                "--with", "unimixins,gtnhlib,modularui2"]
     setup = subprocess.Popen(install, env=base, text=True, stdout=subprocess.PIPE, start_new_session=True)
@@ -569,7 +572,10 @@ def control(root, args, c, dist):
 def run(args, scenario=control):
     dist = DISTRIBUTIONS[args.server]
     dist.verify(args.runtime)
-    for source in (args.wa, args.angel):
+    sources = [args.wa, args.angel]
+    if getattr(args, "better_questing", None):
+        sources.append(args.better_questing)
+    for source in sources:
         require(source.is_file() and not re.search(r"[,@\s]", str(source)), "expected a simple mod jar path")
     with tempfile.TemporaryDirectory(prefix="wa-forge-test-") as temp:
         root = Path(temp).resolve()

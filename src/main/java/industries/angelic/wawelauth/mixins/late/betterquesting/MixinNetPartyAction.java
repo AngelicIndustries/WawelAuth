@@ -7,6 +7,7 @@ import net.minecraft.server.management.ServerConfigurationManager;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 import betterquesting.network.handlers.NetPartyAction;
@@ -15,6 +16,18 @@ import industries.angelic.wawelauth.compat.betterquesting.BetterQuestingCommandR
 
 @Mixin(value = NetPartyAction.class, remap = false)
 public abstract class MixinNetPartyAction {
+
+    // BQ otherwise sends names only to the new member. Null selects the whole party in quickSync.
+    @ModifyArg(
+        method = "acceptInvite",
+        at = @At(
+            value = "INVOKE",
+            target = "Lbetterquesting/network/handlers/NetNameSync;quickSync(Lnet/minecraft/entity/player/EntityPlayerMP;I)V"),
+        index = 0,
+        remap = false)
+    private static EntityPlayerMP wawelauth$syncNamesToParty(EntityPlayerMP joining) {
+        return null;
+    }
 
     @Redirect(
         method = "inviteUser",

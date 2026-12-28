@@ -73,7 +73,10 @@ public final class BetterQuestingCommandResolver {
             return null;
         }
 
-        EntityPlayerMP player = ProviderQualifiedPlayerLookup.resolveOnlinePlayer(input);
+        // BQ only sends the invite or removal packet when it has the live entity.
+        UUID id = parseUuid(input);
+        EntityPlayerMP player = id == null ? ProviderQualifiedPlayerLookup.resolveOnlinePlayer(input)
+            : ProviderQualifiedPlayerLookup.findOnlinePlayer(id);
         if (player != null) rememberOnlineProvider(player.getGameProfile());
         return player;
     }
