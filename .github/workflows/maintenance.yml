@@ -5,7 +5,7 @@ name: Maintenance
 # .github/dependency-updates.ignore.
 on:
   schedule:
-    - cron: "17 5 * * 1"
+    - cron: "9 8 * * 1"
   workflow_dispatch:
 
 permissions:
