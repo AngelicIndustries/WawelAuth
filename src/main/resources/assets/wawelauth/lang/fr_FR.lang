@@ -158,15 +158,18 @@ wawelauth.gui.server_picker.tooltip.account=Compte : %s
 wawelauth.gui.server_picker.tooltip.provider=Fournisseur : %s
 
 wawelauth.gui.server_tooltip.account_fallback=compte #%s
-wawelauth.gui.server_tooltip.account_selected=Wawel Auth : %s
-wawelauth.gui.server_tooltip.account_auth_label=Auth du compte : 
-wawelauth.gui.server_tooltip.auth_label=Auth : 
-wawelauth.gui.server_tooltip.available_providers=Fournisseurs disponibles :
-wawelauth.gui.server_tooltip.no_account=Wawel Auth : aucun compte sélectionné
-wawelauth.gui.server_tooltip.server_auth_unknown=Fournisseur d'auth du serveur inconnu
-wawelauth.gui.server_tooltip.shift_local_auth=Maj-clic pour ouvrir l'auth locale
+wawelauth.gui.server_tooltip.accepted_providers=Fournisseurs acceptés
+wawelauth.gui.server_tooltip.local=Compte local
+wawelauth.gui.server_tooltip.checking=Vérification du serveur...
+wawelauth.gui.server_tooltip.not_advertised=Aucun fournisseur annoncé par le serveur
+wawelauth.gui.server_tooltip.choose_account=Cliquer sur le château pour changer de compte
+wawelauth.gui.server_tooltip.choose=Cliquer pour choisir un compte
+wawelauth.gui.server_tooltip.change=Cliquer pour changer de compte
+wawelauth.gui.server_tooltip.more=Maj pour plus de détails
+wawelauth.gui.server_tooltip.automatic_default=Automatique (compte du lanceur)
+wawelauth.gui.server_tooltip.automatic_only=Automatique (seul compte accepté)
+wawelauth.gui.server_tooltip.shift_local_auth=Maj-clic pour ouvrir le %s
 wawelauth.gui.server_tooltip.unselect_account=Désélectionner le compte
-wawelauth.gui.server_tooltip.unknown_provider=Fournisseur inconnu
 wawelauth.gui.server_tooltip.uuid=UUID : %s
 
 wawelauth.gui.account_manager.accounts=Comptes

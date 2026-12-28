@@ -208,12 +208,11 @@ public abstract class MixinGuiMultiplayer extends GuiScreen implements IServerTo
             return;
         }
 
-        int firstLineWidth = this.fontRendererObj.getStringWidth(textLines.get(0));
-        int detailWidth = 0;
-        for (int i = 1; i < textLines.size(); i++) {
-            detailWidth = Math.max(detailWidth, this.fontRendererObj.getStringWidth(textLines.get(i)));
+        int totalWidth = 0;
+        for (int i = 0; i < textLines.size(); i++) {
+            int padding = i == 1 ? WAWELAUTH_TOOLTIP_FACE_AREA_WIDTH : 0;
+            totalWidth = Math.max(totalWidth, padding + this.fontRendererObj.getStringWidth(textLines.get(i)));
         }
-        int totalWidth = Math.max(detailWidth, firstLineWidth + WAWELAUTH_TOOLTIP_FACE_AREA_WIDTH);
 
         int tooltipX = mouseX + 12;
         int tooltipY = mouseY - 12;
@@ -305,19 +304,19 @@ public abstract class MixinGuiMultiplayer extends GuiScreen implements IServerTo
             borderEnd);
 
         int faceX = tooltipX;
-        int headerTextX = faceX + WAWELAUTH_TOOLTIP_FACE_AREA_WIDTH;
+        int accountTextX = faceX + WAWELAUTH_TOOLTIP_FACE_AREA_WIDTH;
         int detailTextX = tooltipX;
         WawelFaceRendererClient.drawFace(
             wawelauth$resolveTooltipSkin(),
             faceX,
-            tooltipY,
+            tooltipY + 12,
             WAWELAUTH_TOOLTIP_FACE_SIZE,
             WAWELAUTH_TOOLTIP_FACE_SIZE,
             1.0F);
 
         int lineY = tooltipY;
         for (int i = 0; i < textLines.size(); i++) {
-            int lineX = i == 0 ? headerTextX : detailTextX;
+            int lineX = i == 1 ? accountTextX : detailTextX;
             this.fontRendererObj.drawStringWithShadow(textLines.get(i), lineX, lineY, -1);
             if (i == 0) {
                 lineY += 2;

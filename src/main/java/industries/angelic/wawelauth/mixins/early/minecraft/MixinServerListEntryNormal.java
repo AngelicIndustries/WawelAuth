@@ -1,49 +1,50 @@
 package industries.angelic.wawelauth.mixins.early.minecraft;
 
-import java.net.URI;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiMultiplayer;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ServerListEntryNormal;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.ResourceLocation;
 
-import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import industries.angelic.angellib.util.GuiText;
-import industries.angelic.angellib.util.NetworkAddressUtil;
 import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
-import industries.angelic.wawelauth.client.gui.ProviderDisplayName;
+import industries.angelic.wawelauth.client.gui.ServerTooltipText;
 import industries.angelic.wawelauth.client.gui.StatusColors;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
+import industries.angelic.wawelauth.wawelclient.ServerTooltip;
 import industries.angelic.wawelauth.wawelclient.SessionBridge;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
-import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
 @Mixin(ServerListEntryNormal.class)
 public class MixinServerListEntryNormal {
 
-    private static final String STATUS_SQUARE = "\u25A0";
+    @Unique
+    private ServerTooltip wawelauth$tooltip;
 
     @Shadow
     private ServerData field_148301_e; // ServerListEntryNormal.serverData
@@ -114,11 +115,12 @@ public class MixinServerListEntryNormal {
         int headY = iconY + (ICON_HEIGHT - ACCOUNT_HEAD_SIZE) / 2;
 
         boolean iconHovering = isMouseWithin(mouseX, mouseY, iconX, iconY, ICON_WIDTH, ICON_HEIGHT);
+        if (!iconHovering) wawelauth$tooltip = null;
         boolean statusHovering = selectedAccount != null
             && isMouseWithin(mouseX, mouseY, statusX, statusY, ACCOUNT_STATUS_SIZE, ACCOUNT_STATUS_SIZE);
         boolean headHovering = selectedAccount != null
             && isMouseWithin(mouseX, mouseY, headX, headY, ACCOUNT_HEAD_SIZE, ACCOUNT_HEAD_SIZE);
-        boolean shiftDown = isShiftDown();
+        boolean shiftDown = GuiScreen.isShiftKeyDown();
 
         // Draw legacy textured indicator (ported from WawelAuthOLD).
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -192,169 +194,40 @@ public class MixinServerListEntryNormal {
             return;
         }
 
-        if (iconHovering) {
-            ServerCapabilities localAuthCaps = ServerBindingPersistence
-                .getEffectiveLocalAuthCapabilities(field_148301_e);
-            boolean localAuthAvailable = isLocalAuthAvailable(localAuthCaps);
+        if (!iconHovering) return;
 
-            List<String> accountLines = new ArrayList<>();
-            List<String> authLines = new ArrayList<>();
-
-            String rawProviderName = ext.getWawelProviderName();
-            String providerName = ProviderDisplayName.displayName(rawProviderName);
-            String displayName = null;
-            String authDisplayName = null;
-            String authApiRoot = null;
-            java.util.UUID profileUuid = null;
-
-            ClientProvider selectedProvider = null;
-            if (accountId >= 0) {
-                if (selectedAccount != null) {
-                    displayName = normalizeTooltipValue(selectedAccount.getProfileName());
-                    if (selectedAccount.getProviderName() != null && !selectedAccount.getProviderName()
-                        .trim()
-                        .isEmpty()) {
-                        rawProviderName = selectedAccount.getProviderName();
-                        providerName = ProviderDisplayName.displayName(selectedAccount.getProviderName());
-                        selectedProvider = client.getProviderRegistry()
-                            .getProvider(selectedAccount.getProviderName());
-                    }
-                    profileUuid = selectedAccount.getProfileUuid();
-                }
-
-                if (selectedProvider == null && client != null
-                    && rawProviderName != null
-                    && !rawProviderName.trim()
-                        .isEmpty()) {
-                    selectedProvider = client.getProviderRegistry()
-                        .getProvider(rawProviderName);
-                }
-
-                if (displayName == null) {
-                    displayName = GuiText.tr("wawelauth.gui.server_tooltip.account_fallback", Long.valueOf(accountId));
-                }
-
-                accountLines.add(displayName);
-                if (profileUuid != null && shiftDown) {
-                    accountLines.add(EnumChatFormatting.GRAY + profileUuid.toString());
-                }
-                if (profileUuid != null && field_148303_c instanceof IServerTooltipFaceHost) {
-                    ((IServerTooltipFaceHost) field_148303_c)
-                        .wawelauth$setServerTooltipFace(displayName, profileUuid, rawProviderName);
-                }
-                if (client != null) {
-                    AccountStatus status = client.getAccountManager()
-                        .getAccountStatus(accountId);
-                    if (status != null) {
-                        accountLines.add(
-                            EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.common.status")
-                                + ": "
-                                + statusColorCode(status)
-                                + STATUS_SQUARE);
-                    }
-                }
-            } else if (selectedAccount != null) {
-                String name = normalizeTooltipValue(selectedAccount.getProfileName());
-                accountLines.add(name != null ? name : "?");
-                accountLines.add(EnumChatFormatting.GRAY + automaticReason(automaticAccount));
-                if (selectedAccount.getProfileUuid() != null && field_148303_c instanceof IServerTooltipFaceHost) {
-                    ((IServerTooltipFaceHost) field_148303_c).wawelauth$setServerTooltipFace(
-                        name != null ? name : "?",
-                        selectedAccount.getProfileUuid(),
-                        selectedAccount.getProviderName());
-                }
-                if (selectedStatus != null) {
-                    accountLines.add(
-                        EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.common.status")
-                            + ": "
-                            + statusColorCode(selectedStatus)
-                            + STATUS_SQUARE);
-                }
-            } else {
-                accountLines.add(GuiText.tr("wawelauth.gui.server_tooltip.no_account"));
-            }
-
-            if (localAuthAvailable) {
-                ClientProvider localAuthProvider = client != null ? client.getLocalAuthProviderResolver()
-                    .findExisting(localAuthCaps) : null;
-                if (localAuthProvider != null) {
-                    authDisplayName = ProviderDisplayName.displayName(localAuthProvider.getName());
-                    authApiRoot = normalizeTooltipValue(localAuthProvider.getApiRoot());
-                } else {
-                    authDisplayName = fallbackLocalAuthProviderName(localAuthCaps);
-                }
-                if (authApiRoot == null) {
-                    authApiRoot = normalizeTooltipValue(localAuthCaps.getLocalAuthApiRoot());
-                }
-            } else {
-                authDisplayName = providerName;
-                authApiRoot = selectedProvider != null && !ProviderDisplayName.isOfflineProvider(rawProviderName)
-                    ? normalizeTooltipValue(selectedProvider.getApiRoot())
-                    : null;
-            }
-
-            List<String> availableProviders = collectAvailableProviderHosts(caps);
-            boolean noPingData = caps == null || caps.getUpdatedAtMs() <= 0L;
-            boolean providersUnknown = caps != null && caps.getUpdatedAtMs() > 0L
-                && !caps.isWawelAuthAdvertised()
-                && availableProviders.isEmpty();
-            boolean unknownProvider = !localAuthAvailable && providersUnknown
-                && authApiRoot == null
-                && (authDisplayName == null || "?".equals(authDisplayName));
-            boolean suppressNoPingProviderRow = !localAuthAvailable && noPingData
-                && authApiRoot == null
-                && !notBlank(rawProviderName);
-            boolean microsoftProvider = !localAuthAvailable && ProviderDisplayName.isMicrosoftProvider(rawProviderName);
-            boolean offlineProvider = !localAuthAvailable && ProviderDisplayName.isOfflineProvider(rawProviderName);
-            boolean serverAuthUnknown = !localAuthAvailable
-                && (noPingData || (caps != null && !caps.isWawelAuthAdvertised()));
-
-            if (unknownProvider) {
-                authLines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.server_tooltip.unknown_provider"));
-            } else {
-                if (authDisplayName != null && !suppressNoPingProviderRow) {
-                    authLines.add(
-                        EnumChatFormatting.GRAY
-                            + GuiText.tr(
-                                serverAuthUnknown ? "wawelauth.gui.server_tooltip.account_auth_label"
-                                    : "wawelauth.gui.server_tooltip.auth_label")
-                            + EnumChatFormatting.GOLD
-                            + authDisplayName);
-                }
-                if (authApiRoot != null && !microsoftProvider && !offlineProvider) {
-                    authLines.add(
-                        EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.common.api_root_label")
-                            + EnumChatFormatting.GOLD
-                            + authApiRoot);
-                }
-                if (!microsoftProvider && !availableProviders.isEmpty()) {
-                    authLines
-                        .add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.server_tooltip.available_providers"));
-                    for (String providerHost : availableProviders) {
-                        authLines.add(EnumChatFormatting.AQUA + "- " + providerHost);
-                    }
-                }
-                if (serverAuthUnknown) {
-                    authLines
-                        .add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.server_tooltip.server_auth_unknown"));
-                }
-            }
-            if (localAuthAvailable) {
-                if (!authLines.isEmpty()) {
-                    authLines.add("");
-                }
-                authLines.add(
-                    (shiftDown ? EnumChatFormatting.WHITE : EnumChatFormatting.GRAY)
-                        + GuiText.tr("wawelauth.gui.server_tooltip.shift_local_auth"));
-            }
-
-            List<String> tooltipLines = new ArrayList<>(accountLines);
-            if (!accountLines.isEmpty() && !authLines.isEmpty()) {
-                tooltipLines.add("");
-            }
-            tooltipLines.addAll(authLines);
-            field_148303_c.func_146793_a(joinTooltipLines(tooltipLines)); // GuiScreen.setToolTip
+        String provider = normalizeTooltipValue(selectedAccount != null ? selectedAccount.getProviderName() : null);
+        if (provider == null && accountId >= 0) provider = normalizeTooltipValue(ext.getWawelProviderName());
+        if (wawelauth$tooltip == null || !wawelauth$tooltip.matches(caps, provider)) {
+            wawelauth$tooltip = new ServerTooltip(
+                caps,
+                provider,
+                client == null ? Collections.emptyList()
+                    : client.getProviderRegistry()
+                        .listProviders());
         }
+
+        String name = selectedAccount == null ? null
+            : resolveAccountDisplayName(selectedAccount, selectedAccount.getId());
+        java.util.UUID profile = selectedAccount == null ? null : selectedAccount.getProfileUuid();
+        if (profile != null && field_148303_c instanceof IServerTooltipFaceHost) {
+            ((IServerTooltipFaceHost) field_148303_c).wawelauth$setServerTooltipFace(name, profile, provider);
+        }
+        boolean localShortcut = isLocalAuthAvailable(
+            ServerBindingPersistence.getEffectiveLocalAuthCapabilities(field_148301_e));
+        field_148303_c.func_146793_a(
+            ServerTooltipText.format(
+                wawelauth$tooltip,
+                name,
+                profile,
+                selectedStatus,
+                automaticAccount == null ? null : automaticReason(automaticAccount),
+                wawelAuthLoading,
+                localShortcut,
+                shiftDown,
+                field_148300_d.fontRenderer,
+                Math.max(60, mouseX - 22),
+                field_148303_c.height));
     }
 
     @Inject(method = "mousePressed", at = @At("HEAD"), cancellable = true)
@@ -369,7 +242,7 @@ public class MixinServerListEntryNormal {
         int indicatorRelX = lastListWidth - ICON_OFFSET_FROM_RIGHT;
         int statusRelX = indicatorRelX - ACCOUNT_DECORATION_GAP - ACCOUNT_STATUS_SIZE;
         int headRelX = statusRelX - ACCOUNT_DECORATION_GAP - ACCOUNT_HEAD_SIZE;
-        boolean shiftDown = isShiftDown();
+        boolean shiftDown = GuiScreen.isShiftKeyDown();
 
         if (shiftDown && accountId >= 0
             && relX >= headRelX
@@ -400,51 +273,16 @@ public class MixinServerListEntryNormal {
         }
     }
 
-    private static boolean isShiftDown() {
-        return Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
-    }
-
     private static boolean isLocalAuthAvailable(ServerCapabilities localAuthCapabilities) {
         return localAuthCapabilities != null && localAuthCapabilities.isLocalAuthSupported()
             && notBlank(localAuthCapabilities.getLocalAuthApiRoot())
             && notBlank(localAuthCapabilities.getLocalAuthPublicKeyFingerprint());
     }
 
-    private static String fallbackLocalAuthProviderName(ServerCapabilities localAuthCapabilities) {
-        String apiRoot = normalizeTooltipValue(
-            localAuthCapabilities != null ? localAuthCapabilities.getLocalAuthApiRoot() : null);
-        String domain = extractHost(apiRoot);
-        if (domain != null) {
-            return "WawelAuth@" + domain;
-        }
-
-        String fingerprint = normalizeTooltipValue(
-            localAuthCapabilities != null ? localAuthCapabilities.getLocalAuthPublicKeyFingerprint() : null);
-        if (fingerprint == null) {
-            return GuiText.tr("wawelauth.gui.common.unknown");
-        }
-        String suffix = fingerprint.length() > 12 ? fingerprint.substring(0, 12) : fingerprint;
-        return "LocalAuth-" + suffix;
-    }
-
     private static String normalizeTooltipValue(String value) {
         if (value == null) return null;
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private static String extractHost(String rawUrl) {
-        String normalized = normalizeTooltipValue(rawUrl);
-        if (normalized == null) {
-            return null;
-        }
-        try {
-            java.net.URI uri = java.net.URI.create(normalized);
-            String host = normalizeTooltipValue(uri.getHost());
-            return host != null ? host.toLowerCase() : null;
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     private static String resolveAccountDisplayName(ClientAccount account, long accountId) {
@@ -532,45 +370,5 @@ public class MixinServerListEntryNormal {
 
     private static boolean isMouseWithin(int mouseX, int mouseY, int x, int y, int width, int height) {
         return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
-    }
-
-    private static List<String> collectAvailableProviderHosts(ServerCapabilities caps) {
-        List<String> providers = new ArrayList<>();
-        if (caps == null || caps.getAcceptedAuthServerUrls()
-            .isEmpty()) {
-            return providers;
-        }
-
-        for (String authUrl : caps.getAcceptedAuthServerUrls()) {
-            String providerHost = authUrl;
-            try {
-                URI uri = new URI(authUrl);
-                if (uri.getHost() != null) {
-                    providerHost = NetworkAddressUtil.formatHostPort(uri.getHost(), uri.getPort());
-                }
-            } catch (Exception ignored) {}
-
-            if (!providers.contains(providerHost)) {
-                providers.add(providerHost);
-            }
-        }
-        return providers;
-    }
-
-    private static EnumChatFormatting statusColorCode(AccountStatus status) {
-        if (status == null) return EnumChatFormatting.GRAY;
-        switch (status) {
-            case VALID:
-            case REFRESHED:
-                return EnumChatFormatting.GREEN;
-            case UNVERIFIED:
-                return EnumChatFormatting.YELLOW;
-            case UNAUTHED:
-                return EnumChatFormatting.GRAY;
-            case EXPIRED:
-                return EnumChatFormatting.RED;
-            default:
-                return EnumChatFormatting.GRAY;
-        }
     }
 }

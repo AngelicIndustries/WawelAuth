@@ -584,6 +584,9 @@ public class ProviderRegistry {
         if (normalizedAuth != null) {
             return normalizedAuth;
         }
+        // Keep the configured Microsoft endpoint. Authlib-injector can rewrite the legacy URL literal below
+        // to the launcher's provider, which would persist that provider's endpoint under Mojang.
+        if (isHost(normalizedAccount, "authserver.mojang.com")) return normalizedAccount;
         if (isHost(normalizedAccount, "api.mojang.com") || isHost(normalizedSession, "sessionserver.mojang.com")) {
             return "https://authserver.mojang.com";
         }
