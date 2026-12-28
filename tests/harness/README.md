@@ -155,6 +155,14 @@ clients connect together as WaTwin and WaTwin_2, then return in reverse order.
 The replay checks a refused admission, name bindings, UUIDs, tab and entity
 names, skin markers, teams, scores, XP and qualified command targets.
 
+Add `--automatic-scores` to run four primary server starts. The first two
+exercise damage, a player kill and respawn. The clients rejoin in reverse
+order after the first restart. Compare health, deaths, player kills, total
+kills and the death statistic with the server, including absent counters.
+The third start disables unique names in the disposable world. Each UUID
+takes a turn as WaTwin. The fourth start restores unique names and checks
+that both players recover their own scores, including the row hidden at save.
+
 Use `--observer-injector "$INJECTOR_JAR"` to attempt the renamed join without
 WA. The client must see its assigned name and instructions to install or
 update WA. The replay checks refusal with the original player online, then

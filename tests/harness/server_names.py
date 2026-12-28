@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import sqlite3
 
+import automatic_scores
 from collisions import (LOCAL, MARKERS, NAME, OTHER, bindings, endpoint, leave, observe, player_file, prepare, select,
                         server_score)
 from forge import admitted, arguments, client, read, require, run, wait
@@ -109,6 +110,8 @@ def replay(root, args, first, dist):
             if generation == 3:
                 review_legacy(primary, clients[suffix], ids, names)
             with primary.running(generation):
+                if args.automatic_scores and generation == 1:
+                    automatic_scores.setup(primary)
                 if generation == 3:
                     expected = {names[k]: ids[k] for k in clients}
                     require(assignments(primary) == expected, "approved names missing before rejoin")
@@ -187,14 +190,20 @@ def replay(root, args, first, dist):
                     observe(target, "observe", status + str(before), (status + str(before + 1),))
                     print("Confirmed qualified and assigned command targets")
                 print("Both clients confirmed names, skins, providers and teams")
+                if args.automatic_scores:
+                    automatic_scores.exercise(primary, clients, ids, owner, suffix, generation)
                 for issuer in order:
                     leave(clients[issuer], primary, names[issuer])
+        if args.automatic_scores:
+            automatic_scores.legacy_round_trip(primary, clients, ids, owner, suffix)
 
 
 if __name__ == "__main__":
     parser = arguments(__doc__)
     parser.add_argument("--fallback-first", action="store_true", help="let the remote issuer claim the base name")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--automatic-scores", action="store_true",
+                      help="verify health, death and kill criteria through PvP, respawn and restart")
     mode.add_argument("--observer-injector", type=lambda s: Path(s).resolve(strict=True),
                       help="require a client-visible refusal for a renamed player without WA")
     mode.add_argument("--legacy-review", action="store_true",
