@@ -10,12 +10,14 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.exceptions.AuthenticationUnavailableException;
 import com.mojang.authlib.minecraft.MinecraftSessionService;
 
+import industries.angelic.wawelauth.core.ServerPatchPlan;
+import industries.angelic.wawelauth.core.ServerPatches;
 import industries.angelic.wawelauth.wawelserver.LocalSessionVerifier;
 
 /** Use WA for the profile lookup. Keep Crucible's pre-login events and admission decisions intact. */
 @Pseudo
 @Mixin(targets = "net.minecraft.server.network.ThreadPlayerLookupUUID", remap = false)
-public abstract class MixinThreadPlayerLookupUUID {
+public abstract class MixinThreadPlayerLookupUUID implements ServerPatchPlan.Login {
 
     @Redirect(
         method = "run",
@@ -26,6 +28,7 @@ public abstract class MixinThreadPlayerLookupUUID {
         allow = 1)
     private GameProfile wawelauth$verify(MinecraftSessionService service, GameProfile profile, String serverId)
         throws AuthenticationUnavailableException {
+        ServerPatches.executed(ServerPatchPlan.Hook.CRUCIBLE_LOGIN);
         return LocalSessionVerifier.hasJoinedServer(profile, serverId, service);
     }
 

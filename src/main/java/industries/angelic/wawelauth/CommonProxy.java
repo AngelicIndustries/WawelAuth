@@ -16,6 +16,7 @@ import cpw.mods.fml.common.event.FMLServerStoppingEvent;
 import industries.angelic.angellib.services.http.HttpPortUnification;
 import industries.angelic.wawelauth.client.render.skinlayers.SkinLayersConfig;
 import industries.angelic.wawelauth.common.ServerTaskScheduler;
+import industries.angelic.wawelauth.core.ServerPatches;
 import industries.angelic.wawelauth.packet.PacketHandler;
 import industries.angelic.wawelauth.wawelcore.config.ClientConfig;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
@@ -31,6 +32,8 @@ import industries.angelic.wawelauth.wawelserver.WawelServer;
 public class CommonProxy {
 
     public void preInit(FMLPreInitializationEvent event) {
+        if (event.getSide()
+            .isServer()) ServerPatches.requireStartupGuard();
         Config.loadAll(event.getModConfigurationDirectory());
 
         try {
@@ -59,6 +62,13 @@ public class CommonProxy {
 
         ServerConfig config = Config.server();
         if (ServerStartup.refused() || config == null) {
+            return;
+        }
+        try {
+            ServerPatches.verify(config.isWawelAuthEnabled());
+        } catch (IllegalStateException e) {
+            WawelAuth.LOG.error("Unable to apply the required dedicated server patches", e);
+            ServerStartup.refuse();
             return;
         }
         if (!config.isWawelAuthEnabled()) {
@@ -101,6 +111,7 @@ public class CommonProxy {
     }
 
     public void serverStarting(FMLServerStartingEvent event) {
+        if (ServerStartup.refused()) return;
         if (event.getServer()
             .isSinglePlayer()) {
             return;

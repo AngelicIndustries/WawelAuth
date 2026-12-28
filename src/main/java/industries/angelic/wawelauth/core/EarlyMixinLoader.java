@@ -35,6 +35,6 @@ public class EarlyMixinLoader extends AngelEarlyMixinLoader {
 
     @Override
     public List<String> getMixins(Set<String> loadedCoreMods) {
-        return CrucibleCompatibility.select(IMixins.getEarlyMixins(Mixins.class, loadedCoreMods));
+        return ServerPatches.select(IMixins.getEarlyMixins(Mixins.class, loadedCoreMods));
     }
 }

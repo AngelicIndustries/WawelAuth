@@ -15,11 +15,13 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 import industries.angelic.angellib.mixininterfaces.INetworkManager;
 import industries.angelic.angellib.services.S00PacketServerInfoModifyService;
+import industries.angelic.wawelauth.core.ServerPatchPlan;
+import industries.angelic.wawelauth.core.ServerPatches;
 import io.netty.util.concurrent.GenericFutureListener;
 
 /** Dev-286 sends vanilla replies before the Bukkit event and a second pair after it. */
 @Mixin(NetHandlerStatusServer.class)
-public abstract class MixinNetHandlerStatusServer {
+public abstract class MixinNetHandlerStatusServer implements ServerPatchPlan.Status {
 
     @Shadow
     @Final
@@ -51,6 +53,7 @@ public abstract class MixinNetHandlerStatusServer {
         require = 1,
         allow = 1)
     private ServerStatusResponse wawelauth$advertise(ServerStatusResponse response) {
+        ServerPatches.executed(ServerPatchPlan.Hook.CRUCIBLE_STATUS);
         // Bukkit recreates the counts without the vanilla hover sample. Reuse only what the server chose to publish.
         ServerStatusResponse.PlayerCountData source = field_147314_a.func_147134_at()
             .func_151318_b();

@@ -13,15 +13,18 @@ import com.mojang.authlib.GameProfile;
 
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.compat.scoreboard.TeamBoard;
+import industries.angelic.wawelauth.core.ServerPatchPlan;
+import industries.angelic.wawelauth.core.ServerPatches;
 import industries.angelic.wawelauth.wawelserver.WawelServer;
 
 @Mixin(ServerConfigurationManager.class)
-public abstract class MixinServerConfigurationManagerTeams {
+public abstract class MixinServerConfigurationManagerTeams implements ServerPatchPlan.TeamSync {
 
     // Both Forge and Crucible send this snapshot before adding the new player to the broadcast list.
     @Inject(method = "func_96456_a", at = @At("HEAD"), require = 1)
     private void wawelauth$prepareTeams(ServerScoreboard board, EntityPlayerMP player, CallbackInfo ci) {
         if (WawelServer.instance() == null) return;
+        ServerPatches.executed(ServerPatchPlan.Hook.TEAM_SYNC);
         GameProfile profile = player.getGameProfile();
         if (profile == null || profile.getId() == null) return;
         String name = player.getCommandSenderName();

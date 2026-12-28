@@ -11,9 +11,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import industries.angelic.wawelauth.compat.scoreboard.TeamBoard;
+import industries.angelic.wawelauth.core.ServerPatchPlan;
 
 @Mixin(ScoreboardSaveData.class)
-public abstract class MixinScoreboardSaveData {
+public abstract class MixinScoreboardSaveData implements ServerPatchPlan.TeamSave {
 
     @Shadow
     private Scoreboard theScoreboard;

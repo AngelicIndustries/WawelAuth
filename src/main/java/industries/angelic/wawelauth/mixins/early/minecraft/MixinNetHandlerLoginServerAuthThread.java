@@ -10,6 +10,8 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.exceptions.AuthenticationUnavailableException;
 import com.mojang.authlib.minecraft.MinecraftSessionService;
 
+import industries.angelic.wawelauth.core.ServerPatchPlan;
+import industries.angelic.wawelauth.core.ServerPatches;
 import industries.angelic.wawelauth.wawelserver.LocalSessionVerifier;
 
 /**
@@ -19,16 +21,19 @@ import industries.angelic.wawelauth.wawelserver.LocalSessionVerifier;
  * MinecraftSessionService.hasJoinedServer(...)
  */
 @Mixin(targets = "net.minecraft.server.network.NetHandlerLoginServer$1")
-public class MixinNetHandlerLoginServerAuthThread {
+public class MixinNetHandlerLoginServerAuthThread implements ServerPatchPlan.Login {
 
     @Redirect(
         method = "run",
         at = @At(
             value = "INVOKE",
             target = "Lcom/mojang/authlib/minecraft/MinecraftSessionService;hasJoinedServer(Lcom/mojang/authlib/GameProfile;Ljava/lang/String;)Lcom/mojang/authlib/GameProfile;"),
-        remap = false)
+        remap = false,
+        require = 1,
+        allow = 1)
     private GameProfile wawelauth$redirectHasJoined(MinecraftSessionService service, GameProfile profile,
         String serverId) throws AuthenticationUnavailableException {
+        ServerPatches.executed(ServerPatchPlan.Hook.FORGE_LOGIN);
         return LocalSessionVerifier.hasJoinedServer(profile, serverId, service);
     }
 
@@ -36,7 +41,9 @@ public class MixinNetHandlerLoginServerAuthThread {
         method = "run",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/server/network/NetHandlerLoginServer;func_147322_a(Ljava/lang/String;)V"))
+            target = "Lnet/minecraft/server/network/NetHandlerLoginServer;func_147322_a(Ljava/lang/String;)V"),
+        require = 2,
+        allow = 2)
     // NetHandlerLoginServer.disconnect
     private void wawelauth$customDisconnectReason(NetHandlerLoginServer handler, String reason) {
         handler.func_147322_a(LocalSessionVerifier.consumeDisconnectReason(reason)); // NetHandlerLoginServer.disconnect
@@ -45,7 +52,9 @@ public class MixinNetHandlerLoginServerAuthThread {
     @Redirect(
         method = "run",
         at = @At(value = "INVOKE", target = "Lcom/mojang/authlib/GameProfile;getName()Ljava/lang/String;"),
-        remap = false)
+        remap = false,
+        require = 3,
+        allow = 3)
     private String wawelauth$safeProfileName(GameProfile profile) {
         if (profile == null) {
             return "<unknown>";
