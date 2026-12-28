@@ -23,6 +23,7 @@ import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.skin.SkinPartsServerHandler;
 import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
 import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
+import industries.angelic.wawelauth.wawelserver.AssignedNameSupport;
 import industries.angelic.wawelauth.wawelserver.CommandWawelAuth;
 import industries.angelic.wawelauth.wawelserver.JoinedPlayerProviders;
 import industries.angelic.wawelauth.wawelserver.ServerStartup;
@@ -44,6 +45,7 @@ public class CommonProxy {
         }
 
         PacketHandler.init();
+        AssignedNameSupport.register(event.getSide());
         ServerTaskScheduler.register();
         SkinPartsServerHandler.register();
         JoinedPlayerProviders.register();
@@ -126,7 +128,13 @@ public class CommonProxy {
 
             WawelPingServerHooks.register();
             File stateDir = new File(Config.getConfigDir(), "data");
-            WawelServer.start(stateDir);
+            File world = event.getServer().worldServers[0].getSaveHandler()
+                .getWorldDirectory();
+            WawelServer.start(
+                stateDir,
+                world,
+                event.getServer()
+                    .getFile("."));
             event.registerServerCommand(new CommandWawelAuth());
         }
     }

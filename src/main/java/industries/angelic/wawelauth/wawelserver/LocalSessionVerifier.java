@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.INetHandler;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.ServerConfigurationManager;
@@ -17,6 +18,7 @@ import com.mojang.authlib.minecraft.MinecraftSessionService;
 import com.mojang.authlib.properties.Property;
 import com.mojang.util.UUIDTypeAdapter;
 
+import cpw.mods.fml.common.network.handshake.NetworkDispatcher;
 import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
@@ -70,7 +72,14 @@ public final class LocalSessionVerifier {
             } else {
                 GameProfile localResult = queryLocalHasJoined(user.getName(), serverId);
                 if (localResult != null) {
-                    return verified(names, connection, localResult, "local", resolveLocalSessionServerUrl(), "local");
+                    return verified(
+                        names,
+                        connection,
+                        user.getName(),
+                        localResult,
+                        "local",
+                        resolveLocalSessionServerUrl(),
+                        "local");
                 }
             }
         }
@@ -80,6 +89,7 @@ public final class LocalSessionVerifier {
         return verified(
             names,
             connection,
+            user.getName(),
             hit.profile,
             ProviderEndpoint.key(hit.sessionUrl),
             hit.sessionUrl,
@@ -91,18 +101,23 @@ public final class LocalSessionVerifier {
     private static final class Pending {
 
         final ServerNames.Reservation reservation;
+        final INetHandler loginHandler;
+        final String clientName;
         final String url;
         final String provider;
 
-        Pending(ServerNames.Reservation reservation, String url, String provider) {
+        Pending(ServerNames.Reservation reservation, INetHandler loginHandler, String clientName, String url,
+            String provider) {
             this.reservation = reservation;
+            this.loginHandler = loginHandler;
+            this.clientName = clientName;
             this.url = url;
             this.provider = provider;
         }
     }
 
-    private static GameProfile verified(ServerNames names, NetworkManager connection, GameProfile profile,
-        String issuer, String url, String provider) {
+    private static GameProfile verified(ServerNames names, NetworkManager connection, String clientName,
+        GameProfile profile, String issuer, String url, String provider) {
         if (names == null) {
             publish(profile.getId(), url, provider);
             return profile;
@@ -117,7 +132,7 @@ public final class LocalSessionVerifier {
         // A login veto, timeout or failed FML handshake closes the channel without admitting the player.
         connection.channel()
             .attr(PENDING)
-            .set(new Pending(reservation, url, provider));
+            .set(new Pending(reservation, connection.getNetHandler(), clientName, url, provider));
         connection.channel()
             .closeFuture()
             .addListener(done -> reservation.cancel());
@@ -138,6 +153,16 @@ public final class LocalSessionVerifier {
         if (pending != null && connection.isChannelOpen()
             && pending.reservation.entry.id.equals(profile.getId())
             && pending.reservation.entry.name.equals(profile.getName())) {
+            String refusal = AssignedNameSupport.refusal(connection.channel(), pending.clientName, profile.getName());
+            if (refusal != null) {
+                // FML already installed a play handler. Its logout would broadcast a leave and save an empty player.
+                connection.setNetHandler(pending.loginHandler);
+                pending.reservation.cancel();
+                WawelAuth.LOG.info("Refusing login for '{}'. {}", pending.clientName, refusal);
+                NetworkDispatcher.get(connection)
+                    .rejectHandshake(refusal);
+                return false;
+            }
             try {
                 pending.reservation.admit();
                 publish(profile.getId(), pending.url, pending.provider);

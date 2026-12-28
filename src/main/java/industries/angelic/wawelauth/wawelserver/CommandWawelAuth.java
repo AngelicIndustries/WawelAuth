@@ -29,11 +29,11 @@ import industries.angelic.wawelauth.wawelcore.data.WawelUser;
 /**
  * Server command for WawelAuth administration.
  * <p>
- * Usage: /wawelauth &lt;register|invite|test&gt; ...
+ * Usage: /wawelauth &lt;register|invite|names|test&gt; ...
  */
 public class CommandWawelAuth extends CommandBase {
 
-    private static final List<String> SUBCOMMANDS = Arrays.asList("register", "invite", "test");
+    private static final List<String> SUBCOMMANDS = Arrays.asList("register", "invite", "names", "test");
     private static final List<String> INVITE_SUBCOMMANDS = Arrays.asList("create", "list", "delete", "purge");
     private static final String INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
     private static final SecureRandom INVITE_RANDOM = new SecureRandom();
@@ -45,7 +45,7 @@ public class CommandWawelAuth extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/wawelauth <register|invite|test> ...";
+        return "/wawelauth <register|invite|names|test> ...";
     }
 
     @Override
@@ -67,6 +67,15 @@ public class CommandWawelAuth extends CommandBase {
                 handleRegister(sender, args);
             } else if ("invite".equalsIgnoreCase(args[0])) {
                 handleInvite(sender, args);
+            } else if ("names".equalsIgnoreCase(args[0])) {
+                if (args.length == 2 && "preview".equalsIgnoreCase(args[1])) {
+                    sendSuccess(
+                        sender,
+                        WawelServer.instance()
+                            .previewNames());
+                } else {
+                    sendError(sender, "Usage: /wawelauth names preview");
+                }
             } else if ("test".equalsIgnoreCase(args[0])) {
                 handleTest(sender);
             } else {
@@ -271,6 +280,9 @@ public class CommandWawelAuth extends CommandBase {
     public List addTabCompletionOptions(ICommandSender sender, String[] args) {
         if (args.length == 1) {
             return getListOfStringsMatchingLastWord(args, SUBCOMMANDS.toArray(new String[0]));
+        }
+        if (args.length == 2 && "names".equalsIgnoreCase(args[0])) {
+            return getListOfStringsMatchingLastWord(args, "preview");
         }
         if (args.length == 2 && "invite".equalsIgnoreCase(args[0])) {
             return getListOfStringsMatchingLastWord(args, INVITE_SUBCOMMANDS.toArray(new String[0]));

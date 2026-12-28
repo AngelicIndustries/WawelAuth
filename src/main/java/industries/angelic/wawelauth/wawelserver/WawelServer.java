@@ -25,7 +25,6 @@ import industries.angelic.wawelauth.wawelcore.storage.memory.InMemorySessionDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteInviteDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteProfileDAO;
-import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteServerNames;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteTokenDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserListProviderBindingDAO;
@@ -44,6 +43,7 @@ public class WawelServer {
 
     private static WawelServer instance;
 
+    private final File stateDir, world, root;
     private final ServerConfig serverConfig;
     private final SqliteDatabase database;
     private final ServerNames names;
@@ -58,7 +58,7 @@ public class WawelServer {
     private final ExecutorService httpWorkerPool;
     private final SessionService sessionService;
 
-    private WawelServer(File stateDir) {
+    private WawelServer(File stateDir, File world, File root) {
         WawelAuth.LOG.info("Starting Wawel Auth server module...");
 
         // Bounded pool keeps blocking route handlers (PBKDF2, fallback proxy, ImageIO)
@@ -82,11 +82,14 @@ public class WawelServer {
 
         ServerConfig config = Config.server();
         this.serverConfig = config;
+        this.stateDir = stateDir;
+        this.world = world;
+        this.root = root;
 
         // Database
         database = new SqliteDatabase(new File(stateDir, "wawelauth.db"));
         database.initialize();
-        names = config.isUniquePlayerNames() ? new ServerNames(new SqliteServerNames(database)) : null;
+        names = config.isUniquePlayerNames() ? LegacyNameMigration.open(database, config, stateDir, world, root) : null;
 
         warnAboutRefusedAddresses(config);
 
@@ -175,12 +178,12 @@ public class WawelServer {
         }
     }
 
-    public static synchronized void start(File stateDir) {
+    public static synchronized void start(File stateDir, File world, File root) {
         if (instance != null) {
             WawelAuth.LOG.warn("WawelServer already running, ignoring start()");
             return;
         }
-        instance = new WawelServer(stateDir);
+        instance = new WawelServer(stateDir, world, root);
     }
 
     public static synchronized void stop() {
@@ -202,6 +205,10 @@ public class WawelServer {
     static ServerNames names() {
         WawelServer server = instance();
         return server == null ? null : server.names;
+    }
+
+    String previewNames() throws java.io.IOException {
+        return LegacyNameMigration.preview(database, serverConfig, stateDir, world, root);
     }
 
     public HttpRouter getRouter() {

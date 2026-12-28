@@ -64,12 +64,18 @@ public final class ServerNames {
     }
 
     private final Store store;
+    private final boolean awaitingReview;
     private final Map<UUID, Entry> byId = new HashMap<>();
     private final Map<String, Entry> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<UUID, Reservation> active = new HashMap<>();
     private final Set<String> pending = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
     public ServerNames(Store store) {
+        this(store, false);
+    }
+
+    public ServerNames(Store store, boolean awaitingReview) {
+        this.awaitingReview = awaitingReview;
         this.store = store;
         for (Entry entry : store.load()) remember(entry);
     }
@@ -94,6 +100,8 @@ public final class ServerNames {
 
     /** A game UUID cannot represent two providers, even with different names. */
     public synchronized Reservation reserve(UUID id, String issuer, String original) {
+        if (awaitingReview)
+            throw new IllegalStateException("Server name migration pending. Please contact the server operator.");
         if (id == null || issuer == null
             || issuer.isEmpty()
             || original == null

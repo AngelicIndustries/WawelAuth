@@ -143,10 +143,18 @@ clients connect together as WaTwin and WaTwin_2, then return in reverse order.
 The replay checks a refused admission, name bindings, UUIDs, tab and entity
 names, skin markers, teams, scores, XP and qualified command targets.
 
-Use `--observer-injector "$INJECTOR_JAR"` to reproduce the name mismatch on
-the renamed client without WA. This mode expects the legacy client's own
-entity to keep its launcher name. The original `collisions.py` still tests a
-server with `uniquePlayerNames` absent from an existing config.
+Use `--observer-injector "$INJECTOR_JAR"` to attempt the renamed join without
+WA. The client must see its assigned name and instructions to install or
+update WA. The replay checks refusal with the original player online, then
+offline after restart. No assignment, binding or player file may be created
+for the refused UUID.
+
+Alternatively, `--legacy-review` removes only the two disposable assignments
+after the first shutdown. Player files and provider bindings remain. Run the
+operator preview in legacy mode, then enable the directory. The client must see the pending review message. The replay approves the two
+names by UUID in `config/wawelauth/data/server-names-review.json`, restarts
+and checks both assignments before the players rejoin in reverse order.
+The original `collisions.py` tests an existing config without `uniquePlayerNames`.
 
 ## Cleanup and limits
 

@@ -4,7 +4,8 @@ from pathlib import Path
 import json
 import sqlite3
 
-from collisions import LOCAL, MARKERS, NAME, OTHER, bindings, endpoint, leave, observe, prepare, select, server_score
+from collisions import (LOCAL, MARKERS, NAME, OTHER, bindings, endpoint, leave, observe, player_file, prepare, select,
+                        server_score)
 from forge import admitted, arguments, client, read, require, run, wait
 from server_status import has_local_roster
 
@@ -12,6 +13,70 @@ from server_status import has_local_roster
 def assignments(primary):
     with closing(sqlite3.connect(primary.db.as_uri() + "?mode=ro", uri=True)) as db:
         return dict(db.execute("SELECT name, profile_uuid FROM server_names"))
+
+
+def expect_refusal(actor, primary, reason):
+    pos = len(read(primary.log))
+    actor.action("join")
+
+    def disconnected():
+        message = actor.action("disconnect")
+        log = read(primary.log)[pos:]
+        require(not any(admitted(log, name) for name in (NAME, NAME + "_2")), "admission before refusal")
+        require("WaTwin_2 left the game" not in log, "refusal triggered a play logout")
+        if message == "waiting":
+            return False
+        require(reason in message, "wrong client disconnect message: " + message)
+        return True
+
+    wait(disconnected, "client disconnect for " + reason, actor.process, 20)
+    require(actor.action("observe") == "absent", "refused player connected")
+
+
+def check_owner(primary, owner_id, refused_id):
+    require(assignments(primary) == {NAME: owner_id}, "refusal changed the name directory")
+    require(bindings(primary) == {owner_id: OTHER}, "refusal changed provider bindings")
+    require(not player_file(primary, refused_id).exists(), "refused player has player data")
+
+
+def approve_review(report, ids, names):
+    require(report["approved"] is False, "review already approved")
+    rows = report["players"]
+    expected = {uid: issuer for issuer, uid in ids.items()}
+    require(len(rows) == len(expected) and {row["uuid"]: row["provider"] for row in rows} == expected,
+            "wrong players or providers in review")
+    for row in rows:
+        row.update(original=NAME, name=names[expected[row["uuid"]]])
+    report["approved"] = True
+
+
+def review_legacy(primary, actor, ids, names):
+    # Simulate a pre-directory snapshot on this disposable world. Keep both player files and issuer bindings.
+    require(all(player_file(primary, uid).is_file() for uid in ids.values()), "missing legacy player data")
+    with closing(sqlite3.connect(primary.db.as_uri() + "?mode=rw", uri=True)) as db, db:
+        deleted = db.executemany("DELETE FROM server_names WHERE profile_uuid = ? AND name = ?",
+                                 [(uid, names[issuer]) for issuer, uid in ids.items()])
+        require(deleted.rowcount == 2, "expected two fixture names")
+    path = primary.db.parent / "server-names-review.json"
+    # An operator can prepare the file while legacy name handling is still active.
+    settings = primary.db.parent.parent / "server.json"
+    enabled = settings.read_text()
+    settings.write_text(json.dumps({**json.loads(enabled), "uniquePlayerNames": False}))
+    with primary.running("preview"):
+        require(not path.exists(), "legacy mode started a migration")
+        primary.console("wawelauth names preview")
+        wait(lambda: path.is_file(), "operator name preview", primary.process, 10)
+        require(not assignments(primary), "preview changed the directory")
+    settings.write_text(enabled)
+    with primary.running(2):
+        require(not assignments(primary), "legacy names inferred before review")
+        expect_refusal(actor, primary, "Server name migration pending")
+        require(not assignments(primary), "pending login claimed a legacy name")
+        require(bindings(primary) == {uid: issuer for issuer, uid in ids.items()}, "legacy bindings changed")
+    report = json.loads(path.read_text())
+    approve_review(report, ids, names)
+    path.write_text(json.dumps(report))
+    print("Legacy login held for review, both assignments approved by UUID")
 
 
 def replay(root, args, first, dist):
@@ -33,10 +98,15 @@ def replay(root, args, first, dist):
         owner, suffix = (OTHER, LOCAL) if plain or args.fallback_first else (LOCAL, OTHER)
         names = {owner: NAME, suffix: NAME + "_2"}
         ids = {}
-        for generation in (1, 2):
+        for generation in (1, 3 if args.legacy_review else 2):
             # Crucible's whitelist command changes runtime state without reliably updating server.properties.
             settings.write_text(properties + ("white-list=true\n" if generation == 1 else "white-list=false\n"))
+            if generation == 3:
+                review_legacy(primary, clients[suffix], ids, names)
             with primary.running(generation):
+                if generation == 3:
+                    expected = {names[k]: ids[k] for k in clients}
+                    require(assignments(primary) == expected, "approved names missing before rejoin")
                 if generation == 1:
                     clients[LOCAL if plain else OTHER] = peers.enter_context(
                         client(root / "second", args, primary.port if plain else None))
@@ -44,7 +114,6 @@ def replay(root, args, first, dist):
                 for issuer in order:
                     actor = clients[issuer]
                     name = names[issuer]
-                    visible = NAME if actor.plain else name
                     if generation == 1 and actor.plain:
                         actor.action("observer twin")
                         ids[issuer] = primary.identity(NAME)
@@ -52,6 +121,12 @@ def replay(root, args, first, dist):
                         picked = select(actor, primary, f"{NAME} OFF local {issuer} {other.port} single")
                         ids[issuer] = issuers[issuer].identity(NAME)
                         require(picked == ids[issuer], "picker UUID mismatch")
+                    if actor.plain:
+                        reason = f"This server calls you {name}. Install or update Wawel Auth to join with this name."
+                        expect_refusal(actor, primary, reason)
+                        check_owner(primary, ids[owner], ids[suffix])
+                        print("Verified refusal on client without WA", name)
+                        continue
                     if generation == 1 and issuer == owner:
                         actor.action("join")
                         wait(lambda: "whitelisted" in read(primary.log).lower().replace("-", ""),
@@ -63,13 +138,20 @@ def replay(root, args, first, dist):
                     actor.action("join")
                     wait(lambda: admitted(read(primary.log), name), "admission of " + name, primary.process)
                     xp = MARKERS[issuer][0]
-                    actor.expect(visible, 0 if generation == 1 else xp, ids[issuer])
+                    actor.expect(name, 0 if generation == 1 else xp, ids[issuer])
                     if generation == 1:
                         primary.console(f"xp {xp}L {name}")
-                        actor.expect(visible, xp, ids[issuer])
+                        actor.expect(name, xp, ids[issuer])
                     print("Joined", issuer, name, ids[issuer], "XP", xp)
-                roster = {names[k]: ids[k] for k in clients}
                 require(len(set(ids.values())) == 2, "expected distinct UUIDs")
+                if plain:
+                    clients[owner].expect(NAME, MARKERS[owner][0], ids[owner])
+                    wait(lambda: has_local_roster(primary.port, {NAME: ids[owner]}),
+                         "original player alone", primary.process, 15)
+                    leave(clients[owner], primary, NAME)
+                    check_owner(primary, ids[owner], ids[suffix])
+                    continue
+                roster = {names[k]: ids[k] for k in clients}
                 require(assignments(primary) == roster, "wrong persisted names")
                 require(bindings(primary) == {v: k for k, v in ids.items()}, "wrong issuers")
                 wait(lambda: has_local_roster(primary.port, roster), "server list names", primary.process, 15)
@@ -82,17 +164,9 @@ def replay(root, args, first, dist):
                 server_score(primary, NAME, "37")
                 server_score(primary, NAME + "_2", "9")
                 for actor in clients.values():
-                    if actor.plain:
-                        # Forge 1614 ignores the login success profile when constructing its own player.
-                        actor.action(f"roster {ids[owner]} {ids[suffix]}")
-                        observe(actor, "team " + ids[owner], "TwinRed", ("none",))
-                        observe(actor, "team " + ids[suffix], "TwinRed", ("none",))
-                        print("Reproduced without WA: duplicate entity names, missing suffix lookup, wrong own team")
-                        continue
                     for issuer, identity in ids.items():
                         observe(actor, "source " + identity, endpoint(issuers[issuer]) + "/sessionserver")
-                        if not clients[issuer].plain:
-                            observe(actor, "skin " + identity, MARKERS[issuer][3])
+                        observe(actor, "skin " + identity, MARKERS[issuer][3])
                     actor.action(f"roster {ids[owner]} {ids[suffix]}")
                     observe(actor, "team " + ids[owner], "TwinRed", ("none",))
                     observe(actor, "team " + ids[suffix], "none")
@@ -100,15 +174,14 @@ def replay(root, args, first, dist):
                     command = "minecraft:xp" if dist.name == "Crucible" else "xp"
                     target = clients[suffix]
                     before = MARKERS[suffix][0]
-                    status = f"player {NAME if target.plain else names[suffix]} {ids[suffix]} "
+                    status = f"player {names[suffix]} {ids[suffix]} "
                     primary.console(f"{command} 1L {NAME}@{suffix}")
                     observe(target, "observe", status + str(before + 1), (status + str(before),))
                     clients[owner].expect(NAME, MARKERS[owner][0], ids[owner])
                     primary.console(f"{command} -1L {names[suffix]}")
                     observe(target, "observe", status + str(before), (status + str(before + 1),))
                     print("Confirmed qualified and assigned command targets")
-                if not plain:
-                    print("Both clients confirmed names, skins, providers and teams")
+                print("Both clients confirmed names, skins, providers and teams")
                 for issuer in order:
                     leave(clients[issuer], primary, names[issuer])
 
@@ -116,7 +189,10 @@ def replay(root, args, first, dist):
 if __name__ == "__main__":
     parser = arguments(__doc__)
     parser.add_argument("--fallback-first", action="store_true", help="let the remote issuer claim the base name")
-    parser.add_argument("--observer-injector", type=lambda s: Path(s).resolve(strict=True),
-                        help="reproduce the client-side name mismatch on a renamed local player without WA")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--observer-injector", type=lambda s: Path(s).resolve(strict=True),
+                      help="require a client-visible refusal for a renamed player without WA")
+    mode.add_argument("--legacy-review", action="store_true",
+                      help="simulate an established world, approve its name review and rejoin")
     parser.set_defaults(mode="server-names", scores=None)
     run(parser.parse_args(), replay)
