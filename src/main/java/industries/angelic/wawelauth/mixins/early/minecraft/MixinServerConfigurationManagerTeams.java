@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.mojang.authlib.GameProfile;
 
 import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.compat.scoreboard.TeamBoard;
+import industries.angelic.wawelauth.compat.scoreboard.PlayerScoreboard;
 import industries.angelic.wawelauth.core.ServerPatchPlan;
 import industries.angelic.wawelauth.core.ServerPatches;
 import industries.angelic.wawelauth.wawelserver.WawelServer;
@@ -22,13 +22,20 @@ public abstract class MixinServerConfigurationManagerTeams implements ServerPatc
 
     // Both Forge and Crucible send this snapshot before adding the new player to the broadcast list.
     @Inject(method = "func_96456_a", at = @At("HEAD"), require = 1)
-    private void wawelauth$prepareTeams(ServerScoreboard board, EntityPlayerMP player, CallbackInfo ci) {
+    private void wawelauth$prepareScoreboard(ServerScoreboard board, EntityPlayerMP player, CallbackInfo ci) {
         if (WawelServer.instance() == null) return;
         ServerPatches.executed(ServerPatchPlan.Hook.TEAM_SYNC);
         GameProfile profile = player.getGameProfile();
         if (profile == null || profile.getId() == null) return;
         String name = player.getCommandSenderName();
-        String legacy = ((TeamBoard) board).wawelauth$memberships()
+        PlayerScoreboard state = (PlayerScoreboard) board;
+        if (state.wawelauth$scores()
+            .join(board, profile.getId(), name)) {
+            WawelAuth.LOG.warn(
+                "[Scores] Held unowned scores for {} in WawelAuthScoresV1 in scoreboard.dat. Verify ownership before restoring them.",
+                name);
+        }
+        String legacy = state.wawelauth$memberships()
             .join(board, profile.getId(), name);
         if (legacy != null) {
             WawelAuth.LOG.warn(

@@ -7,7 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import industries.angelic.wawelauth.compat.scoreboard.TeamBoard;
+import industries.angelic.wawelauth.compat.scoreboard.PlayerScoreboard;
 
 /** Early, physical-server patches for 1.7.10. Resolving a plan must not load any target class. */
 public enum ServerPatchPlan {
@@ -24,6 +24,9 @@ public enum ServerPatchPlan {
     public interface Status {
     }
 
+    public interface ScoreCreation {
+    }
+
     public interface TeamSync {
     }
 
@@ -38,7 +41,9 @@ public enum ServerPatchPlan {
             Login.class),
         CRUCIBLE_STATUS("status.reply", "crucible.MixinNetHandlerStatusServer", "server.network.NetHandlerStatusServer",
             Status.class),
-        TEAMS("teams.membership", "minecraft.MixinServerScoreboard", "scoreboard.ServerScoreboard", TeamBoard.class),
+        SCORE_CREATE("scores.create", "minecraft.MixinScoreboard", "scoreboard.Scoreboard", ScoreCreation.class),
+        TEAMS("teams.membership", "minecraft.MixinServerScoreboard", "scoreboard.ServerScoreboard",
+            PlayerScoreboard.class),
         TEAM_SYNC("teams.sync", "minecraft.MixinServerConfigurationManagerTeams",
             "server.management.ServerConfigurationManager", TeamSync.class),
         TEAM_SAVE("teams.save", "minecraft.MixinScoreboardSaveData", "scoreboard.ScoreboardSaveData", TeamSave.class);
@@ -72,7 +77,7 @@ public enum ServerPatchPlan {
     ServerPatchPlan(String build, Hook... platform) {
         this.build = build;
         List<Hook> selected = new ArrayList<>(Arrays.asList(platform));
-        Collections.addAll(selected, Hook.TEAMS, Hook.TEAM_SYNC, Hook.TEAM_SAVE);
+        Collections.addAll(selected, Hook.SCORE_CREATE, Hook.TEAMS, Hook.TEAM_SYNC, Hook.TEAM_SAVE);
         Set<String> operations = new HashSet<>();
         for (Hook hook : selected) {
             if (!operations.add(hook.id))

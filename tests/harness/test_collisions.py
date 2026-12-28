@@ -3,7 +3,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from collisions import LOCAL, OTHER, check_patches, check_refusal, check_score, check_team, observe, permission_result, visits
+from collisions import (LOCAL, OTHER, check_patches, check_refusal, check_score, check_team, observe,
+                        permission_result, server_score, visits)
+from forge import CRUCIBLE
 
 
 class CollisionTest(unittest.TestCase):
@@ -57,6 +59,7 @@ class CollisionTest(unittest.TestCase):
 
     def test_verified_classes_alone_do_not_prove_execution(self):
         log = """[Patches] Verified forge-1614 login.verify on net.minecraft.server.network.NetHandlerLoginServer$1
+[Patches] Verified forge-1614 scores.create on net.minecraft.scoreboard.Scoreboard
 [Patches] Verified forge-1614 teams.membership on net.minecraft.scoreboard.ServerScoreboard
 [Patches] Verified forge-1614 teams.sync on net.minecraft.server.management.ServerConfigurationManager
 [Patches] Verified forge-1614 teams.save on net.minecraft.scoreboard.ScoreboardSaveData
@@ -66,10 +69,26 @@ class CollisionTest(unittest.TestCase):
 [Patches] Executed forge-1614 teams.sync on net.minecraft.server.management.ServerConfigurationManager
 """
         check_patches(log, "Forge")
+        self.assertRaises(RuntimeError, check_patches, log, "Forge", True)
+        score = "[Patches] Executed forge-1614 scores.create on net.minecraft.scoreboard.Scoreboard\n"
+        check_patches(log + score, "Forge", True)
+        self.assertRaises(RuntimeError, check_patches, log + score + score, "Forge", True)
         self.assertRaises(RuntimeError, check_patches, log, "Crucible")
         self.assertRaises(RuntimeError, check_patches, log + log, "Forge")
         self.assertRaises(RuntimeError, check_patches, log.replace("NetHandlerLoginServer$1", "ThreadPlayerLookupUUID"),
                           "Forge")
+
+    def test_crucible_missing_score_requires_a_fresh_native_reply(self):
+        server = Mock(distribution=CRUCIBLE)
+        server.process.poll.return_value = None
+        empty = "Player WaTwin has no scores recorded"
+        zero = "WaPoints: 0 (WaPoints)"
+        # An older empty result and a current zero both fail the missing-row check.
+        with patch("collisions.read", side_effect=[empty, empty + zero, empty + zero + empty]), \
+                patch("forge.time.sleep") as retry:
+            server_score(server, "WaTwin", "none")
+        retry.assert_called_once()
+        server.console.assert_called_once_with("minecraft:scoreboard players list WaTwin")
 
     def test_score_checks_do_not_accept_a_stale_observer(self):
         server = Mock()

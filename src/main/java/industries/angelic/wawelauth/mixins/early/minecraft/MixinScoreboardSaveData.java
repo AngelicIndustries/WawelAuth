@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import industries.angelic.wawelauth.compat.scoreboard.TeamBoard;
+import industries.angelic.wawelauth.compat.scoreboard.PlayerScoreboard;
 import industries.angelic.wawelauth.core.ServerPatchPlan;
 
 @Mixin(ScoreboardSaveData.class)
@@ -20,15 +20,23 @@ public abstract class MixinScoreboardSaveData implements ServerPatchPlan.TeamSav
     private Scoreboard theScoreboard;
 
     @Inject(method = "readFromNBT", at = @At("RETURN"), require = 1)
-    private void wawelauth$readTeams(NBTTagCompound root, CallbackInfo ci) {
+    private void wawelauth$readBoard(NBTTagCompound root, CallbackInfo ci) {
         // Vanilla defers the first read until the scoreboard is attached.
-        if (theScoreboard instanceof TeamBoard board) board.wawelauth$memberships()
-            .read(theScoreboard, root);
+        if (theScoreboard instanceof PlayerScoreboard board) {
+            board.wawelauth$memberships()
+                .read(theScoreboard, root);
+            board.wawelauth$scores()
+                .read(theScoreboard, root);
+        }
     }
 
     @Inject(method = "writeToNBT", at = @At("RETURN"), require = 1)
-    private void wawelauth$writeTeams(NBTTagCompound root, CallbackInfo ci) {
-        if (theScoreboard instanceof TeamBoard board) board.wawelauth$memberships()
-            .write(theScoreboard, root);
+    private void wawelauth$writeBoard(NBTTagCompound root, CallbackInfo ci) {
+        if (theScoreboard instanceof PlayerScoreboard board) {
+            board.wawelauth$memberships()
+                .write(theScoreboard, root);
+            board.wawelauth$scores()
+                .write(theScoreboard, root);
+        }
     }
 }

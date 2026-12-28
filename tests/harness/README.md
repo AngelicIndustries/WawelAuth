@@ -98,15 +98,16 @@ a time.
 ```sh
 python3 -Bu tests/harness/collisions.py "$@"
 python3 -Bu tests/harness/collisions.py "$@" --seed 67 --verify-patches \
-  --observer-injector "$INJECTOR_JAR" --scores shared
+  --observer-injector "$INJECTOR_JAR" --scores isolated
 ```
 
 - `--verify-patches` checks applied and executed hooks on both starts.
   Crucible must also reject a changed copy of its jar before world load.
 - `--observer-injector` uses authlib-injector 1.2.8 to join without WA.
   Omit it to check the observer's WA provider and skin data too.
-- `--scores shared` reproduces WaTwin's 37 points on both accounts.
-  Use `--scores isolated` to require only the local UUID to see them.
+- `--scores isolated` checks per-profile points, selectors, resets,
+  legacy entries and a non-player label. To reproduce shared scores on
+  the old jar, use `--scores shared` and omit `--verify-patches`.
 
 Both commands require separate scoreboard teams. To reproduce the defect
 on an older jar, add `--expect-shared-team`. This requires Zeta to inherit

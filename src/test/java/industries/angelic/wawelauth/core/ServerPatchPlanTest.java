@@ -25,7 +25,7 @@ public class ServerPatchPlanTest {
             Assert.assertEquals(!fork, mixins.contains(Hook.FORGE_LOGIN.mixin));
             Assert.assertEquals(fork, mixins.contains(Hook.CRUCIBLE_LOGIN.mixin));
             Assert.assertEquals(fork, mixins.contains(Hook.CRUCIBLE_STATUS.mixin));
-            for (Hook common : new Hook[] { Hook.TEAMS, Hook.TEAM_SYNC, Hook.TEAM_SAVE }) {
+            for (Hook common : new Hook[] { Hook.SCORE_CREATE, Hook.TEAMS, Hook.TEAM_SYNC, Hook.TEAM_SAVE }) {
                 Assert.assertEquals(1, Collections.frequency(mixins, common.mixin));
             }
             for (Hook existing : Hook.values()) {

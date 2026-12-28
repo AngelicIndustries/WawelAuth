@@ -52,6 +52,9 @@ def prepare(root, args, c, dist, role):
         port = sock.getsockname()[1]
     server = Server(root / role, args.java, port, "local", dist)
     prepare_server(args.runtime, server.root, port, c.game / "mods", "local", dist)
+    if role == "primary" and dist == CRUCIBLE and args.scores == "isolated":
+        with (server.root / "server.properties").open("a") as config:
+            config.write("enable-command-block=true\n")
     return server
 
 
@@ -110,12 +113,13 @@ def reject_repacked_crucible(root, args, c):
     print("Rejected changed Crucible archive before world load")
 
 
-def check_patches(log, distribution):
+def check_patches(log, distribution, scores=False):
     """Check the selected build and the actual runtime targets in each primary server process."""
     fork = distribution == "Crucible"
     build = "crucible-dev-286" if fork else "forge-1614"
     worker = "ThreadPlayerLookupUUID" if fork else "NetHandlerLoginServer$1"
     targets = {"login.verify": "server.network." + worker,
+               "scores.create": "scoreboard.Scoreboard",
                "teams.membership": "scoreboard.ServerScoreboard",
                "teams.save": "scoreboard.ScoreboardSaveData",
                "teams.sync": "server.management.ServerConfigurationManager"}
@@ -125,22 +129,73 @@ def check_patches(log, distribution):
     for operation, target in targets.items():
         entry = f"{build} {operation} on net.minecraft.{target}"
         expected.append("Verified " + entry)
-        if operation in ("login.verify", "status.reply", "teams.sync"):
+        if operation in ("login.verify", "status.reply", "teams.sync") or (scores and operation == "scores.create"):
             expected.append("Executed " + entry)
     actual = [line.partition("[Patches] ")[2] for line in log.splitlines() if "[Patches] " in line]
     require(sorted(actual) == sorted(expected), f"unexpected patch receipts for {build}: {actual}")
 
 
+def server_score(primary, name, expected):
+    pos = len(read(primary.log))
+    # Bukkit reports zero for every absent score. Native list distinguishes zero from no row.
+    command = "minecraft:scoreboard" if primary.distribution == CRUCIBLE else "scoreboard"
+    primary.console(f"{command} players list {name}")
+    reply = f"Player {name} has no scores recorded" if expected == "none" else f"WaPoints: {expected} (WaPoints)"
+    wait(lambda: reply in read(primary.log)[pos:], reply, primary.process, 8)
+
+
+def crucible_selector(primary, selector, matches):
+    # Crucible's PlayerSelector only accepts a command block as the sender.
+    # Start at -1 so an unpowered block cannot pass the zero-match case.
+    primary.console('minecraft:setblock 5 4 5 minecraft:command_block 0 replace '
+                    f'{{Command:"testfor {selector}",SuccessCount:-1}}')
+    primary.console("minecraft:setblock 5 5 5 minecraft:redstone_block")
+    pos = len(read(primary.log))
+
+    def completed():
+        if "Successfully found the block at 5,4,5" in read(primary.log)[pos:]:
+            return True
+        primary.console(f"minecraft:testforblock 5 4 5 minecraft:command_block -1 {{SuccessCount:{int(matches)}}}")
+        return False
+
+    wait(completed, "command block score selector", primary.process, 6)
+    primary.console("minecraft:setblock 5 5 5 minecraft:air")
+    primary.console("minecraft:setblock 5 4 5 minecraft:air")
+
+
 def check_score(primary, c, observer, issuer, mode):
     expected = "37" if issuer == LOCAL or mode == "shared" else "none"
-    pos = len(read(primary.log))
-    primary.console("scoreboard players list WaTwin")
-    reply = "WaPoints: 37 (WaPoints)" if expected == "37" else "Player WaTwin has no scores recorded"
-    wait(lambda: reply in read(primary.log)[pos:], reply, primary.process, 8)
+    server_score(primary, NAME, expected)
     observe(c, "score", expected, ("absent", "none"))
     if observer:
         observe(observer, "score", expected)
     print("Objective", issuer, expected)
+    if mode != "isolated":
+        return
+
+    def changed(value, previous):
+        server_score(primary, NAME, value)
+        for viewer in (c, observer):
+            if viewer:
+                observe(viewer, "score", value, (previous,))
+
+    if issuer == OTHER:
+        # Start at 9 so evaluating the selector cannot create an entry for a missing score.
+        primary.console("scoreboard players add WaTwin WaPoints 9")
+        changed("9", "none")
+    selector = "@a[name=WaTwin,score_WaPoints_min=37]"
+    if primary.distribution == CRUCIBLE:
+        crucible_selector(primary, selector, issuer == LOCAL)
+    else:
+        primary.console(f"scoreboard players add {selector} WaPoints 1")
+        if issuer == LOCAL:
+            changed("38", "37")
+            primary.console("scoreboard players set WaTwin WaPoints 37")
+            changed("37", "38")
+    if issuer == OTHER:
+        changed("9", "9")
+        primary.console("scoreboard players reset WaTwin")
+        changed("none", "9")
 
 
 def server_team(primary, name, occupied):
@@ -274,20 +329,31 @@ def replay(root, args, c, dist):
             check_local_status(primary.port)
             for issuer in before:
                 teams.append(visit(c, primary, other, issuer, seen, args.scores))
+            if args.scores:
+                primary.console("scoreboard players set WA_Label WaPoints 81")
+                primary.console("scoreboard players set WaAlpha WaPoints 13")
+                server_score(primary, "WaAlpha", "13")
             if not args.expect_shared_team:
                 primary.console("scoreboard teams add Legacy")
                 primary.console("scoreboard teams join Legacy WaAlpha")
                 server_team(primary, "Legacy", True)
         if args.verify_patches:
-            check_patches(read(primary.log), dist.name)
+            check_patches(read(primary.log), dist.name, bool(args.scores))
         port = primary.port if args.observer_injector else None
         with primary.running(2), client(root / "observer", args, port) as observer:
+            if args.scores:
+                server_score(primary, "WA_Label", "81")
+                server_score(primary, "WaAlpha", "13")
             original = observer_join(observer, primary, args.expect_shared_team)
+            if args.scores == "isolated":
+                server_score(primary, "WaAlpha", "none")
             for issuer in after:
                 teams.append(visit(c, primary, other, issuer, seen, args.scores, observer))
+            if args.scores:
+                server_score(primary, "WA_Label", "81")
             overlap(c, primary, other, observer, original)
         if args.verify_patches:
-            check_patches(read(primary.log), dist.name)
+            check_patches(read(primary.log), dist.name, bool(args.scores))
         for issuer in (LOCAL, OTHER):
             identity = (primary if issuer == LOCAL else other).identity(NAME)
             require(bindings(primary).get(identity) == issuer, "lost binding " + issuer)
