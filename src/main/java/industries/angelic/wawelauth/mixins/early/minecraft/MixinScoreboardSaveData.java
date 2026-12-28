@@ -1,0 +1,33 @@
+package industries.angelic.wawelauth.mixins.early.minecraft;
+
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.scoreboard.Scoreboard;
+import net.minecraft.scoreboard.ScoreboardSaveData;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import industries.angelic.wawelauth.compat.scoreboard.TeamBoard;
+
+@Mixin(ScoreboardSaveData.class)
+public abstract class MixinScoreboardSaveData {
+
+    @Shadow
+    private Scoreboard theScoreboard;
+
+    @Inject(method = "readFromNBT", at = @At("RETURN"), require = 1)
+    private void wawelauth$readTeams(NBTTagCompound root, CallbackInfo ci) {
+        // Vanilla defers the first read until the scoreboard is attached.
+        if (theScoreboard instanceof TeamBoard board) board.wawelauth$memberships()
+            .read(theScoreboard, root);
+    }
+
+    @Inject(method = "writeToNBT", at = @At("RETURN"), require = 1)
+    private void wawelauth$writeTeams(NBTTagCompound root, CallbackInfo ci) {
+        if (theScoreboard instanceof TeamBoard board) board.wawelauth$memberships()
+            .write(theScoreboard, root);
+    }
+}

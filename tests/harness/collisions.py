@@ -85,11 +85,30 @@ def leave(c, primary, name):
     require(c.action("observe") == "absent", "still connected")
 
 
-def observer_join(c, primary):
+def server_team(primary, name, occupied):
+    pos = len(read(primary.log))
+    primary.console("scoreboard teams list " + name)
+    reply = f"Showing 1 player(s) in team {name}" if occupied else f"Team {name} has no players"
+    wait(lambda: reply in read(primary.log)[pos:], reply, primary.process, 8)
+
+
+def observer_join(c, primary, shared):
     identity = select(c, primary, "WaAlpha OFF local")
     require(identity == primary.identity("WaAlpha"), "wrong observer UUID")
+    if not shared:
+        server_team(primary, "Legacy", True)
     c.action("join")
     c.expect("WaAlpha", 0, identity)
+    if not shared:
+        observe(c, "team", "none")
+        server_team(primary, "Legacy", False)
+        primary.console("scoreboard teams join Legacy WaAlpha")
+        observe(c, "team", "Legacy", ("none",))
+        server_team(primary, "Legacy", True)
+        primary.console("scoreboard teams leave WaAlpha")
+        observe(c, "team", "none", ("Legacy",))
+        server_team(primary, "Legacy", False)
+        print("Offline assignment held, online assignment and removal confirmed")
     primary.console("tp WaAlpha 3.5 4 0.5")
     return identity
 
@@ -157,6 +176,10 @@ def visit(c, primary, other, issuer, seen, observer=None):
     result = wait(lambda: permission_result(read(c.output)[pos:]), "permission result", c.process, 8)
     require(result == ("allowed" if issuer == LOCAL else "denied"), f"unexpected command result on {issuer}: {result}")
     team = c.action("team")
+    if observer:
+        observe(observer, "team " + identity, team)
+    if issuer == LOCAL or LOCAL in seen:
+        server_team(primary, "TwinRed", team == "TwinRed")
     leave(c, primary, NAME)
     require(player_file(primary, identity).is_file(), "missing player file for " + issuer)
     print(f"{issuer} {identity} XP={xp} inventory={items} skin={color} command={result} team={team}")
@@ -180,8 +203,12 @@ def replay(root, args, c, dist):
             check_local_status(primary.port)
             for issuer in before:
                 teams.append(visit(c, primary, other, issuer, seen))
+            if not args.expect_shared_team:
+                primary.console("scoreboard teams add Legacy")
+                primary.console("scoreboard teams join Legacy WaAlpha")
+                server_team(primary, "Legacy", True)
         with primary.running(2):
-            original = observer_join(observer, primary)
+            original = observer_join(observer, primary, args.expect_shared_team)
             for issuer in after:
                 teams.append(visit(c, primary, other, issuer, seen, observer))
             overlap(c, primary, other, observer, original)

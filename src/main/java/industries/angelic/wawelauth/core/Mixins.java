@@ -13,6 +13,12 @@ public enum Mixins implements IMixins {
             "minecraft.AccessorGuiMainMenu",
             "minecraft.AccessorThreadDownloadImageData")
         .addServerMixins("minecraft.AccessorUserList", "minecraft.AccessorUserListEntry")),
+    SCOREBOARD_TEAMS(
+        new MixinBuilder("Keep dedicated server team membership with the profile UUID").setPhase(Phase.EARLY)
+            .addServerMixins(
+                "minecraft.MixinServerScoreboard",
+                "minecraft.MixinScoreboardSaveData",
+                "minecraft.MixinServerConfigurationManagerTeams")),
     SERVER_AUTH(new MixinBuilder("Logins, player lists, commands and profiles through Wawel Auth").setPhase(Phase.EARLY)
         .addCommonMixins("minecraft.MixinEntityPlayer", "minecraft.MixinEntityPlayerMP")
         .addClientMixins("minecraft.MixinGameSettings")
