@@ -67,22 +67,24 @@ final class LegacyNameMigration {
     /** Preview on the old policy. Never replace an operator's work or apply an approval to a live directory. */
     static String preview(SqliteDatabase db, ServerConfig config, File stateDir, File world, File root)
         throws IOException {
-        File file = new File(stateDir, REVIEW);
-        if (file.exists()) return "Keeping the existing review in " + file;
         ServerNames directory = new ServerNames(new SqliteServerNames(db));
         LegacyNameMigration migration = new LegacyNameMigration(directory, db, config, world, root);
-        if (migration.missing.isEmpty()) return "No saved players need a server name.";
-        migration.write(file);
-        long issues = migration.plan.players.stream()
-            .filter(player -> !player.issues.isEmpty())
-            .count();
-        int count = migration.missing.size();
-        return "Review " + count + (count == 1 ? " player" : " players") + " (" + issues + " flagged) in " + file;
+        String names = migration.previewNames(new File(stateDir, REVIEW));
+        LegacyEquipmentReview equipment = new LegacyEquipmentReview();
+        for (Entry entry : directory.entries()) equipment.record(entry.id, entry.original, entry.name);
+        for (Player player : migration.plan.players) equipment.record(player.uuid, player.hints.toArray(new String[0]));
+        return names + " " + equipment.preview(world, stateDir);
     }
 
-    private void write(File file) throws IOException {
-        JsonConfigIO.save(file, plan);
-        if (!file.isFile()) throw new IOException("Failed to write " + file);
+    private String previewNames(File file) throws IOException {
+        if (file.exists()) return "Keeping the existing review in " + file;
+        if (missing.isEmpty()) return "No saved players need a server name.";
+        JsonConfigIO.saveChecked(file, plan);
+        long issues = plan.players.stream()
+            .filter(player -> !player.issues.isEmpty())
+            .count();
+        int count = missing.size();
+        return "Review " + count + (count == 1 ? " player" : " players") + " (" + issues + " flagged) in " + file;
     }
 
     static ServerNames open(SqliteDatabase db, ServerConfig config, File stateDir, File world, File root) {
@@ -92,7 +94,7 @@ final class LegacyNameMigration {
         try {
             LegacyNameMigration migration = new LegacyNameMigration(directory, db, config, world, root);
             if (migration.missing.isEmpty()) return directory;
-            if (!file.exists()) migration.write(file);
+            if (!file.exists()) JsonConfigIO.saveChecked(file, migration.plan);
             Review review;
             try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
                 review = new Gson().fromJson(reader, Review.class);

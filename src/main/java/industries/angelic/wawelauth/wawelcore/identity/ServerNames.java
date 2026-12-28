@@ -1,5 +1,6 @@
 package industries.angelic.wawelauth.wawelcore.identity;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -83,6 +84,11 @@ public final class ServerNames {
     private void remember(Entry entry) {
         byId.put(entry.id, entry);
         byName.put(entry.name, entry);
+    }
+
+    /** Snapshot of admitted names for operator review. Excludes pending reservations. */
+    public synchronized Iterable<Entry> entries() {
+        return new ArrayList<>(byId.values());
     }
 
     public synchronized Entry find(String name) {

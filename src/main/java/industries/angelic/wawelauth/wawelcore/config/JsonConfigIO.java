@@ -74,11 +74,18 @@ public class JsonConfigIO {
      * cannot leave a truncated config behind.
      */
     public static <T> void save(File file, T config) {
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            WawelAuth.LOG.error("Failed to create config directory: {}", parent);
-            return;
+        try {
+            saveChecked(file, config);
+        } catch (IOException e) {
+            WawelAuth.LOG.error("Failed to save config {}", file.getName(), e);
         }
+    }
+
+    /** Use when the caller must distinguish a fresh report from an older file at the same path. */
+    public static <T> void saveChecked(File file, T config) throws IOException {
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs())
+            throw new IOException("Failed to create config directory: " + parent);
         File dir = parent != null ? parent
             : file.getAbsoluteFile()
                 .getParentFile();
@@ -93,8 +100,6 @@ public class JsonConfigIO {
                     .sync();
             }
             moveAtomically(tmp, file);
-        } catch (IOException e) {
-            WawelAuth.LOG.error("Failed to save config {}", file.getName(), e);
         } finally {
             if (tmp != null && tmp.exists() && !tmp.delete()) {
                 WawelAuth.LOG.warn("Failed to delete temp config file {}", tmp.getName());

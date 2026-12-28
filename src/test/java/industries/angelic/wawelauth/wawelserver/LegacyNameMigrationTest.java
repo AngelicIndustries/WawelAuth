@@ -176,6 +176,139 @@ public class LegacyNameMigrationTest {
         assertFalse(review.exists());
     }
 
+    private File equipment(String name) throws Exception {
+        File players = new File(world, "playerdata");
+        Files.createDirectories(players.toPath());
+        File file = new File(players, name);
+        Files.write(file.toPath(), name.getBytes(StandardCharsets.UTF_8));
+        return file;
+    }
+
+    private JsonObject previewEquipment() throws Exception {
+        String message = LegacyNameMigration.preview(db, config, state, world, root.getRoot());
+        assertTrue(message.contains("server-equipment-review.json"));
+        File file = new File(state, "server-equipment-review.json");
+        return new JsonParser().parse(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8))
+            .getAsJsonObject();
+    }
+
+    @Test
+    public void previewKeepsNameEditsAndFlagsAmbiguousEquipmentEvenWithOnlyAUuidBackup() throws Exception {
+        JsonObject edits = prepareReview();
+        approve(edits);
+        File primary = equipment("Jack.baub");
+        equipment("Jack.baubback");
+        equipment(second + ".baubback");
+        equipment(first + ".tf");
+        equipment("JACK.tfback");
+        JsonArray groups = previewEquipment().getAsJsonArray("legacy");
+        assertEquals(2, groups.size());
+        JsonObject baubles = groups.get(0)
+            .getAsJsonObject();
+        assertEquals(
+            "ambiguous",
+            baubles.get("status")
+                .getAsString());
+        assertEquals(
+            2,
+            baubles.getAsJsonArray("candidates")
+                .size());
+        assertEquals(
+            2,
+            baubles.getAsJsonArray("files")
+                .size());
+        assertEquals(
+            1,
+            baubles.getAsJsonArray("existingUuidFiles")
+                .size());
+        assertEquals(
+            second + ".baubback",
+            baubles.getAsJsonArray("existingUuidFiles")
+                .get(0)
+                .getAsString());
+        JsonObject charm = groups.get(1)
+            .getAsJsonObject();
+        assertEquals(
+            1,
+            charm.getAsJsonArray("existingUuidFiles")
+                .size());
+        assertEquals(
+            first + ".tf",
+            charm.getAsJsonArray("existingUuidFiles")
+                .get(0)
+                .getAsString());
+        assertEquals("Jack.baub", new String(Files.readAllBytes(primary.toPath()), StandardCharsets.UTF_8));
+        assertEquals(edits.toString(), new String(Files.readAllBytes(review.toPath()), StandardCharsets.UTF_8));
+        assertNull(new ServerNames(new SqliteServerNames(db)).find(first));
+    }
+
+    @Test
+    public void equipmentPreviewUsesBothImportedNamesAndRefreshesAfterRemoval() throws Exception {
+        approve(prepareReview());
+        assertEquals(second, open().find("Jack_2").id);
+        File shared = equipment("JACK.tf");
+        File assigned = equipment("jack_2.tfback");
+        JsonArray groups = previewEquipment().getAsJsonArray("legacy");
+        assertEquals(
+            "ambiguous",
+            groups.get(0)
+                .getAsJsonObject()
+                .get("status")
+                .getAsString());
+        JsonObject single = groups.get(1)
+            .getAsJsonObject();
+        assertEquals(
+            "unverified",
+            single.get("status")
+                .getAsString());
+        assertEquals(
+            second.toString(),
+            single.getAsJsonArray("candidates")
+                .get(0)
+                .getAsString());
+        Files.delete(shared.toPath());
+        Files.delete(assigned.toPath());
+        assertEquals(
+            0,
+            previewEquipment().getAsJsonArray("legacy")
+                .size());
+        assertFalse(review.exists());
+    }
+
+    @Test
+    public void orphanFilesAndCacheLookupsCannotTriggerMigration() throws Exception {
+        cachedTwins();
+        equipment("Jack.tfback");
+        equipment(first + ".baub");
+        equipment("1-1-1-1-1.tf");
+        equipment("Jack.tf.tmp");
+        JsonObject report = previewEquipment();
+        assertEquals(
+            2,
+            report.getAsJsonArray("legacy")
+                .size());
+        for (JsonElement group : report.getAsJsonArray("legacy")) assertEquals(
+            "unmatched",
+            group.getAsJsonObject()
+                .get("status")
+                .getAsString());
+        assertEquals(
+            first + ".baub",
+            report.getAsJsonArray("unknownUuidFiles")
+                .get(0)
+                .getAsString());
+        assertNull(open().find(first));
+        assertFalse(review.exists());
+    }
+
+    @Test
+    public void previewReportsFailureIfTheEquipmentReportCannotBeReplaced() throws Exception {
+        Files.createDirectory(new File(state, "server-equipment-review.json").toPath());
+        assertThrows(java.io.IOException.class, this::previewEquipment);
+        assertNull(open().find(first));
+        assertFalse(review.exists());
+    }
+
     @Test
     public void changedProviderEndpointRequiresFreshReview() throws Exception {
         approve(prepareReview());

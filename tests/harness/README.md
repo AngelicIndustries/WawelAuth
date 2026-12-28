@@ -171,9 +171,14 @@ for the refused UUID.
 
 Alternatively, `--legacy-review` removes only the two disposable assignments
 after the first shutdown. Player files and provider bindings remain. Run the
-operator preview in legacy mode, then enable the directory. The client must see the pending review message. The replay approves the two
-names by UUID in `config/wawelauth/data/server-names-review.json`, restarts
-and checks both assignments before the players rejoin in reverse order.
+operator preview in legacy mode, then enable the directory. The client must
+see the pending review message. The replay approves both names by UUID in
+`config/wawelauth/data/server-names-review.json`, restarts and checks both
+assignments before the players rejoin in reverse order. Before and after
+import, the equipment preview must flag an orphan Twilight Forest backup
+and a conflicting Baubles UUID backup in `server-equipment-review.json`.
+Both UUIDs must appear for the shared name after import. The fixture checks
+file preservation without loading either mod.
 The original `collisions.py` tests an existing config without `uniquePlayerNames`.
 
 ## Better Questing parties and GTNHLib teams

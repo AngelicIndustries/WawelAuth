@@ -51,6 +51,24 @@ def approve_review(report, ids, names):
     report["approved"] = True
 
 
+def preview_equipment(primary, ids, imported):
+    output = primary.db.parent / "server-equipment-review.json"
+    before = len(read(primary.log))
+    primary.console("wawelauth names preview")
+    wait(lambda: "server-equipment-review.json" in read(primary.log)[before:],
+         "operator equipment preview", primary.process, 10)
+    report = json.loads(output.read_text())
+    groups = {tuple(row["files"]): row for row in report["legacy"]}
+    require(len(groups) == 2 and not report["unknownUuidFiles"], "unexpected equipment files")
+    require(groups[("Orphan.tfback",)]["status"] == "unmatched", "orphan backup claimed")
+    row = groups[(NAME + ".baub", NAME + ".baubback")]
+    require(row["existingUuidFiles"] == [ids[LOCAL] + ".baubback"], "incorrect UUID backup conflict")
+    if imported:
+        require(row["status"] == "ambiguous" and set(row["candidates"]) == set(ids.values()),
+                "imported twins did not both match the legacy name")
+    print("Equipment preview verified", "after import" if imported else "before approval")
+
+
 def review_legacy(primary, actor, ids, names):
     # Simulate a pre-directory snapshot on this disposable world. Keep both player files and issuer bindings.
     require(all(player_file(primary, uid).is_file() for uid in ids.values()), "missing legacy player data")
@@ -59,14 +77,19 @@ def review_legacy(primary, actor, ids, names):
                                  [(uid, names[issuer]) for issuer, uid in ids.items()])
         require(deleted.rowcount == 2, "expected two fixture names")
     path = primary.db.parent / "server-names-review.json"
+    players = player_file(primary, ids[LOCAL]).parent
+    equipment = {}
+    for name in (NAME + ".baub", NAME + ".baubback", ids[LOCAL] + ".baubback", "Orphan.tfback"):
+        equipment[players / name] = name.encode("ascii")
+        (players / name).write_bytes(equipment[players / name])
     # An operator can prepare the file while legacy name handling is still active.
     settings = primary.db.parent.parent / "server.json"
     enabled = settings.read_text()
     settings.write_text(json.dumps({**json.loads(enabled), "uniquePlayerNames": False}))
     with primary.running("preview"):
         require(not path.exists(), "legacy mode started a migration")
-        primary.console("wawelauth names preview")
-        wait(lambda: path.is_file(), "operator name preview", primary.process, 10)
+        preview_equipment(primary, ids, imported=False)
+        require(path.is_file(), "missing operator name preview")
         require(not assignments(primary), "preview changed the directory")
     settings.write_text(enabled)
     with primary.running(2):
@@ -78,6 +101,7 @@ def review_legacy(primary, actor, ids, names):
     approve_review(report, ids, names)
     path.write_text(json.dumps(report))
     print("Legacy login held for review, both assignments approved by UUID")
+    return equipment
 
 
 def paired_servers(root, args, first, dist):
@@ -121,13 +145,15 @@ def replay(root, args, first, dist):
             # Crucible's whitelist command changes runtime state without reliably updating server.properties.
             settings.write_text(properties + ("white-list=true\n" if generation == 1 else "white-list=false\n"))
             if generation == 3:
-                review_legacy(primary, clients[suffix], ids, names)
+                equipment = review_legacy(primary, clients[suffix], ids, names)
             with primary.running(generation):
                 if args.automatic_scores and generation == 1:
                     automatic_scores.setup(primary)
                 if generation == 3:
                     expected = {names[k]: ids[k] for k in clients}
                     require(assignments(primary) == expected, "approved names missing before rejoin")
+                    preview_equipment(primary, ids, imported=True)
+                    require(not (primary.db.parent / "server-names-review.json").exists(), "review reopened")
                 if generation == 1:
                     clients[LOCAL if plain else OTHER] = peers.enter_context(
                         client(root / "second", args, primary.port if plain else None))
@@ -207,6 +233,8 @@ def replay(root, args, first, dist):
                     automatic_scores.exercise(primary, clients, ids, owner, suffix, generation)
                 for issuer in order:
                     leave(clients[issuer], primary, names[issuer])
+        if args.legacy_review:
+            require(all(path.read_bytes() == data for path, data in equipment.items()), "equipment changed")
         if args.automatic_scores:
             automatic_scores.legacy_round_trip(primary, clients, ids, owner, suffix)
 

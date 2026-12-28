@@ -108,7 +108,7 @@ final class LegacyPlayerFiles {
         return parseId(name.substring(0, name.length() - 4));
     }
 
-    private static UUID parseId(String value) {
+    static UUID parseId(String value) {
         if (value == null || (value.length() != 36 && value.length() != 32)) return null;
         try {
             UUID id = UUIDTypeAdapter.fromString(value);
