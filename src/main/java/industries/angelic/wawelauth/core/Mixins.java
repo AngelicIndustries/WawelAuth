@@ -106,6 +106,10 @@ public enum Mixins implements IMixins {
     OPENBLOCKS(new MixinBuilder("OpenBlocks' graves belong to player IDs").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.OPENBLOCKS)
         .addCommonMixins("openblocks.MixinTileEntityGrave")),
+    OPENBLOCKS_DEATH(new MixinBuilder("Capture grave IDs from GTNH OpenBlocks death snapshots").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.OPENBLOCKS)
+        .addRequiredMod(TargetMod.OPENBLOCKS_SNAPSHOT)
+        .addServerMixins("openblocks.MixinGraveCallable")),
     DIMENSIONAL_DOORS(new MixinBuilder("name@provider in Dimensional Doors' /dd-tp").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.DIMENSIONAL_DOORS)
         .addServerMixins("dimdoors.MixinCommandTeleportPlayer")),

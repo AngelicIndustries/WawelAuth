@@ -22,6 +22,7 @@ public enum TargetMod implements ITargetMod {
     /** Found by class, as older versions have no teams. */
     GTNHLIB_TEAMS(new TargetModBuilder().setTargetClass("com.gtnewhorizon.gtnhlib.teams.TeamCommandsUtils")),
     OPENBLOCKS(new TargetModBuilder().setTargetClass("openblocks.common.tileentity.TileEntityGrave")),
+    OPENBLOCKS_SNAPSHOT(new TargetModBuilder().setTargetClass("openblocks.common.GraveInventorySnapshot")),
     OPENMODS(new TargetModBuilder().setTargetClass("openmods.utils.CommandUtils")),
     /** Found by class too, as some builds use the mod ID ServerUtilities. */
     SERVER_UTILITIES(new TargetModBuilder().setModId("serverutilities")

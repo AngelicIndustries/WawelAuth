@@ -193,6 +193,28 @@ demote and kick. It then operates the Better Questing party buttons at
 match its portrait UUID and show the full server name on hover. Both clients
 must agree on membership after a kick, a second invite and a voluntary exit.
 
+## OpenBlocks graves
+
+Use the Forge arguments and McHarness with `probe/server/GraveProbe.java`.
+Set `DEPS` to a directory with one production jar each for GTNHLib,
+ModularUI 2 and UniMixins. The runner checks the OpenBlocks and OpenModsLib
+jar digests. Run once per OpenBlocks build (1.12.22-GTNH or 1.13.6-GTNH)
+with OpenModsLib 0.10.15.
+
+```sh
+python3 -Bu tests/harness/graves.py "$@" --dependencies "$DEPS" \
+  --openblocks "$OPENBLOCKS_JAR" --openmods "$OPENMODS_JAR"
+```
+
+This server-only replay uses Forge fake players. It places a grave with a
+diamond through OpenBlocks' death task, saves the world, then checks who
+can recover the item after restart. The three digits represent the owner,
+the same UUID renamed, and a different UUID with the original name. Expect
+`owned=110 historical=000 blank=000`. Add `--wa-disabled` for the original
+placement and ownership checks with WA's server module off. To test an
+upgrade, start with 1.12.22 and add `--upgrade-to "$OPENBLOCKS_1136_JAR"`.
+Only the temporary server changes versions.
+
 ## Cleanup and limits
 
 Each run gets a temporary McHarness root, game homes, databases, world, logs,
