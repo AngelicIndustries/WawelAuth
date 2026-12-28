@@ -246,7 +246,7 @@ class Client:
 
         reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
                      self.process, 90 if action.startswith("open ") or action == "signin" else 20)
-        queries = {"observe", "status", "pick", "markers", "source", "team", "skin", "score", "signinstate", "providerstate", "disconnect"}
+        queries = {"observe", "status", "pick", "markers", "equipment", "source", "team", "skin", "score", "signinstate", "providerstate", "disconnect"}
         party_query = action in {"party team", "party members", "party invites", "party rows"}
         require(action.split()[0] in queries or party_query or reply == "ok", "unexpected receipt")
         return reply

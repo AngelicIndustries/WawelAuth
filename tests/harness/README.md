@@ -232,6 +232,52 @@ placement and ownership checks with WA's server module off. To test an
 upgrade, start with 1.12.22 and add `--upgrade-to "$OPENBLOCKS_1136_JAR"`.
 Only the temporary server changes versions.
 
+## Twilight Forest Charm of Keeping
+
+Use the same Forge arguments and `DEPS` as for graves, with McHarness
+`probe/server/KeepingProbe.java`. The runner checks the release jars for
+Twilight Forest 2.8.8 or 2.8.10 and optionally BaublesExpanded 2.3.2-GTNH.
+
+```sh
+python3 -Bu tests/harness/twilight.py "$@" --dependencies "$DEPS" \
+  --twilight "$TWILIGHT_JAR" --baubles "$BAUBLES_JAR"
+```
+
+The probe calls Twilight Forest's event handlers with Forge fake players.
+Each triple checks a different UUID, the owner and a repeat respawn. Each
+pair tracks a diamond and an equipped Charm of Life. After a name change
+expect `reuse=00/11/00`. Another player's logout must leave both items
+intact. The owner's logout clears the pending main inventory in both
+releases, so expect `logout=00/01/00`.
+
+The restart checks saved equipment separately, using primary and backup
+files and valid name-only records. Omit `--baubles` to test just the diamond
+without the optional mod. Add `--wa-disabled` for native behavior.
+For a version check use Twilight Forest 2.7.45 without Baubles and add
+`--version-control`. WA stays active and the test expects the original
+name-based transfer on this unsupported build.
+
+## BaublesExpanded equipment
+
+Use Forge 1614, the BaublesExpanded 2.3.2-GTNH release and McHarness with
+`probe/server/BaublesProbe.java` and the `equipment` client query.
+
+```sh
+python3 -Bu tests/harness/baubles.py "$@" --baubles "$BAUBLES_JAR"
+```
+
+One client alternates between two local issuers. The server probe reads
+slot zero after load, then seeds a diamond or emerald before the initial
+equipment packet. The client checks what arrived. Three starts cover
+distinct names, shared names and a return to distinct names. The final
+start loads one player from backup. Valid name-only files must stay
+untouched, including when the new player has no UUID file yet.
+
+For just the cache checks, add `--cache-only "$DEPS"` with the dependencies
+described under OpenBlocks. The probe tests clearing, replacing and
+rebinding inventories using Forge fake players. Add `--wa-disabled` to
+that command to check the original name-based behavior.
+
 ## Cleanup and limits
 
 Each run gets a temporary McHarness root, game homes, databases, world, logs,

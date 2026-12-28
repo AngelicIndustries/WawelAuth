@@ -2,11 +2,10 @@
 import hashlib
 from pathlib import Path
 import shutil
-import socket
-import subprocess
 import tempfile
 
-from forge import FORGE, FORGE_1614, HOST, Server, arguments, prepare_server, read, require, wait
+from dedicated import prepare_probe
+from forge import FORGE_1614, arguments, read, require, wait
 
 BUILDS = {
     "bf7dc845b023e72ea6df24b70557cd42d6f3df91c5bc978d2561c711c963cb52": "1.12.22",
@@ -23,37 +22,6 @@ def expected(step, version):
     return f"{step} stored=true owned=110 historical=000 blank=000"
 
 
-def prepare(root, args):
-    # Reuse Forge's private world setup without creating a client or copying a modpack.
-    mods = root / "mods"
-    mods.mkdir()
-    sources = [args.wa, args.angel]
-    for pattern in ("gtnhlib-*.jar", "modularui2-*.jar", "*unimixins-all*.jar"):
-        jar, = args.dependencies.glob(pattern)
-        sources.append(jar)
-    for source in sources:
-        (mods / source.name).symlink_to(source)
-    cache = args.dependencies.parent / "falsepattern"
-    if cache.is_dir():
-        (root / "falsepattern").symlink_to(cache, target_is_directory=True)
-    with socket.socket() as sock:
-        sock.bind((HOST, 0))
-        port = sock.getsockname()[1]
-    mode = "disabled" if args.wa_disabled else "local"
-    server = Server(root / "primary", args.java, port, mode)
-    prepare_server(args.runtime, server.root, port, mods, mode)
-    target = server.root / "mods"
-    for mod in (args.openblocks, args.openmods):
-        shutil.copyfile(mod, target / mod.name)
-    classes = root / "classes"
-    classes.mkdir()
-    source = args.mcharness / "probe/server/GraveProbe.java"
-    subprocess.run(["javac", "--release", "8", "-proc:none", "-cp", args.runtime / FORGE,
-                    "-d", classes, source], check=True)
-    subprocess.run(["jar", "cf", target / "grave-probe.jar", "-C", classes, "."], check=True)
-    return server
-
-
 def replay(args):
     require(args.server == "forge", "the dedicated grave probe requires Forge 1614")
     FORGE_1614.verify(args.runtime)
@@ -65,7 +33,7 @@ def replay(args):
     require(hashlib.sha256(args.openmods.read_bytes()).hexdigest() == OPENMODS, "expected OpenModsLib 0.10.15")
     with tempfile.TemporaryDirectory(prefix="wa-graves-") as tmp:
         root = Path(tmp).resolve()
-        server = prepare(root, args)
+        server = prepare_probe(root, args, "GraveProbe", (args.openblocks, args.openmods))
         steps = ("control",) if args.wa_disabled else ("place", "reload")
         for generation, step in enumerate(steps, 1):
             if step == "reload" and args.upgrade_to:

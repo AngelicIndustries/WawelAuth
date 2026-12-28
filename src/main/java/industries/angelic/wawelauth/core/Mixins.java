@@ -110,6 +110,15 @@ public enum Mixins implements IMixins {
         .addRequiredMod(TargetMod.OPENBLOCKS)
         .addRequiredMod(TargetMod.OPENBLOCKS_SNAPSHOT)
         .addServerMixins("openblocks.MixinGraveCallable")),
+    BAUBLES_EXPANDED(new MixinBuilder("Baubles equipment and player files by UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.BAUBLES_EXPANDED)
+        .addServerMixins("baubles.MixinPlayerHandler", "baubles.MixinEventHandlerEntity")),
+    TWILIGHT_KEEPING(new MixinBuilder("Twilight Forest Charm of Keeping recovery by player ID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.TWILIGHT_KEEPING)
+        .addServerMixins(
+            "twilightforest.MixinTFEventListener",
+            "twilightforest.MixinTFPlayerHandler",
+            "twilightforest.MixinTFBaublesIntegration")),
     DIMENSIONAL_DOORS(new MixinBuilder("name@provider in Dimensional Doors' /dd-tp").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.DIMENSIONAL_DOORS)
         .addServerMixins("dimdoors.MixinCommandTeleportPlayer")),
