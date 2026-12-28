@@ -1,0 +1,344 @@
+"""Opt-in Forge controls for stock, disabled and local auth. All profiles, worlds, settings and game logs are disposable."""
+import argparse
+from contextlib import closing, contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import sqlite3
+import socket
+import subprocess
+import tempfile
+import time
+import uuid
+
+FORGE = "forge-1.7.10-10.13.4.1614-1.7.10-universal.jar"
+GAME = "minecraft_server.1.7.10.jar"
+HOST = "127.0.0.1"
+REMINDERS = {"OFF": [], "SIGN_IN": ["sign in"], "REGISTER": ["register"]}
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def read(path):
+    return path.read_text(errors="replace") if path.is_file() else ""
+
+
+def wait(check, description, process, seconds=40):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = check()
+        if value:
+            return value
+        require(process.poll() is None, "process exited during " + description)
+        time.sleep(0.2)
+    raise TimeoutError(description)
+
+
+def environment(root):
+    env = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "USER": os.environ.get("USER", "fixture")}
+    for key, folder in [("HOME", "home"), ("TMPDIR", "tmp"), ("XDG_CONFIG_HOME", "config"),
+                        ("XDG_CACHE_HOME", "cache"), ("XDG_DATA_HOME", "data")]:
+        path = root / folder
+        path.mkdir(mode=0o700, exist_ok=True)
+        env[key] = str(path)
+    return env
+
+
+def private_game(root, game):
+    config = game / "config/wawelauth"
+    require(config.resolve() == config and config.is_relative_to(root), "linked game config")
+    config.mkdir(parents=True, exist_ok=True)
+    with (config / "local.json").open("x") as f:
+        json.dump({"useOsConfigDir": False}, f)
+
+
+def preflight(root, game):
+    config = game / "config/wawelauth"
+    local = config / "local.json"
+    for path in [game, local, config / "client/accounts.db", config / "data/wawelauth.db",
+                 game / "servers.dat", root / "home", root / "tmp"]:
+        require(path.is_relative_to(root) and path.resolve() == path and
+                (not path.exists() or path.stat().st_nlink == 1 or path.is_dir()), "unsafe fixture path")
+    require(json.loads(local.read_text())["useOsConfigDir"] is False, "shared account store enabled")
+
+
+def stop_group(process):
+    # run.sh starts the display, launcher and game in its own process group.
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            break
+        time.sleep(1)
+        process.poll()
+    process.wait(timeout=10)
+
+
+def offline_uuid(name):
+    digest = hashlib.md5(("OfflinePlayer:" + name).encode(), usedforsecurity=False).digest()
+    return str(uuid.UUID(bytes=digest, version=3))
+
+
+def prepare_server(runtime, server, port, mods, mode):
+    local = mode == "local"
+    require("eula=true" in read(runtime / "eula.txt").splitlines(), "use an EULA-accepted Forge installation")
+    server.mkdir()
+    for filename in (GAME, FORGE, "eula.txt"):
+        shutil.copyfile(runtime / filename, server / filename)
+    for jar in (runtime / "libraries").rglob("*.jar"):
+        dest = server / jar.relative_to(runtime)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(jar, dest)
+    (server / "server.properties").write_text(
+        f"server-ip={HOST}\nserver-port={port}\nonline-mode={str(local).lower()}\nlevel-type=FLAT\nlevel-seed=913\n"
+        "snooper-enabled=false\nview-distance=3\nspawn-protection=0\nspawn-monsters=false\n"
+        "spawn-animals=false\nspawn-npcs=false\nenable-query=false\nenable-rcon=false\nmotd=WA fixture\n")
+    private_game(server, server)
+    if mode != "stock":
+        if (mods.parent / "falsepattern").is_dir():
+            shutil.copytree(mods.parent / "falsepattern", server / "falsepattern")
+        target = server / "mods"
+        target.mkdir()
+        for pattern in ("wawelauth-*.jar", "angellib-*.jar", "gtnhlib-*.jar", "modularui2-*.jar", "*unimixins-all*.jar"):
+            jar, = mods.glob(pattern)
+            shutil.copyfile(jar, target / jar.name)
+        cfg = server / "config/wawelauth"
+        (cfg / "server.json").write_text(json.dumps({
+            "wawelAuthEnabled": local, "enableLocalAuth": local, "enablePublicPage": False,
+            "enablePublicInfoApi": False, "publicBaseUrl": f"http://{HOST}:{port}/",
+            "registration": {"policy": "OPEN"}, "admin": {"enabled": False},
+        }))
+        (cfg / "fallback-servers.json").write_text('{"fallbackServers":[]}')
+
+
+class Server:
+    def __init__(self, root, java, port, mode):
+        self.profiles = {}
+        self.mode = mode
+        self.expected_ping = "local" if mode == "local" else "stock"
+        self.db = root / "config/wawelauth/data/wawelauth.db"
+        self.root, self.java, self.port = root, java, port
+
+    def identity(self, name):
+        if self.mode != "local":
+            return offline_uuid(name)
+        with closing(sqlite3.connect(self.db.as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute("select uuid from profiles where name = ?", (name,)).fetchall()
+        require(len(rows) == 1, "missing or ambiguous profile " + name)
+        identity = str(uuid.UUID(rows[0][0]))
+        require(self.profiles.setdefault(name, identity) == identity, "profile changed for " + name)
+        require(len(set(self.profiles.values())) == len(self.profiles), "profiles share one UUID")
+        return identity
+
+    @contextmanager
+    def running(self, generation):
+        self.log = self.root / f"forge-{generation}.log"
+        env = environment(self.root)
+        preflight(self.root, self.root)
+        cmd = [self.java, "-Xmx1024m", "-Duser.home=" + env["HOME"], "-Djava.io.tmpdir=" + env["TMPDIR"],
+               "-jar", FORGE, "nogui"]
+        with self.log.open("w") as out:
+            self.process = subprocess.Popen(cmd, cwd=self.root, env=env, start_new_session=True,
+                                            stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, text=True)
+        try:
+            wait(lambda: 'Done (' in read(self.log), "Forge readiness", self.process, 100)
+            require(f"Starting Minecraft server on {HOST}:{self.port}" in read(self.log), "missing loopback bind evidence")
+            if self.mode == "disabled":
+                wait(lambda: "Wawel Auth's server module is off" in read(self.log), "disabled WA", self.process)
+                require(not self.db.exists(), "disabled server initialized WA database")
+            elif self.mode == "local":
+                wait(lambda: "WawelAuth server module started." in read(self.log), "WA readiness", self.process)
+                require(f"SQLite database initialized at {self.db}" in read(self.log), "wrong server database")
+            print(f"Forge {self.mode} generation {generation} ready")
+            yield self
+        finally:
+            try:
+                if self.process.poll() is None:
+                    self.console("stop")
+                    self.process.wait(timeout=30)
+            finally:
+                self.process.stdin.close()
+                stop_group(self.process)
+        require(self.process.returncode == 0 and "Saving worlds" in read(self.log), "unclean server shutdown")
+
+    def console(self, line):
+        self.process.stdin.write(line + "\n")
+        self.process.stdin.flush()
+
+
+class Client:
+    def __init__(self, instance, proc):
+        self.game = instance / "run/client-java25"
+        self.queue = self.game / "harness/commands"
+        self.log = self.game / "harness/log.txt"
+        self.process = proc
+        self.counter = 0
+        wait(lambda: "staying at the main menu" in read(self.log), "client menu", proc, 240)
+        self.output, = (instance / "logs").glob("run*.log")
+        expected = self.game / "config/wawelauth/client/accounts.db"
+        require(f"SQLite database initialized at {expected}" in read(self.output), "wrong client database")
+
+    def append(self, action):
+        with self.queue.open("a") as f:
+            f.write(action + "\n")
+
+    def action(self, action):
+        self.counter += 1
+        self.append(f"waforge {self.counter} {action}")
+
+        reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
+                     self.process, 90 if action.startswith("open ") else 20)
+        require(action in ("observe", "status", "pick") or reply == "ok", "unexpected receipt")
+        return reply
+
+    def expect(self, name, marker, identity):
+        wanted = f"player {name} {identity} {marker}"
+
+        wait(lambda: player_ready(self.action("observe"), wanted), "client " + wanted, self.process)
+
+
+def receipt(log, seq):
+    require(not re.search(r"^\d+ (?:failed|tick failed|unknown)", log, re.M), f"probe error at action {seq}")
+    replies = re.findall(rf"^\d+ wa {seq} (.+)\n", log, re.M)
+    require(len(replies) <= 1, f"duplicate receipt for action {seq}")
+    return replies[0] if replies else None
+
+
+def player_ready(state, wanted):
+    require(state in ("absent", wanted, wanted.rsplit(" ", 1)[0] + " 0"), "wrong identity or XP: " + state)
+    return state == wanted
+
+
+@contextmanager
+def client(root, args):
+    tools = root / "tools"
+    scripts = tools / "scripts"
+    scripts.mkdir(parents=True)
+    for file in ("scratch.py", "new-instance.sh", "build-probe.sh", "run.sh"):
+        shutil.copy(args.mcharness / "scripts" / file, scripts)
+    shutil.copytree(args.mcharness / "probe/src", tools / "probe/src")
+    require((tools / "probe/src/harness/WawelAuthVerbs.java").is_file(), "missing McHarness WA verbs")
+    base = {"HOME": str(Path.home()), "PATH": os.environ["PATH"], "MC_HARNESS_HOME": str(root / "mc"),
+            "MODPACKCI_HOME": os.environ.get("MODPACKCI_HOME", str(Path.home() / ".modpackci"))}
+    scratch = scripts / "scratch.py"
+    install = [scratch, "new", "wa-forge", "--bare", f"{args.wa},{args.angel}",
+               "--with", "unimixins,gtnhlib,modularui2"]
+    setup = subprocess.Popen(install, env=base, text=True, stdout=subprocess.PIPE, start_new_session=True)
+    try:
+        output, _ = setup.communicate(timeout=150)
+        name = output.strip()
+        require(setup.returncode == 0 and re.fullmatch(r"scratch-wa-forge-[0-9a-f]{16}", name), "setup failed")
+    finally:
+        stop_group(setup)
+    instance = root / "mc/instances" / name
+    try:
+        game = instance / "run/client-java25"
+        env = {**base, **environment(instance)}
+        private_game(instance, game)
+        for marker in ("menu", "wa-fixture"):
+            (game / "harness" / marker).touch()
+        cfg = instance / "modpack-local.ini"
+        settings = cfg.read_text().splitlines()
+        indices = [i for i, line in enumerate(settings) if line.startswith("java25JvmArgs = ")]
+        require(len(indices) == 1, "expected one client JVM configuration")
+        settings[indices[0]] += (f" -Dwawelauth.vanillaPicker=true -Duser.home={instance}/home"
+                                 f" -Djava.io.tmpdir={instance}/tmp")
+        cfg.write_text("\n".join(settings) + "\n")
+        preflight(instance, game)
+        require(not (game / "config/wawelauth/client/accounts.db").exists(), "client store not fresh")
+        commands = root / "commands"
+        commands.write_text("")
+        with (root / "client.log").open("w") as log:
+            proc = subprocess.Popen([scripts / "run.sh", name, commands], env=env, start_new_session=True,
+                                    stdout=log, stderr=subprocess.STDOUT)
+        try:
+            actor = Client(instance, proc)
+            print("Private client ready")
+            yield actor
+        finally:
+            try:
+                if proc.poll() is None:
+                    with (game / "harness/commands").open("a") as f:
+                        f.write("quit\n")
+                    proc.wait(timeout=80)
+            finally:
+                stop_group(proc)
+        receipt(read(actor.log), actor.counter)
+        require(proc.returncode == 0 and re.search(r"^\d+ quit$", read(actor.log), re.M), "missing client quit")
+    finally:
+        subprocess.run([scratch, "finish", name], env=base, check=True, timeout=45)
+
+
+def check_reminders(chat, mode):
+    reminders = re.findall(r"\[CHAT\] \[Wawel Auth\] Follow this server's instructions to (.+?)\.", chat)
+    require(reminders == REMINDERS[mode], f"expected {mode}, observed reminders {reminders}")
+
+
+def attempt(c, server, name, mode, before, award=None):
+    start = len(read(server.log))
+    chat = len(read(c.output))
+    c.action(f"ping {server.port}")
+    wait(lambda: c.action("status") == server.expected_ping, "server ping", c.process, 12)
+    c.action(f"open {name} {mode} {server.expected_ping}")
+    identity = server.identity(name)
+    require(c.action("pick") == identity, "saved profile UUID differs from server for " + name)
+    c.action("join")
+    wait(lambda: name + " joined the game" in read(server.log)[start:], "server admission " + name, server.process)
+    c.expect(name, before, identity)
+    if f"Unable to find team for player {identity}" in read(server.log)[start:]:
+        print(f"Warning: GTNHLib reported no team for {name}")
+    if award:
+        server.console(f"xp {award}L {name}")
+        c.expect(name, award, identity)
+    c.action("leave")
+    wait(lambda: name + " left the game" in read(server.log)[start:], "server logout " + name, server.process)
+    require(c.action("observe") == "absent", "client still connected")
+    check_reminders(read(c.output)[chat:], mode)
+    print(f"Verified {name} {identity} {mode}, XP {before} -> {award or before}")
+
+
+def run(args):
+    for source in (args.wa, args.angel):
+        require(source.is_file() and not re.search(r"[,@\s]", str(source)), "expected a simple mod jar path")
+    with tempfile.TemporaryDirectory(prefix="wa-forge-test-") as temp:
+        root = Path(temp).resolve()
+        require(not re.search(r"[\s,]", str(root)), "use a simple temporary path")
+        with client(root, args) as c:
+            with socket.socket() as sock:
+                sock.bind((HOST, 0))
+                port = sock.getsockname()[1]
+            server = Server(root / "server", args.java, port, args.mode)
+            prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode)
+            with server.running(1):
+                attempt(c, server, "WaAlpha", "SIGN_IN", 0, 7)
+                attempt(c, server, "WaBeta", "OFF", 0, 19)
+            for name in ("WaAlpha", "WaBeta"):
+                require((server.root / "world/playerdata" / (server.identity(name) + ".dat")).is_file(), "missing " + name)
+            with server.running(2):
+                attempt(c, server, "WaAlpha", "REGISTER", 7)
+                attempt(c, server, "WaBeta", "SIGN_IN", 19)
+    require(not root.exists(), "scratch directory retained")
+    print(f"PASS: {server.mode} Forge control and cleanup")
+
+
+def terminate(signum, frame):
+    raise SystemExit(128 + signum)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("mcharness", "runtime", "wa", "angel", "java"):
+        parser.add_argument("--" + option, required=True, type=lambda s: Path(s).resolve(strict=True))
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--local-auth", dest="mode", action="store_const", const="local")
+    modes.add_argument("--wa-disabled", dest="mode", action="store_const", const="disabled")
+    parser.set_defaults(mode="stock")
+    signal.signal(signal.SIGTERM, terminate)
+    run(parser.parse_args())
