@@ -74,7 +74,14 @@ public class Config {
         dataConfigDir = ensureDirectory(resolveDataConfigDir(localConfig.isUseOsConfigDir()));
 
         try {
-            serverConfig = JsonConfigIO.load(new File(dataConfigDir, SERVER_CONFIG_FILE), ServerConfig.class);
+            File serverFile = new File(dataConfigDir, SERVER_CONFIG_FILE);
+            if (!serverFile.exists()) {
+                serverConfig = new ServerConfig();
+                serverConfig.setUniquePlayerNames(true);
+                JsonConfigIO.save(serverFile, serverConfig);
+            } else {
+                serverConfig = JsonConfigIO.load(serverFile, ServerConfig.class);
+            }
 
             // Load fallback servers from separate file. Seed from bundled default if missing.
             File fallbackFile = new File(dataConfigDir, FALLBACK_SERVERS_CONFIG_FILE);

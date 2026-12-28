@@ -15,6 +15,7 @@ import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.util.ProfileNameLookup;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /**
  * Resolves whitelist lookups using explicit fallback provider selection:
@@ -48,7 +49,7 @@ public final class FallbackWhitelistLookup {
         if (isLocalProviderAlias(qualified.providerName)) {
             GameProfile localProfile = resolveLocalProfile(qualified.username);
             if (localProfile != null) {
-                return localProfile;
+                return ServerNameLookup.fromProvider(localProfile, "local");
             }
             WawelAuth.debug(
                 "Local whitelist lookup failed for username '" + qualified.username
@@ -69,7 +70,9 @@ public final class FallbackWhitelistLookup {
         }
 
         try {
-            return lookupProfileByName(qualified.username, fallback);
+            return ServerNameLookup.fromProvider(
+                lookupProfileByName(qualified.username, fallback),
+                ProviderEndpoint.configuredKey(fallback.getSessionServerUrl()));
         } catch (IOException e) {
             WawelAuth.LOG.warn(
                 "Whitelist provider lookup failed for '{}@{}': {}",

@@ -13,7 +13,6 @@ import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import industries.angelic.wawelauth.common.ServerTaskScheduler;
-import industries.angelic.wawelauth.wawelserver.LocalSessionVerifier;
 import industries.angelic.wawelauth.wawelserver.ServerNameLookup;
 import io.netty.buffer.ByteBuf;
 
@@ -69,8 +68,7 @@ public class NameLookupPacket implements IMessage {
             ServerTaskScheduler.schedule(() -> {
                 if (player.playerNetServerHandler == null) return;
                 GameProfile profile = ServerNameLookup.known(name);
-                String sessionUrl = profile == null ? null
-                    : LocalSessionVerifier.getPlayerProviderSessionUrl(profile.getId());
+                String sessionUrl = profile == null ? null : ServerNameLookup.sessionFor(profile.getId());
                 PacketHandler.sendToPlayer(new NameLookupReplyPacket(name, profile, sessionUrl), player);
             });
             return null;

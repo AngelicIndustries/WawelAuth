@@ -1,0 +1,125 @@
+package industries.angelic.wawelauth.wawelcore.identity;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.UUID;
+
+/** One directory per server. Only admitted names survive a restart. */
+public final class ServerNames {
+
+    public interface Store {
+
+        Iterable<Entry> load();
+
+        void save(Entry entry, boolean firstAdmission);
+    }
+
+    public static final class Entry {
+
+        public final UUID id;
+        public final String issuer;
+        public final String original;
+        public final String name;
+
+        public Entry(UUID id, String issuer, String original, String name) {
+            this.id = Objects.requireNonNull(id);
+            this.issuer = Objects.requireNonNull(issuer);
+            this.original = Objects.requireNonNull(original);
+            this.name = Objects.requireNonNull(name);
+        }
+    }
+
+    /** The reservation object identifies one connection, including across retries for the same UUID. */
+    public final class Reservation {
+
+        public final Entry entry;
+        private boolean admitted;
+
+        private Reservation(Entry entry) {
+            this.entry = entry;
+        }
+
+        public void admit() {
+            synchronized (ServerNames.this) {
+                if (active.get(entry.id) != this || admitted) throw new IllegalStateException("Inactive reservation");
+                Entry previous = byId.get(entry.id);
+                if (previous == null || !previous.original.equals(entry.original)) {
+                    store.save(entry, previous == null);
+                    remember(entry);
+                }
+                admitted = true;
+                pending.remove(entry.name);
+            }
+        }
+
+        public void cancel() {
+            synchronized (ServerNames.this) {
+                if (!admitted && active.remove(entry.id, this)) pending.remove(entry.name);
+            }
+        }
+    }
+
+    private final Store store;
+    private final Map<UUID, Entry> byId = new HashMap<>();
+    private final Map<String, Entry> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    private final Map<UUID, Reservation> active = new HashMap<>();
+    private final Set<String> pending = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+
+    public ServerNames(Store store) {
+        this.store = store;
+        for (Entry entry : store.load()) remember(entry);
+    }
+
+    private void remember(Entry entry) {
+        byId.put(entry.id, entry);
+        byName.put(entry.name, entry);
+    }
+
+    public synchronized Entry find(String name) {
+        return name == null ? null : byName.get(name);
+    }
+
+    public synchronized Entry find(UUID id) {
+        return byId.get(id);
+    }
+
+    public synchronized void logout(UUID id) {
+        Reservation current = active.get(id);
+        if (current != null && current.admitted) active.remove(id);
+    }
+
+    /** A game UUID cannot represent two providers, even with different names. */
+    public synchronized Reservation reserve(UUID id, String issuer, String original) {
+        if (id == null || issuer == null
+            || issuer.isEmpty()
+            || original == null
+            || original.trim()
+                .isEmpty())
+            throw new IllegalArgumentException("Incomplete player identity");
+        if (active.containsKey(id)) throw new IllegalStateException("This profile is already connected.");
+        Entry previous = byId.get(id);
+        if (previous != null && !previous.issuer.equals(issuer))
+            throw new IllegalStateException("This profile UUID belongs to a different provider.");
+        String name = previous == null ? allocate(original) : previous.name;
+        Reservation reservation = new Reservation(new Entry(id, issuer, original, name));
+        active.put(id, reservation);
+        pending.add(name);
+        return reservation;
+    }
+
+    private String allocate(String original) {
+        for (int i = 1; i > 0; i++) {
+            String suffix = i == 1 ? "" : "_" + i;
+            int end = Math.min(original.length(), 16 - suffix.length());
+            if (Character.isHighSurrogate(original.charAt(end - 1))) end--;
+            String name = original.substring(0, end) + suffix;
+            if (!byName.containsKey(name) && !pending.contains(name)) return name;
+        }
+        throw new IllegalStateException("No available server name.");
+    }
+
+}

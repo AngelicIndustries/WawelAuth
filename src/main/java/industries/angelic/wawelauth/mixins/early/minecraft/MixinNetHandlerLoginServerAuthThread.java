@@ -2,7 +2,9 @@ package industries.angelic.wawelauth.mixins.early.minecraft;
 
 import net.minecraft.server.network.NetHandlerLoginServer;
 
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
@@ -23,6 +25,10 @@ import industries.angelic.wawelauth.wawelserver.LocalSessionVerifier;
 @Mixin(targets = "net.minecraft.server.network.NetHandlerLoginServer$1")
 public class MixinNetHandlerLoginServerAuthThread implements ServerPatchPlan.Login {
 
+    @Shadow(remap = false, aliases = { "this$0" })
+    @Final
+    private NetHandlerLoginServer field_151292_a;
+
     @Redirect(
         method = "run",
         at = @At(
@@ -34,7 +40,7 @@ public class MixinNetHandlerLoginServerAuthThread implements ServerPatchPlan.Log
     private GameProfile wawelauth$redirectHasJoined(MinecraftSessionService service, GameProfile profile,
         String serverId) throws AuthenticationUnavailableException {
         ServerPatches.executed(ServerPatchPlan.Hook.FORGE_LOGIN);
-        return LocalSessionVerifier.hasJoinedServer(profile, serverId, service);
+        return LocalSessionVerifier.hasJoinedServer(profile, serverId, service, field_151292_a.field_147333_a);
     }
 
     @Redirect(

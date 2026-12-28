@@ -28,11 +28,11 @@ public abstract class MixinCommandHandler {
         cancellable = true)
     private void wawelauth$completeProvider(ICommandSender sender, String input,
         CallbackInfoReturnable<List<String>> cir) {
-        String qualified = QualifiedNameCompletion.complete(sender, getCommands(), input);
-        if (qualified == null) return;
+        List<String> qualified = QualifiedNameCompletion.complete(sender, getCommands(), input);
+        if (qualified.isEmpty()) return;
         List<String> suggestions = cir.getReturnValue() == null ? new ArrayList<>()
             : new ArrayList<>(cir.getReturnValue());
-        if (!suggestions.contains(qualified)) suggestions.add(qualified);
+        for (String value : qualified) if (!suggestions.contains(value)) suggestions.add(value);
         cir.setReturnValue(suggestions);
     }
 }

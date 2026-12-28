@@ -36,6 +36,8 @@ public enum Mixins implements IMixins {
             "minecraft.MixinNetworkManagerGameplayProxy",
             "minecraft.MixinMinecraftSingleplayerAccount",
             "minecraft.MixinNetHandlerLoginClient",
+            "minecraft.AccessorLoginSuccess",
+            "minecraft.MixinPlayerControllerMP",
             "minecraft.MixinServerData",
             "minecraft.MixinServerListPersistence",
             "minecraft.MixinNetHandlerPlayClientJoinSync")),

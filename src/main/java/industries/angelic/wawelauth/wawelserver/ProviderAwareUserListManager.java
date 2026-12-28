@@ -147,7 +147,7 @@ public final class ProviderAwareUserListManager {
 
             String providerKey = resolveProviderKey(listType, profile, providerBindings, false);
             if (providerKey != null) {
-                addMatching(candidates, safePrefix, qualifiedName(profile, providerKey));
+                addMatching(candidates, safePrefix, ServerNameLookup.qualifiedName(profile, providerKey));
             } else if (ProviderQualifiedPlayerLookup.findOnlinePlayer(profile.getId()) != null) {
                 addMatching(candidates, safePrefix, profile.getName());
             }
@@ -215,7 +215,7 @@ public final class ProviderAwareUserListManager {
         Map<UUID, String> providerBindings = getProviderBindings(listType);
         for (GameProfile profile : getSavedProfiles(list)) {
             if (profile.getId() == null || profile.getName() == null
-                || !profile.getName()
+                || !ServerNameLookup.original(profile.getId(), profile.getName())
                     .equalsIgnoreCase(username)) {
                 continue;
             }
@@ -340,15 +340,6 @@ public final class ProviderAwareUserListManager {
     private static UserListProviderBindingDAO getProviderBindingDAO() {
         WawelServer server = WawelServer.instance();
         return server == null ? null : server.getUserListProviderBindingDAO();
-    }
-
-    private static String qualifiedName(GameProfile profile, String providerKey) {
-        String name = StringUtil.trimToNull(profile == null ? null : profile.getName());
-        String provider = StringUtil.trimToNull(providerKey);
-        if (name == null || provider == null) {
-            return null;
-        }
-        return name + "@" + provider;
     }
 
     private static void addMatching(LinkedHashSet<String> candidates, String prefix, String candidate) {

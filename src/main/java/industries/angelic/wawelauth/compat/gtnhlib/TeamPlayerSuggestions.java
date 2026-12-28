@@ -18,6 +18,7 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import industries.angelic.wawelauth.wawelserver.JoinedPlayerProviders;
 import industries.angelic.wawelauth.wawelserver.ProviderQualifiedPlayerLookup;
 import industries.angelic.wawelauth.wawelserver.QualifiedNameCompletion;
+import industries.angelic.wawelauth.wawelserver.ServerNameLookup;
 
 /** Which players GTNHLib's team commands suggest, and which names several of them share. */
 public final class TeamPlayerSuggestions {
@@ -48,7 +49,10 @@ public final class TeamPlayerSuggestions {
             if (shared || qualifyAll) {
                 if (remembered == null) remembered = JoinedPlayerProviders.all();
                 String provider = JoinedPlayerProviders.find(member.getKey(), remembered);
-                if (provider != null) suggest(builder, typed, quoteSpaces(name + "@" + provider));
+                if (provider != null) suggest(
+                    builder,
+                    typed,
+                    quoteSpaces(ServerNameLookup.original(member.getKey(), name) + "@" + provider));
             }
             if (!shared) suggest(builder, typed, name);
         }
@@ -71,8 +75,8 @@ public final class TeamPlayerSuggestions {
                         .stream()
                         .map(Suggestion::getText)
                         .collect(Collectors.toList());
-                    String qualified = QualifiedNameCompletion.completeOnline(typed, texts);
-                    if (qualified != null) builder.suggest(qualified);
+                    for (String qualified : QualifiedNameCompletion.completeOnline(typed, texts))
+                        builder.suggest(qualified);
                     return builder.build();
                 });
         };

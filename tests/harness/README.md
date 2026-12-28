@@ -135,6 +135,19 @@ no team on first join. Online assignment and removal must work. A second
 WaAlpha must be refused without disturbing the observer or creating a
 player file or provider binding for the rejected UUID.
 
+## Persistent server names
+
+Run `python3 -Bu tests/harness/server_names.py "$@"` with the Forge or Crucible
+arguments above. Add `--fallback-first` to give Zeta the first claim. Two WA
+clients connect together as WaTwin and WaTwin_2, then return in reverse order.
+The replay checks a refused admission, name bindings, UUIDs, tab and entity
+names, skin markers, teams, scores, XP and qualified command targets.
+
+Use `--observer-injector "$INJECTOR_JAR"` to reproduce the name mismatch on
+the renamed client without WA. This mode expects the legacy client's own
+entity to keep its launcher name. The original `collisions.py` still tests a
+server with `uniquePlayerNames` absent from an existing config.
+
 ## Cleanup and limits
 
 Each run gets a temporary McHarness root, game homes, databases, world, logs,

@@ -78,15 +78,14 @@ public final class ProviderAwareCommandResolver {
             return new ResolvedTarget(profile, providerKey);
         }
 
-        EntityPlayerMP online = ProviderQualifiedPlayerLookup.findOnlinePlayerByName(input);
-        if (online == null || online.getGameProfile() == null
-            || online.getGameProfile()
-                .getId() == null) {
-            throw new CommandException("wawelauth.commands.name_requires_online", input);
-        }
+        GameProfile profile = plainTarget(input);
+        return new ResolvedTarget(profile, ProviderAwareUserListManager.resolveKnownProviderKey(profile.getId()));
+    }
 
-        GameProfile profile = online.getGameProfile();
-        return new ResolvedTarget(profile, ProviderAwareUserListManager.resolveOnlineProviderKey(profile.getId()));
+    private static GameProfile plainTarget(String input) {
+        GameProfile profile = ServerNameLookup.onlineOrAssigned(input);
+        if (profile == null) throw new CommandException("wawelauth.commands.name_requires_online", input);
+        return profile;
     }
 
     private static GameProfile resolveExistingListTarget(String rawInput, UserList list,
@@ -124,17 +123,7 @@ public final class ProviderAwareCommandResolver {
             throw new CommandException("wawelauth.commands.list_entry_missing", listName, input);
         }
 
-        EntityPlayerMP online = ProviderQualifiedPlayerLookup.findOnlinePlayerByName(input);
-        if (online == null || online.getGameProfile() == null
-            || online.getGameProfile()
-                .getId() == null) {
-            throw new CommandException("wawelauth.commands.name_requires_online", input);
-        }
-
-        GameProfile saved = ProviderAwareUserListManager.findProfileByUuid(
-            list,
-            online.getGameProfile()
-                .getId());
+        GameProfile saved = ProviderAwareUserListManager.findProfileByUuid(list, plainTarget(input).getId());
         if (saved != null) {
             return saved;
         }
@@ -192,18 +181,9 @@ public final class ProviderAwareCommandResolver {
         String providerKey = profile == null ? null
             : ProviderAwareUserListManager.resolveOnlineProviderKey(profile.getId());
         if (providerKey != null) {
-            return qualifiedName(profile, providerKey);
+            return ServerNameLookup.qualifiedName(profile, providerKey);
         }
         return profile.getName();
-    }
-
-    private static String qualifiedName(GameProfile profile, String providerKey) {
-        String name = StringUtil.trimToNull(profile == null ? null : profile.getName());
-        String provider = StringUtil.trimToNull(providerKey);
-        if (name == null || provider == null) {
-            return null;
-        }
-        return name + "@" + provider;
     }
 
     private static void addMatching(LinkedHashSet<String> candidates, String prefix, String candidate) {

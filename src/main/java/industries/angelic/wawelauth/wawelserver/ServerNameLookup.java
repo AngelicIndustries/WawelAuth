@@ -5,6 +5,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -17,13 +18,18 @@ import net.minecraft.server.MinecraftServer;
 
 import com.mojang.authlib.GameProfile;
 
+import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.common.ServerTaskScheduler;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorPlayerProfileCache;
+import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
+import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /**
  * Which player a name without a UUID stands for, such as a player head's owner, by the rules of Wawel Auth's other
- * names. A plain name is one of this server's players: online, or in its user cache. The same name can belong to
+ * names. A plain name is one of this server's players: online, in the name directory or in the legacy user cache. The
+ * same name can belong to
  * different people at different providers, so it is never sent to Mojang or a provider. A qualified name,
  * {@code name@provider}, is looked up at that provider, off the server thread.
  */
@@ -48,19 +54,65 @@ public final class ServerNameLookup {
         return FallbackWhitelistLookup.isQualifiedProviderUsername(name);
     }
 
-    /** The server's player going by a plain name, online or in the user cache; null if none. Never blocks. */
+    /** The provider account name can differ from the player name seen in the world. */
+    public static String original(UUID id, String fallback) {
+        ServerNames names = WawelServer.names();
+        ServerNames.Entry entry = names == null ? null : names.find(id);
+        return entry == null ? fallback : entry.original;
+    }
+
+    static String qualifiedName(GameProfile profile, String provider) {
+        String original = original(profile.getId(), profile.getName());
+        return original == null || original.isEmpty() ? null : original + "@" + provider;
+    }
+
+    /** Resolve a verified upstream result to its game name without accepting another issuer's UUID. */
+    static GameProfile fromProvider(GameProfile profile, String issuer) {
+        ServerNames names = WawelServer.names();
+        if (profile == null || names == null) return profile;
+        ServerNames.Entry entry = names.find(profile.getId());
+        if (entry == null) return profile;
+        return entry.issuer.equals(issuer) ? new GameProfile(entry.id, entry.name) : null;
+    }
+
+    /** For offline skins only expose a provider still configured on this server. */
+    public static String sessionFor(UUID id) {
+        String online = LocalSessionVerifier.getPlayerProviderSessionUrl(id);
+        ServerNames names = WawelServer.names();
+        if (online != null || names == null) return online;
+        ServerNames.Entry entry = names.find(id);
+        if (entry == null) return null;
+        if ("local".equals(entry.issuer)) {
+            return Config.server()
+                .isLocalAuthEnabled() ? LocalSessionVerifier.resolveLocalSessionServerUrl() : null;
+        }
+        for (FallbackServer fallback : Config.server()
+            .getFallbackServers()) {
+            if (fallback != null && entry.issuer.equals(ProviderEndpoint.configuredKey(fallback.getSessionServerUrl())))
+                return entry.issuer;
+        }
+        return null;
+    }
+
+    /** Plain command targets must be online or have a persistent assignment. Never consult the vanilla user cache. */
+    public static GameProfile onlineOrAssigned(String name) {
+        EntityPlayerMP online = ProviderQualifiedPlayerLookup.findOnlinePlayerByName(name);
+        return onlineOrAssigned(name, online == null ? null : online.getGameProfile(), WawelServer.names());
+    }
+
+    static GameProfile onlineOrAssigned(String name, GameProfile online, ServerNames names) {
+        if (online != null && online.getId() != null) return online;
+        ServerNames.Entry entry = names == null ? null : names.find(name);
+        return entry == null ? null : new GameProfile(entry.id, entry.name);
+    }
+
+    /** Skin lookups may also use the legacy user cache on servers without a directory. */
     public static GameProfile known(String name) {
         MinecraftServer server = MinecraftServer.getServer();
         if (server == null || name == null || name.isEmpty()) return null;
 
-        EntityPlayerMP online = server.getConfigurationManager()
-            .func_152612_a(name); // getPlayerForUsername
-        if (online != null && online.getGameProfile() != null
-            && online.getGameProfile()
-                .getId() != null) {
-            return online.getGameProfile();
-        }
-
+        GameProfile target = onlineOrAssigned(name);
+        if (target != null || WawelServer.names() != null) return target;
         LinkedList<GameProfile> cached = ((AccessorPlayerProfileCache) server.func_152358_ax()).wawelauth$getProfiles();
         synchronized (cached) {
             for (GameProfile profile : cached) {

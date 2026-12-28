@@ -14,6 +14,7 @@ import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.crypto.KeyManager;
 import industries.angelic.wawelauth.wawelcore.crypto.PropertySigner;
+import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import industries.angelic.wawelauth.wawelcore.storage.InviteDAO;
 import industries.angelic.wawelauth.wawelcore.storage.ProfileDAO;
 import industries.angelic.wawelauth.wawelcore.storage.SessionDAO;
@@ -24,6 +25,7 @@ import industries.angelic.wawelauth.wawelcore.storage.memory.InMemorySessionDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteInviteDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteProfileDAO;
+import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteServerNames;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteTokenDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserListProviderBindingDAO;
@@ -44,6 +46,7 @@ public class WawelServer {
 
     private final ServerConfig serverConfig;
     private final SqliteDatabase database;
+    private final ServerNames names;
     private final KeyManager keyManager;
     private final HttpRouter router;
     private final UserDAO userDAO;
@@ -83,6 +86,7 @@ public class WawelServer {
         // Database
         database = new SqliteDatabase(new File(stateDir, "wawelauth.db"));
         database.initialize();
+        names = config.isUniquePlayerNames() ? new ServerNames(new SqliteServerNames(database)) : null;
 
         warnAboutRefusedAddresses(config);
 
@@ -193,6 +197,11 @@ public class WawelServer {
 
     public static WawelServer instance() {
         return instance;
+    }
+
+    static ServerNames names() {
+        WawelServer server = instance();
+        return server == null ? null : server.names;
     }
 
     public HttpRouter getRouter() {

@@ -6,8 +6,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.NetworkManager;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.ServerConfigurationManager;
+import net.minecraft.util.ChatComponentText;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.exceptions.AuthenticationUnavailableException;
@@ -19,6 +21,9 @@ import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
+import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import io.netty.util.AttributeKey;
 
 /**
  * Server-side login verification. Queries local hasJoined endpoint first
@@ -34,8 +39,8 @@ public final class LocalSessionVerifier {
 
     private LocalSessionVerifier() {}
 
-    public static GameProfile hasJoinedServer(GameProfile user, String serverId, MinecraftSessionService vanillaService)
-        throws AuthenticationUnavailableException {
+    public static GameProfile hasJoinedServer(GameProfile user, String serverId, MinecraftSessionService vanillaService,
+        NetworkManager connection) throws AuthenticationUnavailableException {
         clearDisconnectReason();
         if (user == null || user.getName() == null
             || user.getName()
@@ -44,7 +49,8 @@ public final class LocalSessionVerifier {
             || serverId.isEmpty()) {
             return null;
         }
-        if (isUsernameAlreadyOnline(user.getName())) {
+        ServerNames names = WawelServer.names();
+        if (names == null && isUsernameAlreadyOnline(user.getName())) {
             setDisconnectReason("A player with that username is already online.");
             WawelAuth.LOG.warn("Rejecting login for '{}' because that username is already online", user.getName());
             return null;
@@ -64,23 +70,90 @@ public final class LocalSessionVerifier {
             } else {
                 GameProfile localResult = queryLocalHasJoined(user.getName(), serverId);
                 if (localResult != null) {
-                    String localSessionUrl = resolveLocalSessionServerUrl();
-                    if (localResult.getId() != null && localSessionUrl != null) {
-                        playerProviderSessionUrls.put(localResult.getId(), localSessionUrl);
-                        playerProviderNames.put(localResult.getId(), "local");
-                    }
-                    return localResult;
+                    return verified(names, connection, localResult, "local", resolveLocalSessionServerUrl(), "local");
                 }
             }
         }
 
-        // Try configured fallback session servers (Mojang must be listed explicitly)
-        GameProfile fallbackResult = queryConfiguredFallbacks(user.getName(), serverId, config);
-        if (fallbackResult != null) {
-            return fallbackResult;
-        }
+        FallbackHasJoined.Hit hit = FallbackHasJoined.query(user.getName(), serverId, config.getFallbackServers());
+        if (hit == null) return null;
+        return verified(
+            names,
+            connection,
+            hit.profile,
+            ProviderEndpoint.key(hit.sessionUrl),
+            hit.sessionUrl,
+            StringUtil.trimToNull(hit.fallback.getName()));
+    }
 
-        return null;
+    private static final AttributeKey<Pending> PENDING = new AttributeKey<>("wawelauth:pendingName");
+
+    private static final class Pending {
+
+        final ServerNames.Reservation reservation;
+        final String url;
+        final String provider;
+
+        Pending(ServerNames.Reservation reservation, String url, String provider) {
+            this.reservation = reservation;
+            this.url = url;
+            this.provider = provider;
+        }
+    }
+
+    private static GameProfile verified(ServerNames names, NetworkManager connection, GameProfile profile,
+        String issuer, String url, String provider) {
+        if (names == null) {
+            publish(profile.getId(), url, provider);
+            return profile;
+        }
+        ServerNames.Reservation reservation;
+        try {
+            reservation = names.reserve(profile.getId(), issuer, profile.getName());
+        } catch (IllegalArgumentException | IllegalStateException rejected) {
+            setDisconnectReason(rejected.getMessage());
+            return null;
+        }
+        // A login veto, timeout or failed FML handshake closes the channel without admitting the player.
+        connection.channel()
+            .attr(PENDING)
+            .set(new Pending(reservation, url, provider));
+        connection.channel()
+            .closeFuture()
+            .addListener(done -> reservation.cancel());
+        if (profile.getName()
+            .equals(reservation.entry.name)) return profile;
+        GameProfile assigned = new GameProfile(profile.getId(), reservation.entry.name);
+        assigned.getProperties()
+            .putAll(profile.getProperties());
+        return assigned;
+    }
+
+    /** Called after the platform's admission checks, before loading player data or publishing the profile. */
+    public static boolean admit(NetworkManager connection, GameProfile profile) {
+        if (WawelServer.names() == null) return true;
+        Pending pending = connection.channel()
+            .attr(PENDING)
+            .getAndSet(null);
+        if (pending != null && connection.isChannelOpen()
+            && pending.reservation.entry.id.equals(profile.getId())
+            && pending.reservation.entry.name.equals(profile.getName())) {
+            try {
+                pending.reservation.admit();
+                publish(profile.getId(), pending.url, pending.provider);
+                return true;
+            } catch (RuntimeException e) {
+                WawelAuth.LOG.error("Unable to save the player's server name", e);
+            }
+        }
+        connection.closeChannel(new ChatComponentText("Could not confirm the server name. Please reconnect."));
+        return false;
+    }
+
+    private static void publish(UUID id, String url, String provider) {
+        if (id == null) return;
+        if (url != null) playerProviderSessionUrls.put(id, url);
+        if (provider != null) playerProviderNames.put(id, provider);
     }
 
     private static GameProfile queryLocalHasJoined(String username, String serverId)
@@ -92,25 +165,6 @@ public final class LocalSessionVerifier {
 
         Map<String, Object> profile = server.consumeLocalHasJoinedProfile(username, serverId, null);
         return profileFromResponseMap(profile, username);
-    }
-
-    private static GameProfile queryConfiguredFallbacks(String username, String serverId, ServerConfig config) {
-        if (config == null) {
-            return null;
-        }
-
-        FallbackHasJoined.Hit hit = FallbackHasJoined.query(username, serverId, config.getFallbackServers());
-        if (hit == null) {
-            return null;
-        }
-        if (hit.profile.getId() != null) {
-            playerProviderSessionUrls.put(hit.profile.getId(), hit.sessionUrl);
-            String providerName = StringUtil.trimToNull(hit.fallback.getName());
-            if (providerName != null) {
-                playerProviderNames.put(hit.profile.getId(), providerName);
-            }
-        }
-        return hit.profile;
     }
 
     public static String consumeDisconnectReason(String defaultReason) {
@@ -238,12 +292,14 @@ public final class LocalSessionVerifier {
     /** Remove tracking for a player (on disconnect). */
     public static void clearPlayer(UUID playerUuid) {
         if (playerUuid != null) {
+            ServerNames names = WawelServer.names();
+            if (names != null) names.logout(playerUuid);
             playerProviderSessionUrls.remove(playerUuid);
             playerProviderNames.remove(playerUuid);
         }
     }
 
-    private static String resolveLocalSessionServerUrl() {
+    static String resolveLocalSessionServerUrl() {
         String apiRoot = ApiUrlUtil.resolveLocalApiRoot();
         return apiRoot != null ? apiRoot + "/sessionserver" : null;
     }

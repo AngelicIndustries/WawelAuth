@@ -29,6 +29,8 @@ public class ServerConfig {
 
     /** Off until the operator turns it on, so a new server starts as a vanilla one instead of asking for setup. */
     private boolean wawelAuthEnabled = false;
+    // Existing configurations retain legacy behavior until their operator reviews name ownership.
+    private boolean uniquePlayerNames;
     private boolean enableLocalAuth = true;
     private String serverName = "A Wawel Auth Server";
 
@@ -83,6 +85,14 @@ public class ServerConfig {
 
     public void setWawelAuthEnabled(boolean wawelAuthEnabled) {
         this.wawelAuthEnabled = wawelAuthEnabled;
+    }
+
+    public boolean isUniquePlayerNames() {
+        return uniquePlayerNames;
+    }
+
+    public void setUniquePlayerNames(boolean enabled) {
+        uniquePlayerNames = enabled;
     }
 
     public boolean isLocalAuthEnabled() {

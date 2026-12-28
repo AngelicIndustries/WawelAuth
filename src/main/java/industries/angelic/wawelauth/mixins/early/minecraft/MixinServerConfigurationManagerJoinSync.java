@@ -30,6 +30,12 @@ public class MixinServerConfigurationManagerJoinSync {
     @Shadow
     public java.util.List<?> playerEntityList;
 
+    @Inject(method = "initializeConnectionToPlayer", at = @At("HEAD"), remap = false, cancellable = true, require = 1)
+    private void wawelauth$admit(NetworkManager connection, EntityPlayerMP player, NetHandlerPlayServer handler,
+        CallbackInfo ci) {
+        if (!LocalSessionVerifier.admit(connection, player.getGameProfile())) ci.cancel();
+    }
+
     @Inject(
         method = "initializeConnectionToPlayer",
         at = @At(
