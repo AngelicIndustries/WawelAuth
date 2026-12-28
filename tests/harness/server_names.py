@@ -93,6 +93,19 @@ def paired_servers(root, args, first, dist):
     return primary, other
 
 
+def join_twins(first, second, primary, other, base):
+    ids = []
+    for actor, issuer, server, name in ((first, LOCAL, primary, base), (second, OTHER, other, base + "_2")):
+        identity = select(actor, primary, f"{base} OFF local {issuer} {other.port} single")
+        require(identity == server.identity(base), "wrong provider")
+        actor.action("join")
+        actor.expect(name, 0, identity)
+        ids.append(identity)
+        print("Joined", name, identity)
+    require(ids[0] != ids[1], "fixture UUIDs must differ")
+    return ids
+
+
 def replay(root, args, first, dist):
     primary, other = paired_servers(root, args, first, dist)
     settings = primary.root / "server.properties"

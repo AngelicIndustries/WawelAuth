@@ -193,6 +193,23 @@ demote and kick. It then operates the Better Questing party buttons at
 match its portrait UUID and show the full server name on hover. Both clients
 must agree on membership after a kick, a second invite and a voluntary exit.
 
+## Command targets
+
+Use the Forge arguments above with production jars for OpenBlocks,
+OpenModsLib and Dimensional Doors. Tested with 1.13.6-GTNH, 0.10.15 and
+the Dimensional Doors snapshot with SHA-256 prefix `71543e203a62`.
+
+```sh
+python3 -Bu tests/harness/command_targets.py "$@" \
+  --openblocks "$OPENBLOCKS" --openmods "$OPENMODS" --dimdoors "$DIMDOORS"
+```
+
+Two clients join as WaTwin and WaTwin_2. The replay checks XP by UUID
+and reads back OpenBlocks luck by assigned name and by radius after
+`/spreadplayers` and `/dd-tp`. It checks unknown providers, the native
+missing-player error and a qualified kick followed by offline lookups.
+Only the missing-provider case runs through `/ban-ip`.
+
 ## OpenBlocks graves
 
 Use the Forge arguments and McHarness with `probe/server/GraveProbe.java`.

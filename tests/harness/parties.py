@@ -3,9 +3,9 @@ import hashlib
 from pathlib import Path
 import shutil
 
-from collisions import LOCAL, OTHER, leave, select
+from collisions import OTHER, leave
 from forge import arguments, client, read, require, run, wait
-from server_names import paired_servers
+from server_names import join_twins, paired_servers
 
 NAME = "WawelTwinWWWWW"
 BQ_SHA256 = "55cd922dd82b58870aee886135316ad76c485fa28555a65e00b6bda9f7d140b2"
@@ -80,15 +80,7 @@ def replay(root, args, first, dist):
     primary, other = paired_servers(root, args, first, dist)
     shutil.copyfile(args.better_questing, primary.root / "mods/BetterQuesting-3.10.1-GTNH.jar")
     with other.running(1), primary.running(1), client(root / "second", args) as second:
-        ids = []
-        for actor, issuer, server, name in ((first, LOCAL, primary, NAME), (second, OTHER, other, NAME + "_2")):
-            identity = select(actor, primary, f"{NAME} OFF local {issuer} {other.port} single")
-            require(identity == server.identity(NAME), "wrong provider")
-            actor.action("join")
-            actor.expect(name, 0, identity)
-            ids.append(identity)
-            print("Joined", name, identity)
-        require(ids[0] != ids[1], "fixture UUIDs must differ")
+        ids = join_twins(first, second, primary, other, NAME)
         teams(first, second)
         parties(first, second, *ids)
         leave(second, primary, NAME + "_2")
@@ -102,4 +94,5 @@ if __name__ == "__main__":
     options = parser.parse_args()
     require(hashlib.sha256(options.better_questing.read_bytes()).hexdigest() == BQ_SHA256,
             "expected Better Questing 3.10.1-GTNH")
+    options.extra_mods = (options.better_questing,)
     run(options, replay)

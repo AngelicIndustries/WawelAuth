@@ -286,8 +286,8 @@ def client(root, args, observer_port=None):
             "MODPACKCI_HOME": os.environ.get("MODPACKCI_HOME", str(Path.home() / ".modpackci"))}
     scratch = scripts / "scratch.py"
     mods = str(args.angel) if plain else f"{args.wa},{args.angel}"
-    if getattr(args, "better_questing", None):
-        mods += "," + str(args.better_questing)
+    for extra in getattr(args, "extra_mods", ()):
+        mods += "," + str(extra)
     install = [scratch, "new", "wa-forge", "--bare", mods,
                "--with", "unimixins,gtnhlib,modularui2"]
     setup = subprocess.Popen(install, env=base, text=True, stdout=subprocess.PIPE, start_new_session=True)
@@ -572,9 +572,7 @@ def control(root, args, c, dist):
 def run(args, scenario=control):
     dist = DISTRIBUTIONS[args.server]
     dist.verify(args.runtime)
-    sources = [args.wa, args.angel]
-    if getattr(args, "better_questing", None):
-        sources.append(args.better_questing)
+    sources = [args.wa, args.angel, *getattr(args, "extra_mods", ())]
     for source in sources:
         require(source.is_file() and not re.search(r"[,@\s]", str(source)), "expected a simple mod jar path")
     with tempfile.TemporaryDirectory(prefix="wa-forge-test-") as temp:

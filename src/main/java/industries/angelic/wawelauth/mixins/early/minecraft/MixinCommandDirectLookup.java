@@ -11,7 +11,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
-import industries.angelic.wawelauth.wawelserver.FallbackWhitelistLookup;
 import industries.angelic.wawelauth.wawelserver.ProviderQualifiedPlayerLookup;
 
 /** {@code name@provider} in the commands that look players up themselves, not through CommandBase. */
@@ -25,8 +24,6 @@ public abstract class MixinCommandDirectLookup {
             target = "Lnet/minecraft/server/management/ServerConfigurationManager;func_152612_a(Ljava/lang/String;)Lnet/minecraft/entity/player/EntityPlayerMP;")) // ServerConfigurationManager.getPlayerForUsername
     private EntityPlayerMP wawelauth$findQualifiedPlayer(ServerConfigurationManager manager, String name,
         Operation<EntityPlayerMP> original) {
-        return FallbackWhitelistLookup.isQualifiedProviderUsername(name)
-            ? ProviderQualifiedPlayerLookup.requireQualifiedPlayer(name)
-            : original.call(manager, name);
+        return ProviderQualifiedPlayerLookup.commandTarget(name, () -> original.call(manager, name));
     }
 }

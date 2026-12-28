@@ -1,6 +1,7 @@
 package industries.angelic.wawelauth.wawelserver;
 
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import net.minecraft.command.PlayerNotFoundException;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -24,16 +25,23 @@ public final class ProviderQualifiedPlayerLookup {
     }
 
     /**
-     * The online player a {@code name@provider} names. Never falls back to the bare name, which may be someone else.
+     * Returns null for unqualified input so the command can apply its own rules for names and selectors.
      *
-     * @throws PlayerNotFoundException if the provider or player is unknown, or the player is offline
+     * @throws PlayerNotFoundException if a qualified target is unknown or offline
      */
-    public static EntityPlayerMP requireQualifiedPlayer(String qualifiedName) {
-        EntityPlayerMP player = findOnlinePlayer(FallbackWhitelistLookup.resolveQualifiedProfile(qualifiedName));
+    public static EntityPlayerMP qualifiedCommandPlayer(String input) {
+        if (!FallbackWhitelistLookup.isQualifiedProviderUsername(input)) return null;
+        EntityPlayerMP player = findOnlinePlayer(FallbackWhitelistLookup.resolveQualifiedProfile(input));
         if (player == null) {
-            throw new PlayerNotFoundException("wawelauth.commands.online_player_not_found", qualifiedName);
+            throw new PlayerNotFoundException("wawelauth.commands.online_player_not_found", input);
         }
         return player;
+    }
+
+    /** For commands that call the player manager directly. Keep the original lookup and its null/error contract. */
+    public static EntityPlayerMP commandTarget(String input, Supplier<EntityPlayerMP> original) {
+        EntityPlayerMP player = qualifiedCommandPlayer(input);
+        return player != null ? player : original.get();
     }
 
     public static EntityPlayerMP findOnlinePlayerByName(String rawInput) {
