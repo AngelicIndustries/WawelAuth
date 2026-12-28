@@ -3,8 +3,8 @@ import hashlib
 from pathlib import Path
 import shutil
 
-from collisions import OTHER, leave
-from forge import arguments, client, read, require, run, wait
+from collisions import OTHER, leave, permission_result
+from forge import CRUCIBLE, arguments, client, read, require, run, wait
 from server_names import join_twins, paired_servers
 
 NAME = "WawelTwinWWWWW"
@@ -60,9 +60,14 @@ def teams(owner, member):
     print("Initial GTNHLib teams", before, other)
     require(before.endswith(" OWNER") and other.endswith(" OWNER") and before != other, "missing solo teams")
     team = before.split()[0]
-    start = len(read(member.output))
+    sent, received = len(read(owner.output)), len(read(member.output))
+
+    def invited():
+        require(permission_result(read(owner.output)[sent:]) != "denied", "server denied /gtnhteam invite")
+        return "has invited you to join" in read(member.output)[received:]
+
     owner.append(f"chat /gtnhteam invite {NAME}_2")
-    wait(lambda: "has invited you to join" in read(member.output)[start:], "team invitation", member.process, 10)
+    wait(invited, "team invitation", member.process, 10)
     member.append("chat /gtnhteam accept")
     expect(member, "team", team + " MEMBER")
     for action, target, role in [("promote", f"{NAME}@{OTHER}", "OFFICER"), ("demote", NAME + "_2", "MEMBER")]:
@@ -79,6 +84,12 @@ def teams(owner, member):
 def replay(root, args, first, dist):
     primary, other = paired_servers(root, args, first, dist)
     shutil.copyfile(args.better_questing, primary.root / "mods/BetterQuesting-3.10.1-GTNH.jar")
+    if dist == CRUCIBLE:
+        # Only in this disposable loopback world. Crucible gates all GTNHLib Brigadier commands
+        # (including gtnhteam_admin) on the same class name before dispatching to the mod.
+        with (primary.root / "permissions.yml").open("x") as permissions:
+            permissions.write("com.gtnewhorizon.gtnhlib.brigadier.BrigadierCommandWrapper:\n  default: true\n")
+        print("Enabled the shared GTNHLib command permission for the Crucible fixture")
     with other.running(1), primary.running(1), client(root / "second", args) as second:
         ids = join_twins(first, second, primary, other, NAME)
         teams(first, second)

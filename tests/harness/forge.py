@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from urllib.request import urlopen
 
 from server_status import check_local_status, has_local_player_sample
 
@@ -50,6 +51,9 @@ CRUCIBLE = Distribution("Crucible", "Crucible-1.7.10-staging-945aae8-dev-286-ser
                         ("nogui", "--nojline"),
                         "11987a29b1bd30c4443ad9681fa5aceac0d5e957bc8aae5aa9e597bab9864260",
                         "This server is running Cauldron version 1.7.10-staging-945aae80 ")
+CRUCIBLE_RELEASE = "https://github.com/CrucibleMC/Crucible/releases/download/staging-945aae8/" + CRUCIBLE.jar
+# Sorted SHA-256 sums of all 73 installed jars, including deferred Nashorn.
+CRUCIBLE_LIBRARIES = "9c3105d4f13a7cbdf5acdb69e95c88538b1d1dc2ebcc415946f8cc9d228b8d02"
 DISTRIBUTIONS = {"forge": FORGE_1614, "crucible": CRUCIBLE}
 
 
@@ -116,6 +120,42 @@ def stop_group(process):
 def offline_uuid(name):
     digest = hashlib.md5(("OfflinePlayer:" + name).encode(), usedforsecurity=False).digest()
     return str(uuid.UUID(bytes=digest, version=3))
+
+
+def check_crucible_libraries(runtime):
+    sums = hashlib.sha256()
+    for jar in sorted((runtime / "libraries").rglob("*.jar"), key=lambda path: path.as_posix()):
+        content = jar.read_bytes()
+        name = jar.relative_to(runtime).as_posix()
+        sums.update(f"{hashlib.sha256(content).hexdigest()}  {name}\n".encode())
+        # Crucible reads these sidecars on every start. SHA-256 above pins the actual content.
+        checksum = read(jar.with_suffix(".jar.md5")).strip().lower()
+        require(checksum == hashlib.md5(content, usedforsecurity=False).hexdigest(), "bad sidecar for " + name)
+    require(sums.hexdigest() == CRUCIBLE_LIBRARIES, "unexpected Crucible library set")
+
+
+def bootstrap_crucible(root, java, source):
+    """Acquire the pinned runtime inside the replay. Never launch or modify the source installation."""
+    eula = source / "eula.txt"
+    require("eula=true" in read(eula).splitlines(), "use an EULA-accepted installation")
+    runtime = root / "crucible"
+    runtime.mkdir()
+    with urlopen(CRUCIBLE_RELEASE, timeout=60) as response, (runtime / CRUCIBLE.jar).open("xb") as target:
+        shutil.copyfileobj(response, target)
+    CRUCIBLE.verify(runtime)
+    env = environment(runtime)
+    (runtime / "server.properties").write_text(f"server-ip={HOST}\nserver-port=0\n")
+    # The first launch only provisions libraries and requests a restart. No EULA file until it exits.
+    command = [java, "-Xmx1024m", "-Duser.home=" + env["HOME"], "-Djava.io.tmpdir=" + env["TMPDIR"],
+               "-jar", CRUCIBLE.jar, *CRUCIBLE.flags]
+    setup = subprocess.run(command, cwd=runtime, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=180)
+    require(setup.returncode == 0 and "Crucible installed! A restart is required" in setup.stdout,
+            "Crucible installation failed: " + setup.stdout[-480:])
+    check_crucible_libraries(runtime)
+    shutil.copyfile(eula, runtime / "eula.txt")
+    print("Verified temporary Crucible dev-286 runtime")
+    return runtime
 
 
 def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, registration="OPEN"):
@@ -571,13 +611,19 @@ def control(root, args, c, dist):
 
 def run(args, scenario=control):
     dist = DISTRIBUTIONS[args.server]
-    dist.verify(args.runtime)
+    if args.bootstrap_crucible:
+        require(dist == CRUCIBLE, "--bootstrap-crucible requires --server crucible")
+    else:
+        dist.verify(args.runtime)
     sources = [args.wa, args.angel, *getattr(args, "extra_mods", ())]
     for source in sources:
         require(source.is_file() and not re.search(r"[,@\s]", str(source)), "expected a simple mod jar path")
     with tempfile.TemporaryDirectory(prefix="wa-forge-test-") as temp:
         root = Path(temp).resolve()
         require(not re.search(r"[\s,]", str(root)), "use a simple temporary path")
+        if args.bootstrap_crucible:
+            args = argparse.Namespace(**vars(args))
+            args.runtime = bootstrap_crucible(root, args.java, args.runtime)
         with client(root, args) as c:
             scenario(root, args, c, dist)
     require(not root.exists(), "scratch directory retained")
@@ -593,6 +639,8 @@ def arguments(description):
     for option in ("mcharness", "runtime", "wa", "angel", "java"):
         parser.add_argument("--" + option, required=True, type=lambda s: Path(s).resolve(strict=True))
     parser.add_argument("--server", choices=DISTRIBUTIONS, default="forge")
+    parser.add_argument("--bootstrap-crucible", action="store_true",
+                        help="download dev-286 into scratch space, using only eula.txt from --runtime")
     signal.signal(signal.SIGTERM, terminate)
     return parser
 

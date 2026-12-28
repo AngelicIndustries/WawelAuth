@@ -1,11 +1,15 @@
 """No jars or network required. Run with unittest discovery in tests/harness."""
+from argparse import Namespace
 from contextlib import closing
+import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import forge
 
@@ -109,6 +113,65 @@ class FixtureTest(unittest.TestCase):
         release.check_start(log, 12345)
         self.assertRaises(RuntimeError, release.check_start, bind, 12345)
         self.assertRaises(RuntimeError, release.check_start, log, 1234)
+
+    def test_crucible_bootstrap_requires_existing_acceptance_before_download(self):
+        with patch("forge.urlopen") as fetch:
+            self.assertRaisesRegex(RuntimeError, "EULA", forge.bootstrap_crucible, self.root, "java", self.game)
+            fetch.assert_not_called()
+        args = Namespace(server="forge", bootstrap_crucible=True)
+        self.assertRaisesRegex(RuntimeError, "requires --server crucible", forge.run, args)
+
+    def test_wrong_bootstrap_download_never_launches_java_or_leaves_scratch(self):
+        (self.game / "eula.txt").write_text("eula=true\n")
+        jar = self.game / "mod.jar"
+        jar.touch()
+        args = Namespace(server="crucible", bootstrap_crucible=True, runtime=self.game, java="java", wa=jar, angel=jar)
+        with (
+            patch("forge.urlopen", return_value=BytesIO(b"wrong build")),
+            patch("forge.subprocess.run") as launch,
+            patch("forge.tempfile.tempdir", str(self.root)),
+        ):
+            self.assertRaisesRegex(RuntimeError, "wrong Crucible release", forge.run, args)
+            launch.assert_not_called()
+        self.assertEqual([self.game], list(self.root.iterdir()))
+        self.assertEqual(args.runtime, self.game)
+
+    def test_disposable_runtime_is_shared_with_scenario_and_cleaned_up_on_failure(self):
+        jar = self.game / "mod.jar"
+        jar.touch()
+        args = Namespace(server="crucible", bootstrap_crucible=True, runtime=self.game, java="java", wa=jar, angel=jar)
+
+        def stage(root, java, source):
+            self.assertEqual(source, self.game)
+            runtime = root / "crucible"
+            runtime.mkdir()
+            return runtime
+
+        def fail(root, options, actor, dist):
+            self.assertEqual(options.runtime, root / "crucible")
+            self.assertTrue(options.runtime.is_dir())
+            self.assertEqual(dist, forge.CRUCIBLE)
+            raise RuntimeError("fixture failure")
+
+        with patch("forge.bootstrap_crucible", side_effect=stage) as bootstrap, patch("forge.client"):
+            self.assertRaisesRegex(RuntimeError, "fixture failure", forge.run, args, fail)
+            self.assertFalse(bootstrap.call_args.args[0].exists())
+        self.assertEqual(args.runtime, self.game)
+
+    def test_crucible_libraries_pin_jar_content_paths_and_sidecars(self):
+        jars = self.root / "libraries"
+        jars.mkdir()
+        jar = jars / "test.jar"
+        jar.write_bytes(b"fixture")
+        sidecar = jar.with_suffix(".jar.md5")
+        manifest = hashlib.sha256(b"fixture").hexdigest() + "  libraries/test.jar\n"
+        with patch("forge.CRUCIBLE_LIBRARIES", hashlib.sha256(manifest.encode()).hexdigest()):
+            self.assertRaisesRegex(RuntimeError, "sidecar", forge.check_crucible_libraries, self.root)
+            sidecar.write_text(hashlib.md5(b"fixture", usedforsecurity=False).hexdigest())
+            forge.check_crucible_libraries(self.root)
+            jar.write_bytes(b"changed")
+            sidecar.write_text(hashlib.md5(b"changed", usedforsecurity=False).hexdigest())
+            self.assertRaisesRegex(RuntimeError, "library set", forge.check_crucible_libraries, self.root)
 
     def test_failed_start_reaps_the_server(self):
         server = forge.Server(self.game, sys.executable, 25565, "stock")

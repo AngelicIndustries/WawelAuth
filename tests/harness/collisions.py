@@ -76,9 +76,13 @@ def observe(c, action, expected, transient=("absent", "waiting")):
     wait(ready, f"{action} = {expected}", c.process, 12)
 
 
-def select(c, primary, entry):
+def ping_local(c, primary):
     c.action(f"ping {primary.port}")
     wait(lambda: c.action("status") == "local", "WA ping", c.process, 12)
+
+
+def select(c, primary, entry):
+    ping_local(c, primary)
     c.action("open " + entry)
     return c.action("pick")
 

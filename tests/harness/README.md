@@ -78,6 +78,19 @@ python3 -Bu tests/harness/forge.py "$@" --wa-disabled
 python3 -Bu tests/harness/forge.py "$@" --local-auth
 ```
 
+To use a temporary Crucible installation, add `--bootstrap-crucible` and
+point `--runtime` at the existing EULA-accepted Forge server instead.
+Only `eula.txt` is copied from that server. This opt-in step needs network
+access. It downloads dev-286 into the scratch directory, verifies the release
+before Java runs and checks the installed libraries against a pinned SHA-256
+manifest before starting the clients. Cleanup includes the runtime.
+
+```sh
+set -- --mcharness ../McHarness --server crucible --bootstrap-crucible \
+  --runtime "$FORGE_RUNTIME" --wa "$WA_JAR" --angel "$ANGEL_JAR" --java "$JAVA8_HOME/bin/java"
+python3 -Bu tests/harness/server_names.py "$@" --legacy-review
+```
+
 ## What counts as a pass
 
 Each row starts with a new ping. The probe saves the reminder through WA,
@@ -183,13 +196,18 @@ The original `collisions.py` tests an existing config without `uniquePlayerNames
 
 ## Better Questing parties and GTNHLib teams
 
-Use the Forge arguments above and set `BQ_JAR` to the
+Use the Forge or Crucible arguments above and set `BQ_JAR` to the
 [Better Questing 3.10.1-GTNH release jar](https://nexus.gtnewhorizons.com/repository/public/com/github/GTNewHorizons/BetterQuesting/3.10.1-GTNH/BetterQuesting-3.10.1-GTNH.jar).
 The runner checks its SHA-256 and requires McHarness with `WawelParties.java`.
 
 ```sh
 python3 -Bu tests/harness/parties.py "$@" --better-questing "$BQ_JAR"
 ```
+
+On Crucible dev-286, the disposable primary grants the GTNHLib Brigadier
+wrapper permission in its own `permissions.yml`. Crucible uses the same
+permission for `gtnhteam` and `gtnhteam_admin`. Keep this grant confined to
+the isolated test server. This run checks command targets and party state.
 
 Two clients use different issuers for the same name. The replay checks both
 clients' team IDs and roles through `/gtnhteam` invite, accept, promote,

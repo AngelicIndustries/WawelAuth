@@ -5,8 +5,8 @@ import json
 import sqlite3
 
 import automatic_scores
-from collisions import (LOCAL, MARKERS, NAME, OTHER, bindings, endpoint, leave, observe, player_file, prepare, select,
-                        server_score)
+from collisions import (LOCAL, MARKERS, NAME, OTHER, bindings, endpoint, leave, observe, ping_local, player_file, prepare,
+                        select, server_score)
 from forge import admitted, arguments, client, read, require, run, wait
 from server_status import has_local_roster
 
@@ -94,6 +94,8 @@ def review_legacy(primary, actor, ids, names):
     settings.write_text(enabled)
     with primary.running(2):
         require(not assignments(primary), "legacy names inferred before review")
+        # Refresh the client view of the restarted server before testing its refusal.
+        ping_local(actor, primary)
         expect_refusal(actor, primary, "Server name migration pending")
         require(not assignments(primary), "pending login claimed a legacy name")
         require(bindings(primary) == {uid: issuer for issuer, uid in ids.items()}, "legacy bindings changed")
@@ -161,6 +163,8 @@ def replay(root, args, first, dist):
                 for issuer in order:
                     actor = clients[issuer]
                     name = names[issuer]
+                    if generation != 1 and not actor.plain:
+                        ping_local(actor, primary)
                     if generation == 1 and actor.plain:
                         actor.action("observer twin")
                         ids[issuer] = primary.identity(NAME)

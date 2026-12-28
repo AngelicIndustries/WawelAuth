@@ -2,7 +2,7 @@
 import json
 import re
 
-from collisions import MARKERS, NAME, leave, observe, server_score
+from collisions import MARKERS, NAME, leave, observe, ping_local, server_score
 from forge import CRUCIBLE, read, require, wait
 
 VICTIM = NAME + "_2"
@@ -101,6 +101,7 @@ def legacy_round_trip(primary, clients, ids, owner, suffix):
     with primary.running(3):
         for issuer, previous_name in ((suffix, VICTIM), (owner, NAME), (suffix, VICTIM)):
             actor = clients[issuer]
+            ping_local(actor, primary)
             actor.action("join")
             actor.expect(NAME, MARKERS[issuer][0], ids[issuer])
             server_score(primary, VICTIM, "none")
@@ -111,6 +112,7 @@ def legacy_round_trip(primary, clients, ids, owner, suffix):
     with primary.running(4):
         for issuer, name in ((owner, NAME), (suffix, VICTIM)):
             actor = clients[issuer]
+            ping_local(actor, primary)
             actor.action("join")
             actor.expect(name, MARKERS[issuer][0], ids[issuer])
         verify(primary, clients.values(), final)
