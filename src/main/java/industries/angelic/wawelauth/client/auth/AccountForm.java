@@ -45,11 +45,12 @@ public abstract class AccountForm<T> {
     /** Detach even when the underlying service cannot stop its work. */
     public final void close() {
         if (view == null) return;
+        View previous = view;
         attempt = null;
-        view.deviceCode(null);
-        view.text("", Tone.PROGRESS);
         view = null;
         success = null;
+        previous.deviceCode(null);
+        previous.text("", Tone.PROGRESS);
     }
 
     final void error(String key) {
@@ -57,17 +58,36 @@ public abstract class AccountForm<T> {
     }
 
     final void start(String key, Supplier<CompletableFuture<T>> submit) {
+        start(key, submit, this::succeed);
+    }
+
+    /** Each stage replaces the previous one, including its queued progress callbacks. */
+    final <R> void start(String key, Supplier<CompletableFuture<R>> submit, Consumer<R> next) {
         Object request = new Object();
         attempt = request;
         view.message(key, Tone.PROGRESS);
-        CompletableFuture<T> future;
+        if (attempt != request) return;
+        CompletableFuture<R> future;
         try {
             future = submit.get();
         } catch (RuntimeException failure) {
-            finish(request, null, failure);
+            fail(request, failure);
             return;
         }
-        future.whenComplete((result, failure) -> ui.execute(() -> finish(request, result, failure)));
+        future.whenComplete((result, failure) -> ui.execute(() -> {
+            if (attempt != request) return;
+            if (failure != null) fail(request, failure);
+            else next.accept(result);
+        }));
+    }
+
+    final void prompt(Object request, String message) {
+        attempt = request;
+        view.text(message, Tone.PROGRESS);
+    }
+
+    final Object currentRequest() {
+        return attempt;
     }
 
     // Capture the attempt before handing a callback to a worker. Only inspect mutable state on the UI thread.
@@ -76,20 +96,20 @@ public abstract class AccountForm<T> {
         return value -> ui.execute(() -> { if (attempt == request) update.accept(view, value); });
     }
 
-    private void finish(Object request, T result, Throwable failure) {
+    private void fail(Object request, Throwable failure) {
         if (attempt != request) return;
-        if (failure != null) {
-            attempt = null;
-            view.deviceCode(null);
-            Throwable cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause()
-                : failure;
-            String message = cause.getMessage();
-            view.text(
-                message == null ? cause.getClass()
-                    .getSimpleName() : message,
-                Tone.ERROR);
-            return;
-        }
+        attempt = null;
+        view.deviceCode(null);
+        Throwable cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause()
+            : failure;
+        String message = cause.getMessage();
+        view.text(
+            message == null ? cause.getClass()
+                .getSimpleName() : message,
+            Tone.ERROR);
+    }
+
+    private void succeed(T result) {
         Consumer<T> complete = success;
         close();
         complete.accept(result);

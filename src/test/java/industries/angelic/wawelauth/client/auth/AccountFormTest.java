@@ -27,6 +27,7 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
     private final EnumSet<LoginMethod> methods = EnumSet.noneOf(LoginMethod.class);
     private final CompletableFuture<Void> registration = new CompletableFuture<>();
     private CompletableFuture<Long> login = new CompletableFuture<>();
+    private Attempt attempt;
     private int calls;
     private Consumer<String> progress;
     private Consumer<String> code;
@@ -88,6 +89,55 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
         return login;
     }
 
+    @Override
+    public CompletableFuture<LoginStep> beginPassword(String provider, String username, String password,
+        Consumer<String> progress) {
+        if (attempt == null) return LoginFlow.Service.super.beginPassword(provider, username, password, progress);
+        Assert.assertEquals("Alpha", provider);
+        Assert.assertEquals("Player", username);
+        Assert.assertEquals(" fixture ", password);
+        attempt.starts++;
+        attempt.opening = progress;
+        return attempt.prompt;
+    }
+
+    private static final class Attempt {
+
+        final CompletableFuture<LoginStep> prompt = new CompletableFuture<>();
+        final CompletableFuture<LoginStep> checked = new CompletableFuture<>();
+        final CompletableFuture<Long> saved = new CompletableFuture<>();
+        Consumer<String> opening;
+        Consumer<String> checking;
+        int starts;
+        int answers;
+        int saves;
+
+        LoginStep question() {
+            return LoginStep.prompt("Choose a color", this::answer);
+        }
+
+        CompletableFuture<LoginStep> answer(String input, Consumer<String> progress) {
+            Assert.assertEquals(" blue ", input);
+            answers++;
+            checking = progress;
+            return checked;
+        }
+
+        CompletableFuture<Long> save() {
+            saves++;
+            return saved;
+        }
+    }
+
+    private LoginFlow.Input requestInput(LoginFlow flow) {
+        attempt = new Attempt();
+        flow.submit(" Player ", " fixture ");
+        attempt.prompt.complete(attempt.question());
+        drain();
+        Assert.assertNotNull(flow.input());
+        return flow.input();
+    }
+
     private LoginFlow open(LoginMethod... offered) {
         methods.addAll(Arrays.asList(offered));
         return new LoginFlow("Alpha", this, ui::add, this, signedIn::add);
@@ -102,6 +152,145 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
             Assert.assertEquals(actions.requiresInvite() ? "invite" : "", invite);
             return registration;
         }, ui::add, this, registered::add);
+    }
+
+    @Test
+    public void ordinaryPasswordLoginStillCompletesWithoutAPrompt() {
+        LoginFlow flow = open(LoginMethod.PASSWORD);
+        flow.submit("Player", " fixture ");
+        login.complete(52L);
+        drain();
+        Assert.assertNull(flow.input());
+        Assert.assertEquals(Collections.singletonList(52L), signedIn);
+        Assert.assertEquals(1, calls);
+    }
+
+    @Test
+    public void followUpPromptSupersedesFirstInputWithinOneAttempt() {
+        LoginFlow flow = open(LoginMethod.PASSWORD);
+        LoginFlow.Input first = requestInput(flow);
+        first.submit(" blue ");
+        attempt.checked.complete(LoginStep.prompt("Choose a number", (number, progress) -> {
+            Assert.assertEquals("007", number);
+            return CompletableFuture.completedFuture(LoginStep.ready(attempt::save));
+        }));
+        drain();
+        first.submit(" blue ");
+        Assert.assertEquals("Choose a number", status);
+        Assert.assertEquals(1, attempt.answers);
+        Assert.assertEquals(0, attempt.saves);
+        flow.input()
+            .submit("007");
+        drain();
+        attempt.saved.complete(34L);
+        drain();
+        Assert.assertEquals(1, attempt.saves);
+        Assert.assertEquals(Collections.singletonList(34L), signedIn);
+    }
+
+    @Test
+    public void manualInputAndSaveEachRunOnceOnTheCurrentAttempt() {
+        LoginFlow flow = open(LoginMethod.PASSWORD, LoginMethod.OAUTH);
+        flow.submit("Player", "");
+        Assert.assertTrue(flow.ready());
+        attempt = new Attempt();
+        flow.submit(" Player ", " fixture ");
+        flow.submit(" Player ", " fixture ");
+        Assert.assertEquals(1, attempt.starts);
+        attempt.opening.accept("opening");
+        drain();
+        Assert.assertEquals("opening", status);
+        attempt.prompt.complete(attempt.question());
+        attempt.opening.accept("late");
+        Assert.assertNull(flow.input());
+        drain();
+        Assert.assertEquals("Choose a color", status);
+        LoginFlow.Input input = flow.input();
+        input.submit(" ");
+        Assert.assertSame(input, flow.input());
+        flow.browser("Player");
+        Assert.assertEquals(0, calls);
+        input.submit(" blue ");
+        input.submit(" blue ");
+        Assert.assertNull(flow.input());
+        Assert.assertEquals(1, attempt.answers);
+        attempt.checking.accept("checking");
+        attempt.opening.accept("late");
+        drain();
+        Assert.assertEquals("checking", status);
+        attempt.checked.complete(LoginStep.ready(attempt::save));
+        Assert.assertEquals(0, attempt.saves);
+        drain();
+        Assert.assertEquals(1, attempt.saves);
+        Assert.assertTrue(signedIn.isEmpty());
+        attempt.saved.complete(41L);
+        attempt.checking.accept("late");
+        drain();
+        input.submit(" blue ");
+        flow.submit(" Player ", " fixture ");
+        Assert.assertFalse(flow.ready());
+        Assert.assertEquals("", status);
+        Assert.assertEquals(Collections.singletonList(41L), signedIn);
+        Assert.assertEquals(1, attempt.starts);
+        Assert.assertEquals(1, attempt.answers);
+        Assert.assertEquals(1, attempt.saves);
+    }
+
+    @Test
+    public void closeInvalidatesManualInputAndPendingSave() {
+        LoginFlow dismissed = open(LoginMethod.PASSWORD, LoginMethod.OAUTH);
+        LoginFlow.Input input = requestInput(dismissed);
+        dismissed.close();
+        input.submit(" blue ");
+        Assert.assertEquals(0, attempt.answers);
+        LoginFlow flow = open(LoginMethod.PASSWORD, LoginMethod.OAUTH);
+        requestInput(flow).submit(" blue ");
+        attempt.checked.complete(LoginStep.ready(attempt::save));
+        flow.close();
+        attempt.checking.accept("late");
+        drain();
+        Assert.assertEquals(0, attempt.saves);
+        Assert.assertTrue(signedIn.isEmpty());
+        Assert.assertEquals("", status);
+    }
+
+    @Test
+    public void retryRejectsPreviousInputAndProgress() {
+        LoginFlow flow = open(LoginMethod.PASSWORD, LoginMethod.OAUTH);
+        LoginFlow.Input old = requestInput(flow);
+        old.submit(" blue ");
+        Attempt failed = attempt;
+        failed.checked.completeExceptionally(new IllegalStateException("retry"));
+        drain();
+        Assert.assertTrue(flow.ready());
+        Assert.assertEquals("retry", status);
+        Assert.assertEquals(Tone.ERROR, tone);
+        LoginFlow.Input current = requestInput(flow);
+        old.submit(" blue ");
+        failed.checking.accept("late");
+        drain();
+        Assert.assertSame(current, flow.input());
+        Assert.assertEquals("Choose a color", status);
+        Assert.assertEquals(1, failed.answers);
+        Assert.assertEquals(0, failed.saves);
+        current.submit(" blue ");
+        attempt.checked.complete(LoginStep.ready(attempt::save));
+        attempt.saved.complete(42L);
+        drain();
+        Assert.assertEquals(Collections.singletonList(42L), signedIn);
+    }
+
+    @Test
+    public void closingAfterSaveDispatchDetachesTheResult() {
+        LoginFlow flow = open(LoginMethod.PASSWORD, LoginMethod.OAUTH);
+        requestInput(flow).submit(" blue ");
+        attempt.checked.complete(LoginStep.ready(attempt::save));
+        drain();
+        Assert.assertEquals(1, attempt.saves);
+        flow.close();
+        attempt.saved.complete(42L);
+        drain();
+        Assert.assertTrue(signedIn.isEmpty());
     }
 
     @Test

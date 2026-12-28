@@ -19,7 +19,16 @@ public final class LoginFlow extends AccountForm<Long> {
         CompletableFuture<Long> microsoft(String provider, Consumer<String> progress);
 
         CompletableFuture<Long> oauth(String provider, String hint, Consumer<String> progress, Consumer<String> code);
+
+        /** Legacy providers already persist the account during authenticate. */
+        default CompletableFuture<LoginStep> beginPassword(String provider, String username, String password,
+            Consumer<String> progress) {
+            return authenticate(provider, username, password)
+                .thenApply(id -> LoginStep.ready(() -> CompletableFuture.completedFuture(id)));
+        }
     }
+
+    private static final String AUTHENTICATING = "wawelauth.gui.login.status.authenticating";
 
     private final Service service;
     private final EnumSet<LoginMethod> methods;
@@ -57,7 +66,35 @@ public final class LoginFlow extends AccountForm<Long> {
         } else if (password.isEmpty()) {
             error("wawelauth.gui.login.error.password_required");
         } else {
-            start("wawelauth.gui.login.status.authenticating", () -> service.authenticate(provider, name, password));
+            start(AUTHENTICATING, () -> service.beginPassword(provider, name, password, progress()), this::advance);
+        }
+    }
+
+    private void advance(LoginStep step) {
+        if (step.reply == null) start(AUTHENTICATING, step.save);
+        else prompt(new Input(step.reply), step.message);
+    }
+
+    /** Capture the current input on the UI thread. A late answer cannot affect a later prompt. */
+    public Input input() {
+        Object request = currentRequest();
+        return request instanceof Input ? (Input) request : null;
+    }
+
+    public final class Input {
+
+        private final LoginStep.Reply step;
+
+        private Input(LoginStep.Reply step) {
+            this.step = step;
+        }
+
+        public void submit(String value) {
+            if (currentRequest() != this || value == null
+                || value.trim()
+                    .isEmpty())
+                return;
+            start(AUTHENTICATING, () -> step.answer(value, progress()), LoginFlow.this::advance);
         }
     }
 
