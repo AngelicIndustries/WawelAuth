@@ -1,11 +1,13 @@
 """Replay the same visible name on two independent loopback WA issuers."""
 from contextlib import closing
 import json
+from pathlib import Path
 import random
 import socket
 import sqlite3
+import zipfile
 
-from forge import HOST, Server, admitted, arguments, client, prepare_server, read, require, run, wait
+from forge import CRUCIBLE, HOST, Server, admitted, arguments, client, prepare_server, read, require, run, wait
 from server_status import check_local_status, has_local_roster
 
 NAME = "WaTwin"
@@ -85,6 +87,62 @@ def leave(c, primary, name):
     require(c.action("observe") == "absent", "still connected")
 
 
+def check_refusal(log):
+    require("Unsupported dedicated server for login.verify" in log and "Wawel Auth stops the server" in log,
+            "missing unsupported build diagnosis or startup refusal")
+    for marker in ("Preparing level", "Done (", "SQLite database initialized", "WawelAuth server module started"):
+        require(marker not in log, "rejected server continued to " + marker)
+
+
+def reject_repacked_crucible(root, args, c):
+    server = prepare(root, args, c, CRUCIBLE, "repacked")
+    # prepare_server already verified and copied the original. Only touch this throwaway copy.
+    with zipfile.ZipFile(server.root / CRUCIBLE.jar, "a") as archive:
+        archive.writestr("wa-replay.txt", "different archive with unchanged version metadata")
+    with server.launch(1):
+        server.process.wait(timeout=90)
+    check_refusal(read(server.log))
+    require(server.process.returncode == 0, "refusal crashed the server")
+    require(not server.db.exists() and not (server.root / "world/level.dat").exists(), "unexpected persistent state")
+    with socket.socket() as sock:
+        sock.settimeout(1)
+        require(sock.connect_ex((HOST, server.port)) != 0, "server port remained open")
+    print("Rejected changed Crucible archive before world load")
+
+
+def check_patches(log, distribution):
+    """Check the selected build and the actual runtime targets in each primary server process."""
+    fork = distribution == "Crucible"
+    build = "crucible-dev-286" if fork else "forge-1614"
+    worker = "ThreadPlayerLookupUUID" if fork else "NetHandlerLoginServer$1"
+    targets = {"login.verify": "server.network." + worker,
+               "teams.membership": "scoreboard.ServerScoreboard",
+               "teams.save": "scoreboard.ScoreboardSaveData",
+               "teams.sync": "server.management.ServerConfigurationManager"}
+    if fork:
+        targets["status.reply"] = "server.network.NetHandlerStatusServer"
+    expected = []
+    for operation, target in targets.items():
+        entry = f"{build} {operation} on net.minecraft.{target}"
+        expected.append("Verified " + entry)
+        if operation in ("login.verify", "status.reply", "teams.sync"):
+            expected.append("Executed " + entry)
+    actual = [line.partition("[Patches] ")[2] for line in log.splitlines() if "[Patches] " in line]
+    require(sorted(actual) == sorted(expected), f"unexpected patch receipts for {build}: {actual}")
+
+
+def check_score(primary, c, observer, issuer, mode):
+    expected = "37" if issuer == LOCAL or mode == "shared" else "none"
+    pos = len(read(primary.log))
+    primary.console("scoreboard players list WaTwin")
+    reply = "WaPoints: 37 (WaPoints)" if expected == "37" else "Player WaTwin has no scores recorded"
+    wait(lambda: reply in read(primary.log)[pos:], reply, primary.process, 8)
+    observe(c, "score", expected, ("absent", "none"))
+    if observer:
+        observe(observer, "score", expected)
+    print("Objective", issuer, expected)
+
+
 def server_team(primary, name, occupied):
     pos = len(read(primary.log))
     primary.console("scoreboard teams list " + name)
@@ -93,8 +151,12 @@ def server_team(primary, name, occupied):
 
 
 def observer_join(c, primary, shared):
-    identity = select(c, primary, "WaAlpha OFF local")
-    require(identity == primary.identity("WaAlpha"), "wrong observer UUID")
+    if c.plain:
+        c.action("observer")
+        identity = primary.identity("WaAlpha")
+    else:
+        identity = select(c, primary, "WaAlpha OFF local")
+        require(identity == primary.identity("WaAlpha"), "wrong observer UUID")
     if not shared:
         server_team(primary, "Legacy", True)
     c.action("join")
@@ -122,7 +184,8 @@ def overlap(c, primary, other, observer, original):
          "overlap rejection", primary.process, 18)
     require(not admitted(read(primary.log)[pos:], "WaAlpha"), "duplicate admitted")
     observer.expect("WaAlpha", 0, original)
-    observe(observer, "source " + original, endpoint(primary) + "/sessionserver")
+    if not observer.plain:
+        observe(observer, "source " + original, endpoint(primary) + "/sessionserver")
     require(c.action("observe") == "absent", "challenger connected")
     wait(lambda: has_local_roster(primary.port, {"WaAlpha": original}), "original roster", primary.process, 12)
     require(challenger not in bindings(primary), "recorded rejected player")
@@ -135,7 +198,7 @@ def player_file(primary, identity):
     return primary.root / "world/playerdata" / (identity + ".dat")
 
 
-def visit(c, primary, other, issuer, seen, observer=None):
+def visit(c, primary, other, issuer, seen, scores, observer=None):
     first = issuer not in seen
     start = len(read(primary.log))
     picked = select(c, primary, f"{NAME} OFF local {issuer} {other.port}")
@@ -162,11 +225,15 @@ def visit(c, primary, other, issuer, seen, observer=None):
         primary.console(f"tp {NAME} 0.5 4 0.5")
         primary.console(f"summon Item 0.5 4 0.5 {{Item:{{id:{item_id}s,Count:1b,Damage:0s}}}}")
     observe(c, "markers", items, ("0 0",))
-    if observer:
+    if observer and not observer.plain:
         observe(observer, "source " + identity, expected)
         observe(observer, "skin " + identity, color)
         print("Observer confirmed", issuer, color)
     if first and issuer == LOCAL:
+        if scores:
+            primary.console("scoreboard objectives add WaPoints dummy")
+            primary.console("scoreboard objectives setdisplay sidebar WaPoints")
+            primary.console("scoreboard players set WaTwin WaPoints 37")
         primary.console("op WaTwin")
         primary.console("scoreboard teams add TwinRed")
         primary.console("scoreboard teams join TwinRed WaTwin")
@@ -180,6 +247,8 @@ def visit(c, primary, other, issuer, seen, observer=None):
         observe(observer, "team " + identity, team)
     if issuer == LOCAL or LOCAL in seen:
         server_team(primary, "TwinRed", team == "TwinRed")
+        if scores:
+            check_score(primary, c, observer, issuer, scores)
     leave(c, primary, NAME)
     require(player_file(primary, identity).is_file(), "missing player file for " + issuer)
     print(f"{issuer} {identity} XP={xp} inventory={items} skin={color} command={result} team={team}")
@@ -192,8 +261,10 @@ def replay(root, args, c, dist):
     print(f"Visits (seed={args.seed}): {before}, restart, {after}")
     seen = set()
     teams = []
+    if args.verify_patches and dist == CRUCIBLE:
+        reject_repacked_crucible(root, args, c)
     other = prepare(root, args, c, dist, "other")
-    with client(root / "observer", args) as observer, other.running(1):
+    with other.running(1):
         primary = prepare(root, args, c, dist, "primary")
         base = endpoint(other)
         config = {"fallbackServers": [{"name": OTHER, "apiRoot": base, "sessionServerUrl": base + "/sessionserver",
@@ -202,16 +273,21 @@ def replay(root, args, c, dist):
         with primary.running(1):
             check_local_status(primary.port)
             for issuer in before:
-                teams.append(visit(c, primary, other, issuer, seen))
+                teams.append(visit(c, primary, other, issuer, seen, args.scores))
             if not args.expect_shared_team:
                 primary.console("scoreboard teams add Legacy")
                 primary.console("scoreboard teams join Legacy WaAlpha")
                 server_team(primary, "Legacy", True)
-        with primary.running(2):
+        if args.verify_patches:
+            check_patches(read(primary.log), dist.name)
+        port = primary.port if args.observer_injector else None
+        with primary.running(2), client(root / "observer", args, port) as observer:
             original = observer_join(observer, primary, args.expect_shared_team)
             for issuer in after:
-                teams.append(visit(c, primary, other, issuer, seen, observer))
+                teams.append(visit(c, primary, other, issuer, seen, args.scores, observer))
             overlap(c, primary, other, observer, original)
+        if args.verify_patches:
+            check_patches(read(primary.log), dist.name)
         for issuer in (LOCAL, OTHER):
             identity = (primary if issuer == LOCAL else other).identity(NAME)
             require(bindings(primary).get(identity) == issuer, "lost binding " + issuer)
@@ -227,5 +303,11 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, help="shuffle initial order and add reproducible reconnects")
     parser.add_argument("--expect-shared-team", action="store_true",
                         help="require the known name-keyed team defect instead of isolated teams")
+    parser.add_argument("--observer-injector", type=lambda s: Path(s).resolve(strict=True),
+                        help="launch the observer without WA using this authlib-injector jar")
+    parser.add_argument("--scores", choices=("shared", "isolated"),
+                        help="check dummy objective scores against the named expectation")
+    parser.add_argument("--verify-patches", action="store_true",
+                        help="require the exact mixin targets and runtime receipts on both server starts")
     parser.set_defaults(mode="same-name")
     run(parser.parse_args(), replay)

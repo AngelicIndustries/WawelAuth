@@ -176,7 +176,7 @@ class Server:
         return identity
 
     @contextmanager
-    def running(self, generation):
+    def launch(self, generation):
         dist = self.distribution
         self.log = self.root / f"{dist.name.lower()}-{generation}.log"
         env = environment(self.root)
@@ -187,6 +187,20 @@ class Server:
             self.process = subprocess.Popen(cmd, cwd=self.root, env=env, start_new_session=True,
                                             stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, text=True)
         try:
+            yield self
+        finally:
+            try:
+                if self.process.poll() is None:
+                    self.console("stop")
+                    self.process.wait(timeout=30)
+            finally:
+                self.process.stdin.close()
+                stop_group(self.process)
+
+    @contextmanager
+    def running(self, generation):
+        dist = self.distribution
+        with self.launch(generation):
             wait(lambda: 'Done (' in read(self.log), dist.name + " readiness", self.process, 100)
             dist.check_start(read(self.log), self.port)
             if self.mode == "disabled":
@@ -198,14 +212,6 @@ class Server:
             self.status_checked = False
             print(f"{dist.name} {self.mode} generation {generation} ready")
             yield self
-        finally:
-            try:
-                if self.process.poll() is None:
-                    self.console("stop")
-                    self.process.wait(timeout=30)
-            finally:
-                self.process.stdin.close()
-                stop_group(self.process)
         require(self.process.returncode == 0 and "Saving worlds" in read(self.log), "unclean server shutdown")
 
     def console(self, line):
@@ -214,7 +220,8 @@ class Server:
 
 
 class Client:
-    def __init__(self, instance, proc):
+    def __init__(self, instance, proc, plain=False):
+        self.plain = plain
         self.game = instance / "run/client-java25"
         self.queue = self.game / "harness/commands"
         self.log = self.game / "harness/log.txt"
@@ -223,7 +230,11 @@ class Client:
         wait(lambda: "staying at the main menu" in read(self.log), "client menu", proc, 240)
         self.output, = (instance / "logs").glob("run*.log")
         expected = self.game / "config/wawelauth/client/accounts.db"
-        require(f"SQLite database initialized at {expected}" in read(self.output), "wrong client database")
+        if plain:
+            require(not expected.exists() and not list((self.game / "mods").glob("wawelauth-*.jar")),
+                    "observer unexpectedly loaded WA")
+        else:
+            require(f"SQLite database initialized at {expected}" in read(self.output), "wrong client database")
 
     def append(self, action):
         with self.queue.open("a") as f:
@@ -235,7 +246,7 @@ class Client:
 
         reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
                      self.process, 90 if action.startswith("open ") else 20)
-        queries = {"observe", "status", "pick", "markers", "source", "team", "skin"}
+        queries = {"observe", "status", "pick", "markers", "source", "team", "skin", "score"}
         require(action.split()[0] in queries or reply == "ok", "unexpected receipt")
         return reply
 
@@ -258,7 +269,8 @@ def player_ready(state, wanted):
 
 
 @contextmanager
-def client(root, args):
+def client(root, args, observer_port=None):
+    plain = observer_port is not None
     tools = root / "tools"
     scripts = tools / "scripts"
     scripts.mkdir(parents=True)
@@ -272,7 +284,8 @@ def client(root, args):
     base = {"HOME": str(Path.home()), "PATH": os.environ["PATH"], "MC_HARNESS_HOME": str(root / "mc"),
             "MODPACKCI_HOME": os.environ.get("MODPACKCI_HOME", str(Path.home() / ".modpackci"))}
     scratch = scripts / "scratch.py"
-    install = [scratch, "new", "wa-forge", "--bare", f"{args.wa},{args.angel}",
+    mods = str(args.angel) if plain else f"{args.wa},{args.angel}"
+    install = [scratch, "new", "wa-forge", "--bare", mods,
                "--with", "unimixins,gtnhlib,modularui2"]
     setup = subprocess.Popen(install, env=base, text=True, stdout=subprocess.PIPE, start_new_session=True)
     try:
@@ -294,6 +307,12 @@ def client(root, args):
         require(len(indices) == 1, "expected one client JVM configuration")
         settings[indices[0]] += (f" -Dwawelauth.vanillaPicker=true -Duser.home={instance}/home"
                                  f" -Djava.io.tmpdir={instance}/tmp")
+        if plain:
+            injector = args.observer_injector
+            require(injector.is_file() and not re.search(r"[=,@\s]", str(injector)), "invalid injector path")
+            require(1024 < observer_port <= 65535, "invalid observer port")
+            settings[indices[0]] += (f" -Dharness.waObserverPort={observer_port}"
+                                     f" -javaagent:{injector}=http://{HOST}:{observer_port}/auth/")
         cfg.write_text("\n".join(settings) + "\n")
         preflight(instance, game)
         require(not (game / "config/wawelauth/client/accounts.db").exists(), "client store not fresh")
@@ -303,8 +322,8 @@ def client(root, args):
             proc = subprocess.Popen([scripts / "run.sh", name, commands], env=env, start_new_session=True,
                                     stdout=log, stderr=subprocess.STDOUT)
         try:
-            actor = Client(instance, proc)
-            print("Private client ready")
+            actor = Client(instance, proc, plain)
+            print("Observer without WA ready" if plain else "Private client ready")
             yield actor
         finally:
             try:
