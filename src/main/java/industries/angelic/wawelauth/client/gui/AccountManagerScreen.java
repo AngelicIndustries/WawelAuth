@@ -435,6 +435,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     private EntityClientPlayerMP savedPlayer;
     private EntityLivingBase savedRenderViewEntity;
     private AddProviderDialog addProviderDialog;
+    String initialProviderProxy;
     private LoginDialog loginDialog;
     private RegisterDialog registerDialog;
     private AccountManagerProviderDialogs providerDialogs;
@@ -873,7 +874,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                         .height(ADD_PROVIDER_BUTTON_HEIGHT),
                     104,
                     "wawelauth.gui.add_provider.title").onMousePressed(mouseButton -> {
-                        addProviderDialog.open();
+                        openAddProviderDialog();
                         return true;
                     }));
         leftSidebar.child(new Widget<>().size(1, ACCOUNT_SECTION_TOP_SPACE));
@@ -1622,6 +1623,13 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
         WawelClient client = WawelClient.instance();
         if (client != null) {
+            if (initialProviderProxy != null && isActive()) {
+                String name = initialProviderProxy;
+                initialProviderProxy = null;
+                openProviderProxyDialog(
+                    client.getProviderRegistry()
+                        .getProvider(name));
+            }
             state.actions.update(state.selectedProvider, client.getAccountManager()::probeAccountActions);
         }
         if (providerListPanel != null) {
@@ -1757,8 +1765,20 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         }
     }
 
+    private void openAddProviderDialog() {
+        if (!openVanillaProviderForm(null)) addProviderDialog.open();
+    }
+
+    private boolean openVanillaProviderForm(ClientProvider provider) {
+        return AccountNavigator.openProviderForm(
+            getContext().getParentScreen(),
+            provider,
+            state.selectedProvider == null ? null : state.selectedProvider.getName(),
+            state.selectedAccount == null ? -1L : state.selectedAccount.getId());
+    }
+
     private void openProviderSettingsDialog(ClientProvider provider) {
-        if (provider == null) return;
+        if (provider == null || openVanillaProviderForm(provider)) return;
         state.pendingProviderSettingsName = provider.getName();
         this.providerSettingsDialogHandler.deleteCachedPanel();
         this.providerSettingsDialogHandler.openPanel();
@@ -1772,7 +1792,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     }
 
     private void openProviderDeleteDialog() {
-        if (state.pendingProviderDeleteName == null) return;
+        if (state.pendingProviderDelete == null) return;
         this.providerDeleteDialogHandler.deleteCachedPanel();
         this.providerDeleteDialogHandler.openPanel();
     }

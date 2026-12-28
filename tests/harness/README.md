@@ -56,6 +56,11 @@ still allow sign-in. The other runs clear the ping mid-form, cancel, reopen,
 check password confirmation and sign in before confirming one join. The
 invite-only run also checks a missing invite, rejection and a one-use invite.
 
+Run `python3 -Bu tests/harness/forge.py "$@" --provider-screen` to exercise
+the manager's provider actions. Compare the review with the server ping,
+check that only Trust saves the provider, and verify account IDs through
+rename and deletion. The last step opens the existing proxy dialog.
+
 ## Crucible dev-286
 
 Use a prepared [staging 945aae8 server](https://github.com/CrucibleMC/Crucible/releases/tag/staging-945aae8).

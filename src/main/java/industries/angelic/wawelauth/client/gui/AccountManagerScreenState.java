@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.client.gui;
 
 import java.io.File;
 
+import industries.angelic.wawelauth.client.auth.ProviderEditor;
 import industries.angelic.wawelauth.wawelclient.AccountActionQuery;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -24,7 +25,7 @@ final class AccountManagerScreenState {
     boolean pendingRemoveAccountOffline;
     String pendingProviderSettingsName;
     String pendingProviderProxyName;
-    String pendingProviderDeleteName;
+    ProviderEditor pendingProviderDelete;
     long pendingCredentialDeleteAccountId = -1L;
     String pendingCredentialDeleteAccountName;
     String pendingCredentialDeletePassword;
@@ -58,7 +59,7 @@ final class AccountManagerScreenState {
         this.pendingRemoveAccountOffline = false;
         this.pendingProviderSettingsName = null;
         this.pendingProviderProxyName = null;
-        this.pendingProviderDeleteName = null;
+        this.pendingProviderDelete = null;
         this.pendingCredentialDeleteAccountId = -1L;
         this.pendingCredentialDeleteAccountName = null;
         this.pendingCredentialDeletePassword = null;

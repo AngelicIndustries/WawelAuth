@@ -1,9 +1,6 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
-
-import net.minecraft.client.Minecraft;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
@@ -21,7 +18,8 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
+import industries.angelic.wawelauth.client.auth.ProviderDiscovery;
+import industries.angelic.wawelauth.wawelclient.ProviderForms;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
@@ -31,7 +29,7 @@ public final class AddProviderDialog {
     private final Consumer<ClientProvider> onResult;
     private final IPanelHandler discoverHandler;
     private final IPanelHandler confirmHandler;
-    private ClientProvider pendingProvider;
+    private ProviderDiscovery.Review pendingProvider;
 
     private AddProviderDialog(ModularPanel parentPanel, Consumer<ClientProvider> onResult) {
         this.onResult = onResult;
@@ -65,71 +63,33 @@ public final class AddProviderDialog {
         WawelAuthStyle.textField(urlField);
         urlField.hintText(GuiText.tr("wawelauth.gui.add_provider.hint.url"));
 
-        String[] statusText = { "" };
-        boolean[] busy = { false };
-        boolean[] cancelled = { false };
+        FormStatus status = new FormStatus();
+        ProviderDiscovery discovery = new ProviderDiscovery(
+            new ProviderForms(
+                WawelClient.instance()
+                    .getProviderRegistry()),
+            FormStatus::dispatch,
+            status,
+            review -> {
+                pendingProvider = review;
+                dialog.closeIfOpen();
+                confirmHandler.deleteCachedPanel();
+                confirmHandler.openPanel();
+            });
+        dialog.onCloseAction(discovery::close);
 
         ButtonWidget<?> discoverBtn = new ButtonWidget<>();
         ButtonWidget<?> cancelBtn = new ButtonWidget<>();
 
         cancelBtn.size(60, 18)
             .onMousePressed(mouseButton -> {
-                // Disarm any in-flight discovery so a late success cannot pop
-                // the confirm dialog after the user dismissed this one.
-                cancelled[0] = true;
+                discovery.close();
                 dialog.closeWith(null);
                 return true;
             });
         WawelAuthStyle.textButton(cancelBtn, 52, "wawelauth.gui.common.cancel");
 
-        Runnable doDiscover = () -> {
-            if (busy[0]) return;
-
-            String name = nameField.getText()
-                .trim();
-            String url = urlField.getText()
-                .trim();
-
-            if (name.isEmpty()) {
-                statusText[0] = GuiText.tr("wawelauth.gui.add_provider.error.name_required");
-                return;
-            }
-            if (url.isEmpty()) {
-                statusText[0] = GuiText.tr("wawelauth.gui.add_provider.error.url_required");
-                return;
-            }
-
-            busy[0] = true;
-            statusText[0] = GuiText.tr("wawelauth.gui.add_provider.status.discovering");
-
-            ProviderRegistry registry = WawelClient.instance()
-                .getProviderRegistry();
-            CompletableFuture.supplyAsync(() -> {
-                try {
-                    return registry.discoverCustomProvider(name, url);
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            })
-                .whenComplete((provider, err) -> {
-                    Minecraft.getMinecraft()
-                        .func_152344_a(() -> { // Minecraft.addScheduledTask
-                            if (cancelled[0]) return;
-                            busy[0] = false;
-                            if (err != null) {
-                                Throwable cause = err.getCause() != null ? err.getCause() : err;
-                                statusText[0] = cause.getMessage();
-                                WawelAuth.debug("Provider discovery failed: " + cause.getMessage());
-                            } else {
-                                pendingProvider = provider;
-                                dialog.closeIfOpen();
-                                confirmHandler.deleteCachedPanel();
-                                confirmHandler.openPanel();
-                            }
-                        });
-                });
-        };
-
+        Runnable doDiscover = () -> discovery.submit(nameField.getText(), urlField.getText());
         nameField.onEnterPressed(doDiscover);
         urlField.onEnterPressed(doDiscover);
 
@@ -163,9 +123,7 @@ public final class AddProviderDialog {
                             .setMaxLength(256)
                             .margin(0, 3))
                     .child(
-                        new TextWidget<>(IKey.dynamic(() -> statusText[0])).color(WawelAuthStyle.WARNING)
-                            .widthRel(1.0f)
-                            .height(12)
+                        status.widget(220)
                             .margin(0, 2))
                     .child(
                         new Row().widthRel(1.0f)
@@ -179,7 +137,8 @@ public final class AddProviderDialog {
     }
 
     private Dialog<ClientProvider> buildConfirmDialog() {
-        ClientProvider provider = this.pendingProvider;
+        ProviderDiscovery.Review provider = this.pendingProvider;
+        this.pendingProvider = null;
         Dialog<ClientProvider> dialog = new Dialog<>("wawelauth_confirm_provider", this.onResult);
         dialog.setCloseOnOutOfBoundsClick(false);
 
@@ -212,13 +171,14 @@ public final class AddProviderDialog {
             return dialog;
         }
 
-        String fingerprint = provider.getPublicKeyFingerprint();
+        dialog.onCloseAction(provider::reject);
+        String fingerprint = provider.fingerprint;
         String displayFp = fingerprint != null ? fingerprint : GuiText.tr("wawelauth.gui.add_provider.no_public_key");
 
         ButtonWidget<?> rejectBtn = new ButtonWidget<>();
         rejectBtn.size(60, 18)
             .onMousePressed(mouseButton -> {
-                pendingProvider = null;
+                provider.reject();
                 dialog.closeWith(null);
                 return true;
             });
@@ -228,14 +188,13 @@ public final class AddProviderDialog {
         trustBtn.size(60, 18)
             .onMousePressed(mouseButton -> {
                 try {
-                    WawelClient.instance()
-                        .getProviderRegistry()
-                        .persistProvider(provider);
-                    pendingProvider = null;
-                    dialog.closeWith(provider);
+                    provider.trust();
+                    dialog.closeWith(
+                        WawelClient.instance()
+                            .getProviderRegistry()
+                            .getProvider(provider.name));
                 } catch (Exception e) {
                     WawelAuth.LOG.warn("Failed to persist provider: {}", e.getMessage());
-                    pendingProvider = null;
                     dialog.closeWith(null);
                 }
                 return true;
@@ -251,12 +210,12 @@ public final class AddProviderDialog {
                     .background(IDrawable.EMPTY)
                     .disableHoverBackground()
                     .child(
-                        new TextWidget<>(GuiText.key("wawelauth.gui.add_provider.confirm_title", provider.getName()))
+                        new TextWidget<>(GuiText.key("wawelauth.gui.add_provider.confirm_title", provider.name))
                             .widthRel(1.0f)
                             .height(12)
                             .color(WawelAuthStyle.THEME_LIGHTER))
                     .child(
-                        new TextWidget<>(GuiText.key("wawelauth.gui.common.api_root", provider.getApiRoot()))
+                        new TextWidget<>(GuiText.key("wawelauth.gui.common.api_root", provider.root))
                             .color(WawelAuthStyle.TEXT_SECONDARY)
                             .scale(0.8f)
                             .widthRel(1.0f)

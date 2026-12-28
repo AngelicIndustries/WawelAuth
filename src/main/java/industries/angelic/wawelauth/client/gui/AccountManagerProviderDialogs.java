@@ -17,11 +17,12 @@ import com.cleanroommc.modularui.widgets.layout.Row;
 
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.client.auth.ProviderEditor;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import industries.angelic.wawelauth.wawelclient.ProviderForms;
 import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 
 final class AccountManagerProviderDialogs {
 
@@ -75,40 +76,30 @@ final class AccountManagerProviderDialogs {
         Dialog<Boolean> dialog = new Dialog<>("wawelauth_provider_settings");
         dialog.setCloseOnOutOfBoundsClick(false);
 
-        final String[] persistedName = { provider.getName() };
-        final boolean managedProvider = provider.getType() != ProviderType.CUSTOM;
+        ProviderEditor editor = new ProviderForms(client.getProviderRegistry()).edit(provider);
+        final boolean managedProvider = !editor.editable;
         final String[] statusText = { "" };
 
         TabTextFieldWidget nameField = new TabTextFieldWidget();
         nameField.hintText(GuiText.tr("wawelauth.gui.account_manager.provider_name"));
-        nameField.value(new StringValue(persistedName[0]));
+        nameField.value(new StringValue(editor.name()));
         nameField.widthRel(1.0f)
             .height(FIELD_HEIGHT)
             .setMaxLength(32);
         nameField.setEnabled(!managedProvider);
         WawelAuthStyle.textField(nameField);
 
-        BooleanSupplier dirty = () -> !managedProvider && isProviderNameDirty(nameField, persistedName[0]);
+        BooleanSupplier dirty = () -> editor.dirty(nameField.getText());
 
         Runnable applyNameChange = () -> {
-            if (managedProvider) {
-                statusText[0] = GuiText.tr("wawelauth.gui.account_manager.provider_managed_rename_forbidden");
-                return;
-            }
-
-            String newName = nameField.getText()
-                .trim();
-            if (newName.isEmpty()) {
-                statusText[0] = GuiText.tr("wawelauth.gui.account_manager.provider_name_empty");
-                return;
-            }
-
             try {
-                String oldName = persistedName[0];
-                client.getProviderRegistry()
-                    .renameProvider(oldName, newName);
-
-                persistedName[0] = newName;
+                String oldName = editor.name();
+                String error = editor.apply(nameField.getText());
+                if (error != null) {
+                    statusText[0] = GuiText.tr(error);
+                    return;
+                }
+                String newName = editor.name();
                 state.pendingProviderSettingsName = newName;
                 ClientProvider current = state.selectedProvider;
                 if (current != null && oldName.equals(current.getName())) {
@@ -139,7 +130,7 @@ final class AccountManagerProviderDialogs {
         resetBtn.size(64, BUTTON_HEIGHT)
             .onMousePressed(btn -> {
                 if (!dirty.getAsBoolean()) return false;
-                nameField.setText(persistedName[0]);
+                nameField.setText(editor.name());
                 statusText[0] = managedProvider ? GuiText.tr("wawelauth.gui.account_manager.provider_managed_locked")
                     : "";
                 return true;
@@ -154,7 +145,7 @@ final class AccountManagerProviderDialogs {
                     return true;
                 }
 
-                state.pendingProviderDeleteName = persistedName[0];
+                state.pendingProviderDelete = editor;
                 openProviderDeleteDialog.run();
                 return true;
             });
@@ -168,12 +159,12 @@ final class AccountManagerProviderDialogs {
         ButtonWidget<?> proxySettingsBtn = new ButtonWidget<>();
         proxySettingsBtn.size(98, BUTTON_HEIGHT)
             .onMousePressed(btn -> {
-                if (BuiltinProviders.isOfflineProvider(persistedName[0])) {
+                if (BuiltinProviders.isOfflineProvider(editor.name())) {
                     statusText[0] = GuiText.tr("wawelauth.gui.account_manager.proxy_not_supported_offline");
                     return true;
                 }
                 ClientProvider currentProvider = client.getProviderRegistry()
-                    .getProvider(persistedName[0]);
+                    .getProvider(editor.name());
                 if (currentProvider == null) {
                     statusText[0] = GuiText.tr("wawelauth.gui.account_manager.provider_gone");
                     return true;
@@ -182,7 +173,7 @@ final class AccountManagerProviderDialogs {
                 return true;
             });
         WawelAuthStyle.textButton(proxySettingsBtn, 90, "wawelauth.gui.account_manager.proxy_settings");
-        proxySettingsBtn.setEnabledIf(widget -> !BuiltinProviders.isOfflineProvider(persistedName[0]));
+        proxySettingsBtn.setEnabledIf(widget -> !BuiltinProviders.isOfflineProvider(editor.name()));
 
         ButtonWidget<?> doneBtn = new ButtonWidget<>();
         doneBtn.size(64, BUTTON_HEIGHT)
@@ -210,7 +201,7 @@ final class AccountManagerProviderDialogs {
                     IKey.dynamic(
                         () -> GuiText.tr(
                             "wawelauth.gui.account_manager.provider_line",
-                            ProviderDisplayName.displayName(persistedName[0])))).color(WawelAuthStyle.TEXT_SECONDARY)
+                            ProviderDisplayName.displayName(editor.name())))).color(WawelAuthStyle.TEXT_SECONDARY)
                                 .scale(0.8f)
                                 .widthRel(1.0f)
                                 .height(10));
@@ -227,7 +218,7 @@ final class AccountManagerProviderDialogs {
                     managedProviderSettingsActionRow(
                         proxySettingsBtn,
                         doneBtn,
-                        !BuiltinProviders.isOfflineProvider(persistedName[0])));
+                        !BuiltinProviders.isOfflineProvider(editor.name())));
         } else {
             root.child(new Widget<>().size(1, 8))
                 .child(nameField)
@@ -257,24 +248,17 @@ final class AccountManagerProviderDialogs {
 
     Dialog<Boolean> buildProviderDeleteDialog() {
         WawelClient client = WawelClient.instance();
-        if (client == null || state.pendingProviderDeleteName == null) {
-            state.pendingProviderDeleteName = null;
+        if (client == null || state.pendingProviderDelete == null) {
+            state.pendingProviderDelete = null;
             return unavailableDialog(
                 "wawelauth_confirm_delete_provider",
                 "wawelauth.gui.account_manager.provider_not_available");
         }
 
-        final String providerName = state.pendingProviderDeleteName;
-        ClientProvider provider = client.getProviderRegistry()
-            .getProvider(providerName);
-        if (provider == null) {
-            state.pendingProviderDeleteName = null;
-            return unavailableDialog(
-                "wawelauth_confirm_delete_provider",
-                "wawelauth.gui.account_manager.provider_gone");
-        }
-        if (provider.getType() != ProviderType.CUSTOM) {
-            state.pendingProviderDeleteName = null;
+        ProviderEditor editor = state.pendingProviderDelete;
+        final String providerName = editor.name();
+        if (!editor.editable) {
+            state.pendingProviderDelete = null;
             return unavailableDialog(
                 "wawelauth_confirm_delete_provider",
                 "wawelauth.gui.account_manager.provider_managed_remove_forbidden");
@@ -282,7 +266,7 @@ final class AccountManagerProviderDialogs {
 
         Dialog<Boolean> dialog = new Dialog<>("wawelauth_confirm_delete_provider");
         dialog.setCloseOnOutOfBoundsClick(false);
-        dialog.onCloseAction(() -> state.pendingProviderDeleteName = null);
+        dialog.onCloseAction(() -> state.pendingProviderDelete = null);
 
         String[] statusText = { "" };
         int titleMaxWidthPx = PROVIDER_DELETE_DIALOG_WIDTH - ROOT_PADDING * 2 - 4;
@@ -290,7 +274,7 @@ final class AccountManagerProviderDialogs {
         ButtonWidget<?> cancelBtn = new ButtonWidget<>();
         cancelBtn.size(64, BUTTON_HEIGHT)
             .onMousePressed(btn -> {
-                state.pendingProviderDeleteName = null;
+                state.pendingProviderDelete = null;
                 dialog.closeIfOpen();
                 return true;
             });
@@ -300,8 +284,7 @@ final class AccountManagerProviderDialogs {
         deleteBtn.size(64, BUTTON_HEIGHT)
             .onMousePressed(btn -> {
                 try {
-                    client.getProviderRegistry()
-                        .removeProvider(providerName);
+                    editor.remove();
 
                     ClientProvider current = state.selectedProvider;
                     if (current != null && providerName.equals(current.getName())) {
@@ -309,7 +292,7 @@ final class AccountManagerProviderDialogs {
                         clearSelectedAccountAndPreview.run();
                     }
 
-                    state.pendingProviderDeleteName = null;
+                    state.pendingProviderDelete = null;
                     state.pendingProviderSettingsName = null;
                     rebuildProviderList.run();
                     rebuildAccountList.run();
@@ -491,18 +474,6 @@ final class AccountManagerProviderDialogs {
         }
         row.child(doneBtn);
         return row;
-    }
-
-    private static boolean isProviderNameDirty(TabTextFieldWidget nameField, String persistedName) {
-        return !trimProviderName(nameField).equals(trimProviderName(persistedName));
-    }
-
-    private static String trimProviderName(TabTextFieldWidget field) {
-        return trimProviderName(field.getText());
-    }
-
-    private static String trimProviderName(String name) {
-        return name != null ? name.trim() : "";
     }
 
     private Dialog<Boolean> unavailableDialog(String dialogName, String messageKey) {

@@ -8,6 +8,7 @@ import com.cleanroommc.modularui.factory.ClientGUI;
 
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
+import industries.angelic.wawelauth.wawelclient.ProviderForms;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
@@ -25,6 +26,33 @@ public final class AccountNavigator {
 
     public static void openForProvider(String providerName, long accountId) {
         ClientGUI.open(new AccountManagerScreen(providerName, accountId));
+    }
+
+    /** A null subject opens Add. Settings may belong to a row other than the selected account. */
+    static boolean openProviderForm(GuiScreen parent, ClientProvider subject, String selected, long accountId) {
+        WawelClient client = WawelClient.instance();
+        if (!Boolean.getBoolean("wawelauth.vanillaPicker") || client == null) return false;
+        Minecraft mc = Minecraft.getMinecraft();
+        ProviderForms forms = new ProviderForms(client.getProviderRegistry());
+        if (subject == null) {
+            mc.displayGuiScreen(new VanillaAddProviderScreen(forms, added -> {
+                mc.displayGuiScreen(parent);
+                if (added == null) openForProvider(selected, accountId);
+                else openForProvider(added, -1L);
+            }));
+        } else {
+            boolean editingSelected = subject.getName()
+                .equals(selected);
+            mc.displayGuiScreen(new VanillaProviderSettingsScreen(forms.edit(subject), (name, proxy) -> {
+                mc.displayGuiScreen(parent);
+                AccountManagerScreen manager = new AccountManagerScreen(
+                    editingSelected ? name : selected,
+                    editingSelected && name == null ? -1L : accountId);
+                if (proxy) manager.initialProviderProxy = name;
+                ClientGUI.open(manager);
+            }));
+        }
+        return true;
     }
 
     public static void openForLocalAuth(ServerData serverData) {

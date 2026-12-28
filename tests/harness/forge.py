@@ -246,7 +246,7 @@ class Client:
 
         reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
                      self.process, 90 if action.startswith("open ") or action == "signin" else 20)
-        queries = {"observe", "status", "pick", "markers", "source", "team", "skin", "score", "signinstate", "disconnect"}
+        queries = {"observe", "status", "pick", "markers", "source", "team", "skin", "score", "signinstate", "providerstate", "disconnect"}
         require(action.split()[0] in queries or reply == "ok", "unexpected receipt")
         return reply
 
@@ -466,6 +466,84 @@ def finish_login(c, server):
     print("Verified vanilla login, binding and a single confirmed join")
 
 
+def provider_screen(c, server):
+    c.action(f"ping {server.port}")
+    wait(lambda: c.action("status") == "local", "local provider", c.process, 12)
+
+    def screen(expected):
+        wait(lambda: c.action("providerstate") == expected, "provider screen " + expected, c.process, 12)
+
+    def account():
+        path = c.game / "config/wawelauth/client/accounts.db"
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("select id, provider_name from accounts where profile_name='WaExample'").fetchall()
+
+    def stored(expected=None):
+        path = c.game / "config/wawelauth/client/accounts.db"
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute("select name, api_root from providers where name like 'WaForm%'").fetchall()
+        wanted = [(expected, f"http://{HOST}:{server.port}/auth")] if expected else []
+        require(rows == wanted, "wrong saved provider")
+
+    def discover():
+        c.action("providerform add")
+        screen("discovery")
+        c.append("type WaForm")
+        c.append("key 15")
+        c.append(f"type http://{HOST}:{server.port}/auth")
+        c.append("key 28")
+        screen("review")
+        c.append("key 28")
+        screen("review")
+        stored()
+
+    c.action("providerform manager")
+    screen("manager")
+    discover()
+    c.append("press 1")  # Reject
+    screen("manager")
+    stored()
+    discover()
+    c.append("press 2")  # Trust
+    screen("manager WaForm")
+    stored("WaForm")
+    c.action("providerform account")
+    (saved_id, issuer), = account()
+    require(issuer == "WaForm", "account on wrong provider")
+    c.action("providerform managed")
+    screen("managed")
+    c.append("key 1")
+    screen("manager WaForm")
+    c.action("providerform edit")
+    screen("edit WaForm")
+    c.append("type Draft")
+    c.append("press 2")  # Reset
+    c.append("type New")
+    c.append("key 28")
+    screen("edit WaFormNew")
+    stored("WaFormNew")
+    require(account() == [(saved_id, "WaFormNew")], "rename lost the account")
+    c.append("press 1")
+    screen("manager WaFormNew")
+    c.action("providerform edit")
+    screen("edit WaFormNew")
+    c.append("press 3")
+    screen("confirm")
+    c.append("key 1")
+    screen("edit WaFormNew")
+    stored("WaFormNew")
+    c.append("press 3")
+    c.append("press 5")
+    screen("manager")
+    stored()
+    require(not account(), "provider removal left an orphaned account")
+    c.action("providerform managed")
+    screen("managed")
+    c.append("press 4")
+    screen("proxy")
+    print("Verified provider review, rejection, trust, managed settings, proxy, reset, rename and confirmed removal")
+
+
 def control(root, args, c, dist):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
@@ -473,6 +551,8 @@ def control(root, args, c, dist):
     server = Server(root / "server", args.java, port, args.mode, dist)
     prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist, args.registration_screen or "OPEN")
     with server.running(1):
+        if args.provider_screen:
+            return provider_screen(c, server)
         if args.registration_screen:
             return registration_screen(c, server, args.registration_screen)
         if args.login_screen:
@@ -519,10 +599,11 @@ if __name__ == "__main__":
     modes.add_argument("--local-auth", dest="mode", action="store_const", const="local")
     modes.add_argument("--wa-disabled", dest="mode", action="store_const", const="disabled")
     modes.add_argument("--login-screen", action="store_true", help="exercise the vanilla local sign-in screen")
+    modes.add_argument("--provider-screen", action="store_true", help="exercise vanilla provider forms")
     modes.add_argument("--registration-screen", choices=("OPEN", "INVITE_ONLY", "CLOSED"),
                        help="exercise vanilla registration under this server policy")
     parser.set_defaults(mode="stock")
     args = parser.parse_args()
-    if args.login_screen or args.registration_screen:
+    if args.login_screen or args.registration_screen or args.provider_screen:
         args.mode = "local"
     run(args)
