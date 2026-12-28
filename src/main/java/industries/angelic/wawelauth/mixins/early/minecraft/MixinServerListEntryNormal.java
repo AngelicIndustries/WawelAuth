@@ -29,6 +29,7 @@ import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
+import industries.angelic.wawelauth.client.gui.LoadingSpinner;
 import industries.angelic.wawelauth.client.gui.ServerTooltipText;
 import industries.angelic.wawelauth.client.gui.StatusColors;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
@@ -67,7 +68,6 @@ public class MixinServerListEntryNormal {
     private static final float AUTOMATIC_ACCOUNT_HEAD_ALPHA = 0.55F;
 
     private static final ResourceLocation ICON_AUTHED = new ResourceLocation("wawelauth", "textures/authed.png");
-    private static final ResourceLocation ICON_LOADING = new ResourceLocation("wawelauth", "textures/loading.png");
     private static final ResourceLocation ICON_UNAUTHED = new ResourceLocation("wawelauth", "textures/unauthed.png");
     private static final ResourceLocation ICON_OUTLINE = new ResourceLocation("wawelauth", "textures/outline.png");
 
@@ -90,7 +90,10 @@ public class MixinServerListEntryNormal {
         WawelClient client = WawelClient.instance();
         ClientAccount selectedAccount = null;
         AccountStatus selectedStatus = null;
-        boolean wawelAuthLoading = field_148301_e.field_78841_f && field_148301_e.pingToServer == -2L;
+        // OldServerPinger replaces the queued -2 with -1 while waiting. Failures also use -1 but clear "Pinging...".
+        long ping = field_148301_e.pingToServer;
+        boolean wawelAuthLoading = field_148301_e.field_78841_f
+            && (ping == -2L || (ping == -1L && "Pinging...".equals(field_148301_e.serverMOTD)));
         boolean wawelAuthAdvertised = caps != null && caps.getUpdatedAtMs() > 0L && caps.isWawelAuthAdvertised();
         // Without a bound account, show the one joining would pick, faded, so it's never a surprise.
         SessionBridge.AutomaticAccount automaticAccount = null;
@@ -122,7 +125,6 @@ public class MixinServerListEntryNormal {
             && isMouseWithin(mouseX, mouseY, headX, headY, ACCOUNT_HEAD_SIZE, ACCOUNT_HEAD_SIZE);
         boolean shiftDown = GuiScreen.isShiftKeyDown();
 
-        // Draw legacy textured indicator (ported from WawelAuthOLD).
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
@@ -140,7 +142,7 @@ public class MixinServerListEntryNormal {
                     16.0f);
             }
             field_148300_d.getTextureManager()
-                .bindTexture(wawelAuthLoading ? ICON_LOADING : (wawelAuthAdvertised ? ICON_AUTHED : ICON_UNAUTHED));
+                .bindTexture(wawelAuthAdvertised && !wawelAuthLoading ? ICON_AUTHED : ICON_UNAUTHED);
             Gui.func_146110_a(
                 /* drawModalRectWithCustomSizedTexture */iconX,
                 iconY,
@@ -150,6 +152,10 @@ public class MixinServerListEntryNormal {
                 ICON_HEIGHT,
                 16.0f,
                 16.0f);
+            if (wawelAuthLoading) {
+                LoadingSpinner
+                    .draw(iconX + ICON_WIDTH - LoadingSpinner.SIZE, iconY + ICON_HEIGHT - LoadingSpinner.SIZE);
+            }
         } finally {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             GL11.glPopAttrib();

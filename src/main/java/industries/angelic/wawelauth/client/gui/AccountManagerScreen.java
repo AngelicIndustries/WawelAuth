@@ -710,7 +710,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                     new Widget<>().size(ACCOUNT_ACTION_BUTTON_SIZE, ACCOUNT_ACTION_BUTTON_SIZE)
                         .left(PREVIEW_MODE_BUTTON_EDGE_MARGIN * 2 + ACCOUNT_ACTION_BUTTON_SIZE)
                         .bottom(PREVIEW_MODE_BUTTON_EDGE_MARGIN)
-                        .background(LoadingSpinner.drawable(this::isPreviewLoading)))
+                        .background(previewSpinner()))
                 .child(previewLogo()))
             .child(new Widget<>().size(1, ACCOUNT_DETAIL_TOP_OFFSET))
             .child(new TextWidget<>(IKey.dynamic(() -> {
@@ -1127,6 +1127,14 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             default:
                 return hover ? PREVIEW_MODE_NONE_ICON_HOVER : PREVIEW_MODE_NONE_ICON;
         }
+    }
+
+    private IDrawable previewSpinner() {
+        return (context, x, y, width, height, widgetTheme) -> {
+            if (isPreviewLoading()) {
+                LoadingSpinner.draw(x + (width - LoadingSpinner.SIZE) / 2, y + (height - LoadingSpinner.SIZE) / 2);
+            }
+        };
     }
 
     /** Wawel Auth's logo in the preview's top right corner, across from the loading spinner, with the version. */
