@@ -99,6 +99,7 @@ wawelauth.gui.common.offline_account=Offline
 wawelauth.gui.common.no_server_selected=No server selected
 wawelauth.gui.common.open_folder=Open Folder
 wawelauth.gui.common.password=Password
+wawelauth.gui.common.paste=Paste
 wawelauth.gui.common.paste_clipboard=Paste clipboard
 wawelauth.gui.common.ready_message=Ready: %s
 wawelauth.gui.common.register=Register
@@ -184,6 +185,7 @@ wawelauth.oauth.callback.message_rejected=State verification failed.
 wawelauth.oauth.callback.message_complete=Authorization code received. You can return to Minecraft.
 
 wawelauth.gui.register.title=Register on %s
+wawelauth.gui.register.error.changed=Registration settings changed. Reopen the account picker.
 wawelauth.gui.register.error.no_provider=No provider selected.
 wawelauth.gui.register.error.password_mismatch=Passwords do not match.
 wawelauth.gui.register.error.password_required=Password is required.

@@ -26,6 +26,7 @@ wawelauth.gui.common.offline_account=Hors ligne
 wawelauth.gui.common.no_server_selected=Aucun serveur sélectionné
 wawelauth.gui.common.open_folder=Ouvrir le dossier
 wawelauth.gui.common.password=Mot de passe
+wawelauth.gui.common.paste=Coller
 wawelauth.gui.common.paste_clipboard=Coller le presse-papiers
 wawelauth.gui.common.ready_message=Prêt : %s
 wawelauth.gui.common.register=Inscription
@@ -111,6 +112,7 @@ wawelauth.oauth.callback.message_rejected=La vérification d'état a échoué.
 wawelauth.oauth.callback.message_complete=Code d'autorisation reçu. Vous pouvez retourner dans Minecraft.
 
 wawelauth.gui.register.title=Inscription sur %s
+wawelauth.gui.register.error.changed=Les conditions d'inscription ont changé. Rouvrez la liste des comptes.
 wawelauth.gui.register.error.no_provider=Aucun fournisseur sélectionné.
 wawelauth.gui.register.error.password_mismatch=Les mots de passe ne correspondent pas.
 wawelauth.gui.register.error.password_required=Le mot de passe est requis.

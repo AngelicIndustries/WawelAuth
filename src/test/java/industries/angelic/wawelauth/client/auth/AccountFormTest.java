@@ -487,6 +487,29 @@ public class AccountFormTest implements LoginFlow.View, LoginFlow.Service {
     }
 
     @Test
+    public void openRegistrationCanRetryWithoutAnOptionalInvitation() {
+        List<String> invites = new ArrayList<>();
+        AccountActions open = AccountActions.available(RegistrationPolicy.OPEN, true, true);
+        RegistrationFlow flow = new RegistrationFlow("Alpha", open, (p, u, password, invite) -> {
+            invites.add(invite);
+            return invites.size() == 1 ? registration : CompletableFuture.completedFuture(null);
+        }, ui::add, this, registered::add);
+        flow.submit("Player", "x", "x", " expired ");
+        registration.completeExceptionally(new IllegalArgumentException("Invitation expired"));
+        flow.submit("Player", "x", "x", "duplicate");
+        drain();
+        Assert.assertTrue(flow.ready());
+        Assert.assertEquals(Tone.ERROR, tone);
+        Assert.assertEquals("Invitation expired", status);
+        Assert.assertTrue(registered.isEmpty());
+        flow.submit("Player", "x", "x", " ");
+        drain();
+        Assert.assertEquals(Arrays.asList("expired", ""), invites);
+        Assert.assertEquals(Collections.singletonList("Alpha"), registered);
+        Assert.assertTrue(signedIn.isEmpty());
+    }
+
+    @Test
     public void discoveryMustAllowRegistration() {
         for (AccountActions actions : Arrays.asList(
             AccountActions.PENDING,

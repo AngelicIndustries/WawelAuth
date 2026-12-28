@@ -86,24 +86,50 @@ public final class AccountNavigator {
         }
     }
 
-    static void openVanillaLogin(GuiScreen parent, PickerTarget target, ClientProvider provider) {
+    static void openVanillaForm(GuiScreen parent, PickerTarget target, ClientProvider provider, boolean register) {
+        if (!register) {
+            openVanillaLogin(parent, target, provider, null);
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        Runnable back = () -> mc.displayGuiScreen(new VanillaAccountPickerScreen(parent, target.refresh(), null));
+        if (!target.matchesRegistration(provider)) {
+            back.run();
+            return;
+        }
+        mc.displayGuiScreen(
+            new VanillaRegistrationScreen(
+                provider.getName(),
+                target.localActions,
+                WawelClient.instance()
+                    .getAccountManager()::register,
+                () -> target.matchesRegistration(provider),
+                username -> {
+                    if (username == null || !target.matchesLocalProvider(provider)) back.run();
+                    else openVanillaLogin(parent, target, provider, username);
+                }));
+    }
+
+    private static void openVanillaLogin(GuiScreen parent, PickerTarget target, ClientProvider provider,
+        String registered) {
         Minecraft mc = Minecraft.getMinecraft();
         AccountLogins logins = new AccountLogins(
             WawelClient.instance()
                 .getAccountManager());
         Runnable close = () -> mc.displayGuiScreen(parent);
         String name = provider.getName();
-        mc.displayGuiScreen(new VanillaLoginScreen(name, logins, () -> target.matchesLocalProvider(provider), id -> {
-            ClientAccount account = id == null ? null : logins.resolve(name, id);
-            if (account == null || !target.matchesLocalProvider(provider)) {
-                mc.displayGuiScreen(new VanillaAccountPickerScreen(parent, target.refresh(), null));
-                return;
-            }
-            target.select(PickerTarget.row(account, null), true, close, reopen -> {
-                close.run();
-                reopen.run();
-            });
-        }));
+        mc.displayGuiScreen(
+            new VanillaLoginScreen(name, registered, logins, () -> target.matchesLocalProvider(provider), id -> {
+                ClientAccount account = id == null ? null : logins.resolve(name, id);
+                if (account == null || !target.matchesLocalProvider(provider)) {
+                    mc.displayGuiScreen(new VanillaAccountPickerScreen(parent, target.refresh(), null));
+                    return;
+                }
+                target.select(PickerTarget.row(account, null), true, close, reopen -> {
+                    close.run();
+                    reopen.run();
+                });
+            }));
     }
 
     static void openDialog(PickerTarget target, PickerTarget.Dialog dialog) {

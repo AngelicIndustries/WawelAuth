@@ -70,9 +70,10 @@ class FixtureTest(unittest.TestCase):
         mods.mkdir()
         for lib in ("wawelauth", "angellib", "gtnhlib", "modularui2", "unimixins-all", "harness-probe"):
             (mods / (lib + "-test.jar")).touch()
-        for mode in ("stock", "disabled", "local"):
-            dest = self.root / mode
-            forge.prepare_server(runtime, dest, 12345, mods, mode)
+        for mode, policy in [("stock", "OPEN"), ("disabled", "OPEN"), ("local", "OPEN"),
+                             ("local", "INVITE_ONLY"), ("local", "CLOSED")]:
+            dest = self.root / (mode + policy)
+            forge.prepare_server(runtime, dest, 12345, mods, mode, registration=policy)
             self.assertFalse((dest / "servers.dat").exists())
             self.assertFalse((dest / "ops.json").exists())
             props = (dest / "server.properties").read_text().splitlines()
@@ -86,6 +87,7 @@ class FixtureTest(unittest.TestCase):
             config = json.loads((dest / "config/wawelauth/server.json").read_text())
             self.assertIs(config["wawelAuthEnabled"], mode == "local")
             self.assertIs(config["enableLocalAuth"], mode == "local")
+            self.assertEqual(config["registration"]["policy"], policy)
 
     def test_admission_uses_the_server_event(self):
         record = "WaAlpha[/127.0.0.1:51004] logged in with entity id 23 at ([world] 90, 4, 85)"

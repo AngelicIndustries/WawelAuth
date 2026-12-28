@@ -118,7 +118,7 @@ def offline_uuid(name):
     return str(uuid.UUID(bytes=digest, version=3))
 
 
-def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614):
+def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, registration="OPEN"):
     local = mode == "local"
     require("eula=true" in read(runtime / "eula.txt").splitlines(), "use an EULA-accepted installation")
     server.mkdir()
@@ -150,7 +150,7 @@ def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614):
         (cfg / "server.json").write_text(json.dumps({
             "wawelAuthEnabled": local, "enableLocalAuth": local, "enablePublicPage": False,
             "enablePublicInfoApi": False, "publicBaseUrl": f"http://{HOST}:{port}/",
-            "registration": {"policy": "OPEN"}, "admin": {"enabled": False},
+            "registration": {"policy": registration}, "admin": {"enabled": False},
         }))
         (cfg / "fallback-servers.json").write_text('{"fallbackServers":[]}')
 
@@ -392,6 +392,66 @@ def login_screen(c, server):
     c.append("press 6")
     c.append("type WaAlpha")
     c.append("key 15")
+    finish_login(c, server)
+
+
+def registration_screen(c, server, policy):
+    c.action(f"ping {server.port}")
+    wait(lambda: c.action("status") == "local", "local provider", c.process, 12)
+    c.action(f"registration {policy}")
+    c.append("press 7")
+    if policy == "CLOSED":
+        require(c.action("signinstate") == "unbound", "closed registration opened")
+        c.append("press 6")
+        wait(lambda: c.action("signinstate") == "editing", "login still available", c.process)
+        c.append("key 1")
+        require(c.action("signinstate") == "unbound", "cancel changed the binding")
+        print("Verified closed registration with login available")
+        return
+    wait(lambda: c.action("signinstate") == "register", "registration screen", c.process)
+    c.append("type WaAlpha")
+    c.append("key 15")
+    c.action("fillpassword password")
+    c.append("key 15")
+    c.action("fillpassword confirm")
+    c.action("clearping")
+    c.append("key 28")
+    require(c.action("signinstate") == "error.changed", "submitted with stale server settings")
+    c.action(f"ping {server.port}")
+    wait(lambda: c.action("status") == "local", "refreshed local provider", c.process, 12)
+    c.append("key 1")
+    require(c.action("signinstate") == "unbound", "cancel changed the binding")
+    c.append("press 7")
+    require(c.action("signinstate") == "register", "could not reopen registration")
+    c.append("type WaAlpha")
+    c.append("key 15")
+    c.action("fillpassword password")
+    c.append("key 15")
+    c.append("key 28")
+    require(c.action("signinstate") == "error.password_mismatch", "accepted missing confirmation")
+    c.action("fillpassword confirm")
+    if policy == "INVITE_ONLY":
+        c.append("key 15")
+        c.append("key 28")
+        require(c.action("signinstate") == "hint.invite_required", "missing invitation not caught locally")
+        c.append("type invalid")
+        c.append("key 28")
+        wait(lambda: c.action("signinstate") == "rejected", "invitation rejection", c.process)
+        server.console("wawelauth invite create 1")
+        match = wait(lambda: re.search(r"Created invite: ([A-Za-z0-9-]+)", read(server.log)),
+                     "single-use invite", server.process)
+        with (c.game / "harness/wa-invite").open("x") as handle:
+            handle.write(match.group(1))
+        c.action("fillinvite")
+    c.append("press 0")
+    wait(lambda: c.action("signinstate") == "editing", "login after registration", c.process)
+    server.identity("WaAlpha")
+    require(not admitted(read(server.log), "WaAlpha"), "registration joined without login")
+    print(f"Verified {policy} registration, cancellation, validation and return to login")
+    finish_login(c, server)
+
+
+def finish_login(c, server):
     c.action("fillpassword")
     c.append("key 28")
     wait(lambda: c.action("signinstate") == "bound", "picker after login", c.process, 20)
@@ -403,7 +463,7 @@ def login_screen(c, server):
     wait(lambda: "WaAlpha left the game" in read(server.log), "logout", server.process)
     require(sum(admitted(line, "WaAlpha") for line in read(server.log).splitlines()) == 1,
             "expected one admission after confirmation")
-    print("Verified vanilla login cancellation, binding and a single confirmed join")
+    print("Verified vanilla login, binding and a single confirmed join")
 
 
 def control(root, args, c, dist):
@@ -411,8 +471,10 @@ def control(root, args, c, dist):
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
     server = Server(root / "server", args.java, port, args.mode, dist)
-    prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist)
+    prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist, args.registration_screen or "OPEN")
     with server.running(1):
+        if args.registration_screen:
+            return registration_screen(c, server, args.registration_screen)
         if args.login_screen:
             return login_screen(c, server)
         attempt(c, server, "WaAlpha", "SIGN_IN", 0, 7)
@@ -457,8 +519,10 @@ if __name__ == "__main__":
     modes.add_argument("--local-auth", dest="mode", action="store_const", const="local")
     modes.add_argument("--wa-disabled", dest="mode", action="store_const", const="disabled")
     modes.add_argument("--login-screen", action="store_true", help="exercise the vanilla local sign-in screen")
+    modes.add_argument("--registration-screen", choices=("OPEN", "INVITE_ONLY", "CLOSED"),
+                       help="exercise vanilla registration under this server policy")
     parser.set_defaults(mode="stock")
     args = parser.parse_args()
-    if args.login_screen:
+    if args.login_screen or args.registration_screen:
         args.mode = "local"
     run(args)

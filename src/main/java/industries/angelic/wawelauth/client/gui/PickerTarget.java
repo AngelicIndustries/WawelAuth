@@ -29,21 +29,21 @@ import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
 /** Minecraft objects and storage for one picker opening. Shared by any 1.7.10 renderer. */
 final class PickerTarget {
 
     enum Dialog {
         PROXY,
-        LAN,
-        REGISTER
+        LAN
     }
 
     final ServerData server;
     final ServerCapabilities localAuth;
     final boolean showLocalActions;
     final boolean localAvailable;
-    final boolean canRegister;
+    final AccountActions localActions;
     final boolean canEditServerLogin;
     private ServerLoginBinding serverLogin;
     private boolean loginSaveFailed;
@@ -84,10 +84,9 @@ final class PickerTarget {
             ? client.getLocalAuthProviderResolver()
                 .findExisting(localAuth)
             : null;
-        canRegister = showLocalActions && localAvailable
-            && client != null
-            && AccountActionPolicy.forServer(localAuth, existing)
-                .canRegister();
+        localActions = showLocalActions && localAvailable && client != null
+            ? AccountActionPolicy.forServer(localAuth, existing)
+            : AccountActions.UNSUPPORTED;
 
         AccountManager manager = client == null ? null : client.getAccountManager();
         List<Row> rows = new ArrayList<>();
@@ -150,6 +149,14 @@ final class PickerTarget {
             .findExisting(live);
         return current != null && provider.getName()
             .equals(current.getName()) && Objects.equals(provider.getAuthServerUrl(), current.getAuthServerUrl());
+    }
+
+    boolean matchesRegistration(ClientProvider provider) {
+        if (!localActions.canRegister() || !matchesLocalProvider(provider)) return false;
+        ServerCapabilities ping = ((IServerDataExt) server).getWawelCapabilities();
+        if (ping == null || !ping.isWawelAuthAdvertised()) return false;
+        AccountActions live = AccountActionPolicy.forServer(ping, provider);
+        return live.canRegister() && live.requiresInvite() == localActions.requiresInvite();
     }
 
     String title() {

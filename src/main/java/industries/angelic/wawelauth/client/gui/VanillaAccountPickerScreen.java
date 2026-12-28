@@ -76,7 +76,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
             if (target.showLocalActions) {
                 y -= 24;
                 button(LOGIN, left, y, half, "wawelauth.gui.common.login", target.localAvailable);
-                button(REGISTER, right, y, half, "wawelauth.gui.common.register", target.canRegister);
+                button(REGISTER, right, y, half, "wawelauth.gui.common.register", target.localActions.canRegister());
             }
         } else if (target.worldDirectory != null) {
             y -= 24;
@@ -247,13 +247,12 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                         .ellipsizeToPixelWidth(GuiText.tr(target.serverLoginLabel()), listWidth - 8);
                 }
                 case LAN -> dialog(PickerTarget.Dialog.LAN);
-                case LOGIN -> login(button);
-                case REGISTER -> dialog(PickerTarget.Dialog.REGISTER);
+                case LOGIN, REGISTER -> localAction(button);
             }
         }
     }
 
-    private void login(GuiButton button) {
+    private void localAction(GuiButton button) {
         if (!button.enabled) return;
         button.enabled = false;
         button.displayString = GuiText
@@ -264,7 +263,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                 leave(() -> AccountNavigator.openForLocalAuth(target.server));
                 return;
             }
-            AccountNavigator.openVanillaLogin(parent, target.refresh(), provider);
+            AccountNavigator.openVanillaForm(parent, target.refresh(), provider, button.id == REGISTER);
         });
     }
 

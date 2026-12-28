@@ -279,8 +279,6 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             initialDialog = serverProxyDialogHandler::openPanel;
         } else if (dialog == PickerTarget.Dialog.LAN && lanDialogHandler != null) {
             initialDialog = lanDialogHandler::openPanel;
-        } else if (dialog == PickerTarget.Dialog.REGISTER && target.canRegister) {
-            initialDialog = () -> openLocalAuthAction(loginDialog, registerDialog, true);
         }
 
         Column content = new Column();
@@ -367,7 +365,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             registerLocalBtn.width(90)
                 .height(18);
             WawelAuthStyle.textButton(registerLocalBtn, 82, "wawelauth.gui.common.register");
-            registerLocalBtn.setEnabled(target.canRegister);
+            registerLocalBtn.setEnabled(target.localActions.canRegister());
             registerLocalBtn.onMousePressed(mouseButton -> {
                 openLocalAuthAction(loginDialog, registerDialog, true);
                 return true;

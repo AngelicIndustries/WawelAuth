@@ -49,6 +49,13 @@ python3 -Bu tests/harness/forge.py "$@" --local-auth
 For an intercepted join, run `python3 -Bu tests/harness/forge.py "$@" --login-screen`.
 It checks vanilla login cancellation, binding and one admission after confirmation.
 
+Run `python3 -Bu tests/harness/forge.py "$@" --registration-screen INVITE_ONLY`
+with `OPEN`, `INVITE_ONLY` or `CLOSED`. A fresh client opens the join picker
+directly. Check the advertised policy and Register button. Closed servers must
+still allow sign-in. The other runs clear the ping mid-form, cancel, reopen,
+check password confirmation and sign in before confirming one join. The
+invite-only run also checks a missing invite, rejection and a one-use invite.
+
 ## Crucible dev-286
 
 Use a prepared [staging 945aae8 server](https://github.com/CrucibleMC/Crucible/releases/tag/staging-945aae8).
