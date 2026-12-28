@@ -105,6 +105,21 @@ public class AccountPickerTest {
     }
 
     @Test
+    public void deferredJoinRechecksOwnershipAndCannotBeReplayedAfterReload() {
+        Row reassigned = new Row(first.id, "Beta", "Same", profile, "Alex", AccountStatus.VALID);
+        for (Row current : Arrays.asList(null, reassigned, first)) {
+            AccountPicker picker = open(Target.JOIN);
+            Assert.assertEquals(Effect.SAVE_AND_JOIN, picker.select(first, first, -1, false));
+            long binding = current == first ? second.id : first.id;
+            Runnable unexpected = () -> Assert.fail("Stale selection resumed");
+            int[] reloads = { 0 };
+            picker.resumeJoin(current, binding, () -> reloads[0]++, unexpected);
+            picker.resumeJoin(first, first.id, unexpected, unexpected);
+            Assert.assertEquals(1, reloads[0]);
+        }
+    }
+
+    @Test
     public void onlyWorldPickersAcceptClear() {
         Assert.assertEquals(Effect.SAVE, open(Target.WORLD).select(null, null, -1, false));
         Assert.assertEquals(Effect.SAVE, open(Target.NEW_WORLD).select(null, null, -1, false));

@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Queue;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
@@ -15,11 +16,17 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
+import industries.angelic.wawelauth.client.picker.AccountPicker;
+import industries.angelic.wawelauth.client.picker.AccountPicker.Effect;
+import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
+import industries.angelic.wawelauth.client.picker.AccountPicker.Target;
+import industries.angelic.wawelauth.client.picker.PickerList;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
+import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
-public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
+public class AccountFormTest implements LoginFlow.View, LoginFlow.Service {
 
     private final Queue<Runnable> ui = new ArrayDeque<>();
     private final List<Long> signedIn = new ArrayList<>();
@@ -32,6 +39,7 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
     private Consumer<String> progress;
     private Consumer<String> code;
     private String prompt;
+    private LoginFlow.Input field;
     private String status;
     private Tone tone;
 
@@ -47,8 +55,15 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
 
     @Override
     public void text(String text, Tone tone) {
+        field = null;
         this.status = text;
         this.tone = tone;
+    }
+
+    @Override
+    public void prompt(String message, LoginFlow.Input input) {
+        text(message, Tone.PROGRESS);
+        field = input;
     }
 
     @Override
@@ -134,8 +149,8 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
         flow.submit(" Player ", " fixture ");
         attempt.prompt.complete(attempt.question());
         drain();
-        Assert.assertNotNull(flow.input());
-        return flow.input();
+        Assert.assertNotNull(field);
+        return field;
     }
 
     private LoginFlow open(LoginMethod... offered) {
@@ -155,12 +170,52 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
     }
 
     @Test
+    public void promptBindsThenExplicitPickerConfirmationResumesExactlyOnce() {
+        methods.add(LoginMethod.PASSWORD);
+        Row account = new Row(34, "Alpha", "Alpha", new UUID(0, 34), "Player", AccountStatus.VALID);
+        AccountPicker loginPicker = new AccountPicker(Target.JOIN, -1, Collections.emptyList());
+        List<AccountPicker> reopened = new ArrayList<>();
+        LoginFlow flow = new LoginFlow("Alpha", this, ui::add, this, id -> {
+            Assert.assertEquals(account.id, id.longValue());
+            Assert.assertEquals(Effect.SAVE_AND_SHOW_BOUND, loginPicker.select(account, account, -1, true));
+            reopened.add(new AccountPicker(loginPicker.target, id, Collections.singletonList(account)));
+        });
+        LoginFlow.Input answer = requestInput(flow);
+        answer.submit(" blue ");
+        answer.submit(" blue ");
+        attempt.checked.complete(LoginStep.ready(attempt::save));
+        drain();
+        Assert.assertNull(field);
+        Assert.assertTrue(reopened.isEmpty());
+        attempt.saved.complete(account.id);
+        drain();
+        Assert.assertEquals(1, attempt.saves);
+        Assert.assertEquals(1, reopened.size());
+        AccountPicker picker = reopened.get(0);
+        Runnable unexpected = () -> Assert.fail("Unexpected transition");
+        loginPicker.resumeJoin(account, account.id, unexpected, unexpected);
+        picker.resumeJoin(account, account.id, unexpected, unexpected);
+        PickerList list = new PickerList(picker);
+        Row selected = list.row(list.focus());
+        Assert.assertEquals(Effect.SAVE_AND_JOIN, picker.select(selected, account, account.id, false));
+        Assert.assertEquals(Effect.IGNORE, picker.select(selected, account, account.id, false));
+        Runnable transition = () -> picker.resumeJoin(account, account.id, unexpected, () -> {
+            signedIn.add(account.id);
+            picker.resumeJoin(account, account.id, unexpected, unexpected);
+        });
+        picker.cancel(); // Closing the old screen is part of the transition.
+        transition.run();
+        transition.run();
+        Assert.assertEquals(Collections.singletonList(account.id), signedIn);
+    }
+
+    @Test
     public void ordinaryPasswordLoginStillCompletesWithoutAPrompt() {
         LoginFlow flow = open(LoginMethod.PASSWORD);
         flow.submit("Player", " fixture ");
         login.complete(52L);
         drain();
-        Assert.assertNull(flow.input());
+        Assert.assertNull(field);
         Assert.assertEquals(Collections.singletonList(52L), signedIn);
         Assert.assertEquals(1, calls);
     }
@@ -179,8 +234,7 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
         Assert.assertEquals("Choose a number", status);
         Assert.assertEquals(1, attempt.answers);
         Assert.assertEquals(0, attempt.saves);
-        flow.input()
-            .submit("007");
+        field.submit("007");
         drain();
         attempt.saved.complete(34L);
         drain();
@@ -202,17 +256,17 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
         Assert.assertEquals("opening", status);
         attempt.prompt.complete(attempt.question());
         attempt.opening.accept("late");
-        Assert.assertNull(flow.input());
+        Assert.assertNull(field);
         drain();
         Assert.assertEquals("Choose a color", status);
-        LoginFlow.Input input = flow.input();
+        LoginFlow.Input input = field;
         input.submit(" ");
-        Assert.assertSame(input, flow.input());
+        Assert.assertSame(input, field);
         flow.browser("Player");
         Assert.assertEquals(0, calls);
         input.submit(" blue ");
         input.submit(" blue ");
-        Assert.assertNull(flow.input());
+        Assert.assertNull(field);
         Assert.assertEquals(1, attempt.answers);
         attempt.checking.accept("checking");
         attempt.opening.accept("late");
@@ -269,7 +323,7 @@ public class AccountFormTest implements AccountForm.View, LoginFlow.Service {
         old.submit(" blue ");
         failed.checking.accept("late");
         drain();
-        Assert.assertSame(current, flow.input());
+        Assert.assertSame(current, field);
         Assert.assertEquals("Choose a color", status);
         Assert.assertEquals(1, failed.answers);
         Assert.assertEquals(0, failed.saves);

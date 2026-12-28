@@ -86,6 +86,7 @@ wawelauth.gui.common.copied=已复制！
 wawelauth.gui.common.delete=删除
 wawelauth.gui.common.failed_message=失败: %s
 wawelauth.gui.common.fingerprint=指纹: 
+wawelauth.gui.common.continue=继续
 wawelauth.gui.common.login=登录
 wawelauth.gui.common.add=添加
 wawelauth.gui.common.add_account=添加账户

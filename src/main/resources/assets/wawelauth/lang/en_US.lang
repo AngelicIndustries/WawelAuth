@@ -86,6 +86,7 @@ wawelauth.gui.common.copied=Copied!
 wawelauth.gui.common.delete=Delete
 wawelauth.gui.common.failed_message=Failed: %s
 wawelauth.gui.common.fingerprint=Fingerprint:
+wawelauth.gui.common.continue=Continue
 wawelauth.gui.common.login=Login
 wawelauth.gui.common.add=Add
 wawelauth.gui.common.add_account=Add account

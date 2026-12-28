@@ -8,7 +8,13 @@ import java.util.function.Consumer;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
 
 /** Submits one of the methods offered for this provider. Success identifies the saved account by ID. */
-public final class LoginFlow extends AccountForm<Long> {
+public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
+
+    public interface View extends AccountForm.View {
+
+        /** Bind the field and its submit action to this particular prompt. */
+        void prompt(String message, Input input);
+    }
 
     public interface Service {
 
@@ -72,13 +78,10 @@ public final class LoginFlow extends AccountForm<Long> {
 
     private void advance(LoginStep step) {
         if (step.reply == null) start(AUTHENTICATING, step.save);
-        else prompt(new Input(step.reply), step.message);
-    }
-
-    /** Capture the current input on the UI thread. A late answer cannot affect a later prompt. */
-    public Input input() {
-        Object request = currentRequest();
-        return request instanceof Input ? (Input) request : null;
+        else {
+            Input input = new Input(step.reply);
+            prompt(input, view -> view.prompt(step.message, input));
+        }
     }
 
     public final class Input {

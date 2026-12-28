@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
 /** The invitation policy and follow-up login belong to the provider that opened the form. */
-public final class RegistrationFlow extends AccountForm<Void> {
+public final class RegistrationFlow extends AccountForm<Void, AccountForm.View> {
 
     public interface Service {
 

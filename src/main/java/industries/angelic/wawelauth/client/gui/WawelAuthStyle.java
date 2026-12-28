@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.client.gui;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 import net.minecraft.client.gui.Gui;
 
@@ -151,10 +152,14 @@ final class WawelAuthStyle {
     }
 
     static ButtonWidget<?> textButton(ButtonWidget<?> button, int maxTextWidthPx, String translationKey) {
+        return textButton(button, maxTextWidthPx, () -> translationKey);
+    }
+
+    static ButtonWidget<?> textButton(ButtonWidget<?> button, int maxTextWidthPx, Supplier<String> translationKey) {
         button.background(underlined(BUTTON_IDLE))
             .hoverBackground(underlined(BUTTON_HOVER));
         button.overlay(
-            IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(translationKey), maxTextWidthPx))
+            IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(translationKey.get()), maxTextWidthPx))
                 .color(() -> button.isBelowMouse() ? TEXT_PRIMARY : TEXT_BUTTON_IDLE));
         return button;
     }

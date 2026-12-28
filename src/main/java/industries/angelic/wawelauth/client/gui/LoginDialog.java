@@ -8,6 +8,7 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
+import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
@@ -39,6 +40,35 @@ public final class LoginDialog {
     private static final int BUTTON_TEXT_MAX_WIDTH = 56;
     private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - ROOT_PADDING * 2 - 4;
 
+    private static final class LoginStatus extends FormStatus implements LoginFlow.View {
+
+        final PasswordInputWidget password = new PasswordInputWidget().applyWawelAuthStyle();
+        final PasswordInputWidget answer = new PasswordInputWidget().applyWawelAuthStyle();
+        private LoginFlow.Input input;
+
+        @Override
+        public void prompt(String message, LoginFlow.Input request) {
+            super.text(message, AccountForm.Tone.PROGRESS);
+            password.setPasswordHidden(true)
+                .setText("");
+            input = request;
+            answer.setPasswordHidden(true)
+                .setText("")
+                .onEnterPressed(() -> request.submit(answer.getText()));
+            GuiFocus.focusAfterOpen(answer.focusTarget());
+        }
+
+        @Override
+        public void text(String message, AccountForm.Tone tone) {
+            if (input != null) {
+                input = null;
+                answer.setText("")
+                    .onEnterPressed(null);
+            }
+            super.text(message, tone);
+        }
+    }
+
     private final IPanelHandler panelHandler;
     private String providerName;
     private boolean afterRegister;
@@ -54,7 +84,7 @@ public final class LoginDialog {
             Dialog<Long> dialog = new Dialog<>(
                 "wawelauth_login",
                 id -> { if (onResult != null) onResult.accept(id == null ? null : logins.resolve(provider, id)); });
-            FormStatus status = new FormStatus();
+            LoginStatus status = new LoginStatus();
             if (afterRegister) status.message("wawelauth.gui.login.status.after_register", AccountForm.Tone.SUCCESS);
             LoginFlow flow = new LoginFlow(provider, logins, FormStatus::dispatch, status, dialog::closeWith);
             dialog.setCloseOnOutOfBoundsClick(false);
@@ -72,9 +102,7 @@ public final class LoginDialog {
             usernameField.value(new StringValue(this.initialUsername != null ? this.initialUsername : ""));
             usernameField.setFocusOnGuiOpen(showForm && !focusPassword);
             WawelAuthStyle.textField(usernameField);
-            PasswordInputWidget passwordField = new PasswordInputWidget()
-                .hintText(GuiText.tr("wawelauth.gui.common.password"))
-                .applyWawelAuthStyle()
+            PasswordInputWidget passwordField = status.password.hintText(GuiText.tr("wawelauth.gui.common.password"))
                 .setFocusOnGuiOpen(showForm && focusPassword);
             if (showForm) {
                 GuiFocus.focusAfterOpen(focusPassword ? passwordField.focusTarget() : usernameField);
@@ -98,15 +126,17 @@ public final class LoginDialog {
             passwordField.onEnterPressed(doLogin);
 
             loginBtn.size(64, BUTTON_HEIGHT)
-                .setEnabledIf(widget -> flow.ready())
+                .setEnabledIf(widget -> flow.ready() || status.input != null)
                 .onMousePressed(mouseButton -> {
-                    doLogin.run();
+                    if (status.input != null) status.input.submit(status.answer.getText());
+                    else doLogin.run();
                     return true;
                 });
+            String submitKey = offlineAccountLogin ? "wawelauth.gui.common.add" : "wawelauth.gui.common.login";
             WawelAuthStyle.textButton(
                 loginBtn,
                 BUTTON_TEXT_MAX_WIDTH,
-                offlineAccountLogin ? "wawelauth.gui.common.add" : "wawelauth.gui.common.login");
+                () -> status.input == null ? submitKey : "wawelauth.gui.common.continue");
 
             oauthBtn.size(76, BUTTON_HEIGHT)
                 .setEnabledIf(widget -> flow.ready())
@@ -144,7 +174,7 @@ public final class LoginDialog {
             if (showForm) {
                 buttonRow.child(
                     new Widget<>().size(8, BUTTON_HEIGHT)
-                        .setEnabledIf(widget -> flow.ready()))
+                        .setEnabledIf(widget -> flow.ready() || status.input != null))
                     .child(loginBtn);
             }
             if (supportsProviderOAuth) {
@@ -182,16 +212,32 @@ public final class LoginDialog {
                             .height(18));
                     root.child(new Widget<>().size(1, 6));
                 }
-                root.child(
-                    usernameField.widthRel(1.0f)
-                        .height(FIELD_HEIGHT)
-                        .setMaxLength(offlineAccountLogin ? 16 : 64));
+                usernameField.widthRel(1.0f)
+                    .height(FIELD_HEIGHT)
+                    .setMaxLength(offlineAccountLogin ? 16 : 64);
                 if (supportsPassword) {
-                    root.child(new Widget<>().size(1, 7));
                     root.child(
-                        passwordField.widthRel(1.0f)
-                            .height(FIELD_HEIGHT)
-                            .setMaxLength(128));
+                        new ParentWidget<>().widthRel(1.0f)
+                            .height(2 * FIELD_HEIGHT + 7)
+                            .child(usernameField.setEnabledIf(widget -> status.input == null))
+                            .child(
+                                passwordField.setMaxLength(128)
+                                    .widthRel(1.0f)
+                                    .height(FIELD_HEIGHT)
+                                    .bottom(0)
+                                    .setEnabledIf(widget -> status.input == null))
+                            .child(
+                                status.widget(STATUS_MAX_WIDTH_PX)
+                                    .top(3)
+                                    .setEnabledIf(widget -> status.input != null))
+                            .child(
+                                status.answer.setMaxLength(128)
+                                    .widthRel(1.0f)
+                                    .height(FIELD_HEIGHT)
+                                    .bottom(0)
+                                    .setEnabledIf(widget -> status.input != null)));
+                } else {
+                    root.child(usernameField);
                 }
             } else {
                 root.child(new Widget<>().size(1, 10));
@@ -203,7 +249,9 @@ public final class LoginDialog {
             }
 
             root.child(new Widget<>().size(1, 8));
-            root.child(status.widget(STATUS_MAX_WIDTH_PX))
+            root.child(
+                status.widget(STATUS_MAX_WIDTH_PX)
+                    .setEnabledIf(widget -> status.input == null))
                 .child(new Widget<>().size(1, 10))
                 .child(buttonRow);
 

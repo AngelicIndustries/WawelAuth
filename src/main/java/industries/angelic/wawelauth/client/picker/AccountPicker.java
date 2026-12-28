@@ -63,6 +63,7 @@ public final class AccountPicker {
     public final List<Row> rows;
     private boolean closed;
     private Request request;
+    private Row pendingJoin;
 
     /** Identity is scoped to this opening, even for concurrent requests on the same server. */
     public static final class Request {
@@ -110,6 +111,17 @@ public final class AccountPicker {
         }
         // Signing in binds the account. Joining still needs an explicit row click.
         if (fromLogin) return Effect.SAVE_AND_SHOW_BOUND;
-        return target == Target.JOIN ? Effect.SAVE_AND_JOIN : Effect.SAVE;
+        if (target != Target.JOIN) return Effect.SAVE;
+        pendingJoin = selected;
+        return Effect.SAVE_AND_JOIN;
+    }
+
+    /** A deferred transition may run after the binding or account changed. Consume it before calling the host. */
+    public void resumeJoin(Row current, long currentBinding, Runnable reload, Runnable connect) {
+        Row selected = pendingJoin;
+        if (selected == null) return;
+        pendingJoin = null;
+        if (currentBinding != selected.id || !selected.sameIdentity(current)) reload.run();
+        else connect.run();
     }
 }

@@ -11,7 +11,7 @@ import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.AccountForm;
 
 @SideOnly(Side.CLIENT)
-final class FormStatus implements AccountForm.View {
+class FormStatus implements AccountForm.View {
 
     private String text = "";
     private AccountForm.Tone tone = AccountForm.Tone.PROGRESS;

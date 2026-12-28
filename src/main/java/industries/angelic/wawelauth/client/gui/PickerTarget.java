@@ -222,11 +222,11 @@ final class PickerTarget {
         WawelClient client = WawelClient.instance();
         if (client == null || !Objects.equals(address, server.serverIP)) return;
         AccountManager manager = client.getAccountManager();
-        if (binding(manager) != selected.id || !selected.sameIdentity(row(manager.getAccount(selected.id), null))) {
-            reopen(null);
-            return;
-        }
-        FMLClientHandler.instance()
-            .connectToServer(parent, server);
+        picker.resumeJoin(
+            row(manager.getAccount(selected.id), null),
+            binding(manager),
+            () -> reopen(null),
+            () -> FMLClientHandler.instance()
+                .connectToServer(parent, server));
     }
 }

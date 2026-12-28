@@ -8,7 +8,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** One opening on the UI thread. Only the view retains transient provider messages and device prompts. */
-public abstract class AccountForm<T> {
+public abstract class AccountForm<T, V extends AccountForm.View> {
 
     public enum Tone {
         PROGRESS,
@@ -27,11 +27,11 @@ public abstract class AccountForm<T> {
 
     final String provider;
     private final Executor ui;
-    private View view;
+    private V view;
     private Consumer<T> success;
     private Object attempt;
 
-    AccountForm(String provider, Executor ui, View view, Consumer<T> success) {
+    AccountForm(String provider, Executor ui, V view, Consumer<T> success) {
         this.provider = provider == null ? "" : provider;
         this.ui = ui;
         this.view = view;
@@ -81,9 +81,9 @@ public abstract class AccountForm<T> {
         }));
     }
 
-    final void prompt(Object request, String message) {
+    final void prompt(Object request, Consumer<V> show) {
         attempt = request;
-        view.text(message, Tone.PROGRESS);
+        show.accept(view);
     }
 
     final Object currentRequest() {
@@ -91,7 +91,7 @@ public abstract class AccountForm<T> {
     }
 
     // Capture the attempt before handing a callback to a worker. Only inspect mutable state on the UI thread.
-    final Consumer<String> updates(BiConsumer<View, String> update) {
+    final Consumer<String> updates(BiConsumer<V, String> update) {
         Object request = attempt;
         return value -> ui.execute(() -> { if (attempt == request) update.accept(view, value); });
     }
