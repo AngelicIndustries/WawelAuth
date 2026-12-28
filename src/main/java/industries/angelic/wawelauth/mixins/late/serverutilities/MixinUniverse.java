@@ -18,13 +18,7 @@ public abstract class MixinUniverse {
         cancellable = true,
         remap = false)
     private void wawelauth$getProviderQualifiedPlayer(CharSequence nameOrId, CallbackInfoReturnable<ForgePlayer> cir) {
-        if (nameOrId == null) {
-            return;
-        }
-
-        // Always cancels: ServerUtilities' name and substring fallbacks assume
-        // unique names, which does not hold across providers. Offline players
-        // must be referenced by qualified name.
+        // A miss must stay a miss. SU's substring fallback can select another player's suffixed name.
         cir.setReturnValue(ServerUtilitiesForgePlayerResolver.resolveCommandPlayer((Universe) (Object) this, nameOrId));
     }
 }

@@ -2,15 +2,13 @@ package industries.angelic.wawelauth.compat.serverutilities;
 
 import java.util.UUID;
 
-import net.minecraft.entity.player.EntityPlayerMP;
-
 import com.mojang.authlib.GameProfile;
 
 import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType;
 import industries.angelic.wawelauth.wawelserver.FallbackWhitelistLookup;
 import industries.angelic.wawelauth.wawelserver.ProviderAwareUserListManager;
-import industries.angelic.wawelauth.wawelserver.ProviderQualifiedPlayerLookup;
+import industries.angelic.wawelauth.wawelserver.ServerNameLookup;
 import serverutils.lib.data.ForgePlayer;
 import serverutils.lib.data.Universe;
 import serverutils.lib.util.ServerUtils;
@@ -32,51 +30,17 @@ public final class ServerUtilitiesForgePlayerResolver {
     }
 
     public static ForgePlayer resolveCommandPlayer(Universe universe, CharSequence rawInput) {
-        String input = StringUtil.trimToNull(rawInput == null ? null : rawInput.toString());
-        if (universe == null || input == null) {
-            return null;
-        }
-
-        ForgePlayer special = resolveUuidOrFake(universe, input);
-        if (special != null) {
-            return special;
-        }
-
-        ForgePlayer qualified = resolveQualifiedPlayer(universe, input);
-        if (qualified != null) {
-            return qualified;
-        }
-
-        EntityPlayerMP online = ProviderQualifiedPlayerLookup.findOnlinePlayerByName(input);
-        if (online == null) {
-            return null;
-        }
-
-        ForgePlayer player = universe.getPlayer(online.getUniqueID());
-        rememberOnlineProvider(player);
-        return player;
+        return resolve(universe, rawInput, false);
     }
 
     public static ForgePlayer resolveStoredPlayer(Universe universe, CharSequence rawInput) {
-        String input = StringUtil.trimToNull(rawInput == null ? null : rawInput.toString());
-        if (universe == null || input == null) {
-            return null;
-        }
-
-        ForgePlayer special = resolveUuidOrFake(universe, input);
-        if (special != null) {
-            return special;
-        }
-
-        ForgePlayer qualified = resolveQualifiedPlayer(universe, input);
-        if (qualified != null) {
-            return qualified;
-        }
-
-        return findStoredPlayerByExactName(universe, input);
+        return resolve(universe, rawInput, true);
     }
 
-    private static ForgePlayer resolveUuidOrFake(Universe universe, String input) {
+    private static ForgePlayer resolve(Universe universe, CharSequence rawInput, boolean stored) {
+        String input = StringUtil.trimToNull(rawInput == null ? null : rawInput.toString());
+        if (universe == null || input == null) return null;
+
         UUID id = serverutils.lib.util.StringUtils.fromString(input);
         if (id != null) {
             return universe.getPlayer(id);
@@ -87,14 +51,21 @@ public final class ServerUtilitiesForgePlayerResolver {
             return universe.getPlayer(ServerUtils.FAKE_PLAYER_PROFILE.getId());
         }
 
-        return null;
+        if (FallbackWhitelistLookup.isQualifiedProviderUsername(input)) {
+            return resolveQualifiedPlayer(universe, input);
+        }
+
+        // A legacy team may predate the directory. A later assignment cannot establish its owner.
+        if (stored) return findStoredPlayerByExactName(universe, input);
+
+        GameProfile profile = ServerNameLookup.onlineOrAssigned(input);
+        if (profile == null) return null;
+        ForgePlayer player = universe.getPlayer(profile.getId());
+        rememberOnlineProvider(player);
+        return player;
     }
 
     private static ForgePlayer resolveQualifiedPlayer(Universe universe, String input) {
-        if (!FallbackWhitelistLookup.isQualifiedProviderUsername(input)) {
-            return null;
-        }
-
         GameProfile profile = FallbackWhitelistLookup.resolveQualifiedProfile(input);
         if (profile == null || profile.getId() == null) {
             return null;
