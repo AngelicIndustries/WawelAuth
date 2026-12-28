@@ -3,6 +3,7 @@ package industries.angelic.wawelauth.compat.gtnhlib;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -31,12 +32,12 @@ public final class TeamPlayerSuggestions {
      */
     public static void suggestMembers(ICommandSender sender, Team team, SuggestionsBuilder builder) {
         Map<UUID, String> names = new HashMap<>();
-        Map<String, Integer> uses = new HashMap<>();
+        Map<String, Integer> uses = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (UUID id : team.getMembers()) {
             String name = nameOf(id);
             if (name == null) continue;
             names.put(id, name);
-            uses.merge(name.toLowerCase(), 1, Integer::sum);
+            uses.merge(name, 1, Integer::sum);
         }
 
         String typed = builder.getRemaining();
@@ -45,7 +46,7 @@ public final class TeamPlayerSuggestions {
         Map<UUID, String> remembered = null;
         for (Map.Entry<UUID, String> member : names.entrySet()) {
             String name = member.getValue();
-            boolean shared = uses.get(name.toLowerCase()) > 1;
+            boolean shared = uses.get(name) > 1;
             if (shared || qualifyAll) {
                 if (remembered == null) remembered = JoinedPlayerProviders.all();
                 String provider = JoinedPlayerProviders.find(member.getKey(), remembered);
@@ -93,7 +94,9 @@ public final class TeamPlayerSuggestions {
 
     private static String nameOf(UUID id) {
         EntityPlayerMP online = ProviderQualifiedPlayerLookup.findOnlinePlayer(id);
-        return online != null ? online.getCommandSenderName() : UsernameCache.getLastKnownUsername(id);
+        if (online != null) return online.getCommandSenderName();
+        return ServerNameLookup.hasDirectory() ? ServerNameLookup.assignedName(id)
+            : UsernameCache.getLastKnownUsername(id);
     }
 
     private static String quoteSpaces(String name) {

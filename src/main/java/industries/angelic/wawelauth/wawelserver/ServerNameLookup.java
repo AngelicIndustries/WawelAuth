@@ -61,9 +61,11 @@ public final class ServerNameLookup {
         return entry == null ? fallback : entry.original;
     }
 
-    static String qualifiedName(GameProfile profile, String provider) {
+    public static String qualifiedName(GameProfile profile, String provider) {
+        if (provider == null || provider.trim()
+            .isEmpty()) return null;
         String original = original(profile.getId(), profile.getName());
-        return original == null || original.isEmpty() ? null : original + "@" + provider;
+        return original == null || original.isEmpty() ? null : original + "@" + provider.trim();
     }
 
     /** Resolve a verified upstream result to its game name without accepting another issuer's UUID. */
@@ -92,6 +94,17 @@ public final class ServerNameLookup {
                 return entry.issuer;
         }
         return null;
+    }
+
+    public static boolean hasDirectory() {
+        return WawelServer.names() != null;
+    }
+
+    /** Server spelling for an offline player. Never substitute a provider name for a missing assignment. */
+    public static String assignedName(UUID id) {
+        ServerNames names = WawelServer.names();
+        ServerNames.Entry entry = names == null ? null : names.find(id);
+        return entry == null ? null : entry.name;
     }
 
     /** Plain command targets must be online or have a persistent assignment. Never consult the vanilla user cache. */

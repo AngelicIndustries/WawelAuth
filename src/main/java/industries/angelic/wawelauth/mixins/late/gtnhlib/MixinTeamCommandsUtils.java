@@ -15,6 +15,7 @@ import com.mojang.authlib.GameProfile;
 
 import industries.angelic.wawelauth.compat.gtnhlib.TeamPlayerSuggestions;
 import industries.angelic.wawelauth.wawelserver.FallbackWhitelistLookup;
+import industries.angelic.wawelauth.wawelserver.ServerNameLookup;
 
 /**
  * Finds the team member a {@code name@provider} names, online or not. Refuses a plain name that several members share.
@@ -24,13 +25,15 @@ public abstract class MixinTeamCommandsUtils {
 
     @Inject(method = "resolveTeamMemberUuid", at = @At("HEAD"), cancellable = true)
     private static void wawelauth$resolveQualifiedMember(Team team, String name, CallbackInfoReturnable<UUID> cir) {
-        if (!FallbackWhitelistLookup.isQualifiedProviderUsername(name)) {
+        boolean qualified = FallbackWhitelistLookup.isQualifiedProviderUsername(name);
+        if (!qualified && !ServerNameLookup.hasDirectory()) {
             if (TeamPlayerSuggestions.isShared(team, name)) {
                 throw new CommandException("wawelauth.commands.team_name_shared", name);
             }
             return;
         }
-        GameProfile profile = FallbackWhitelistLookup.resolveQualifiedProfile(name);
+        GameProfile profile = qualified ? FallbackWhitelistLookup.resolveQualifiedProfile(name)
+            : ServerNameLookup.onlineOrAssigned(name);
         UUID id = profile == null ? null : profile.getId();
         cir.setReturnValue(id != null && team.isMember(id) ? id : null);
     }

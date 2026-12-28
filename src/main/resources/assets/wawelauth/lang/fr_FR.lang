@@ -316,3 +316,5 @@ wawelauth.gui.file_picker.unavailable=Le sélecteur de fichiers natif n'est pas 
 wawelauth.gui.file_picker.unknown_error=Erreur inconnue du sélecteur de fichiers.
 wawelauth.gui.local_auth.remove_auth=Retirer l'auth
 wawelauth.gui.local_auth.status.removed=Authentification locale retirée.
+
+wawelauth.commands.name_requires_online=Joueur « %s » introuvable. Essayez le nom exact sur ce serveur ou nom@fournisseur.

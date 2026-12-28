@@ -13,6 +13,8 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.play.server.S3FPacketCustomPayload;
 import net.minecraft.server.MinecraftServer;
 
+import com.mojang.authlib.GameProfile;
+
 import betterquesting.api.questing.party.IParty;
 import betterquesting.api2.storage.DBEntry;
 import betterquesting.questing.party.PartyManager;
@@ -21,6 +23,7 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelcore.ping.PlayerProviderSyncPayload;
 import industries.angelic.wawelauth.wawelserver.LocalSessionVerifier;
+import industries.angelic.wawelauth.wawelserver.ServerNameLookup;
 
 public final class BetterQuestingProviderSync {
 
@@ -38,7 +41,7 @@ public final class BetterQuestingProviderSync {
 
     public static void syncNames(EntityPlayerMP[] players, UUID[] uuids, String[] names) {
         Set<UUID> ids = collectNameSyncIds(uuids, names);
-        sendProviderSync(resolveRecipients(players), ids == null ? null : ids);
+        sendProviderSync(resolveRecipients(players), ids);
     }
 
     public static void syncParties(EntityPlayerMP[] players, int[] partyIds) {
@@ -81,10 +84,12 @@ public final class BetterQuestingProviderSync {
                 if (!hasText(name)) {
                     continue;
                 }
-                UUID uuid = NameCache.INSTANCE.getUUID(name);
-                if (uuid != null) {
-                    ids.add(uuid);
-                }
+                GameProfile profile = BetterQuestingCommandResolver.cachedPlayer(
+                    name,
+                    ServerNameLookup.hasDirectory(),
+                    ServerNameLookup::onlineOrAssigned,
+                    NameCache.INSTANCE::getUUID);
+                if (profile != null) ids.add(profile.getId());
             }
         }
         return ids;
@@ -138,7 +143,7 @@ public final class BetterQuestingProviderSync {
 
         Map<UUID, String> providers = new LinkedHashMap<>();
         for (UUID playerId : playerIds) {
-            String providerSessionUrl = LocalSessionVerifier.getPlayerProviderSessionUrl(playerId);
+            String providerSessionUrl = ServerNameLookup.sessionFor(playerId);
             if (hasText(providerSessionUrl)) {
                 providers.put(playerId, providerSessionUrl);
                 BetterQuestingCommandResolver.rememberProviderBinding(playerId, NameCache.INSTANCE.getName(playerId));

@@ -412,7 +412,7 @@ wawelauth.gui.launcher_import.toast_title=已导入账户“%s”
 wawelauth.gui.launcher_import.toast_text=Wawel 认证
 wawelauth.gui.launcher_import.dont_ask=不再询问
 
-wawelauth.commands.name_requires_online=仅当玩家“%s”在线时才能使用纯名称。对于离线玩家，请使用 name@认证服务器。
+wawelauth.commands.name_requires_online=找不到玩家“%s”。请使用完整的服务器内名称或 name@认证服务器。
 wawelauth.commands.qualified_not_found=无法解析“%s”。请检查认证服务器名称和用户名。
 wawelauth.commands.list_entry_missing=没有与“%s”匹配的 %s 条目。
 wawelauth.commands.online_player_not_found=没有在线玩家与“%s”匹配。

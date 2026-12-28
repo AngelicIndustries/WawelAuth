@@ -76,19 +76,17 @@ public enum Mixins implements IMixins {
     EARS_FOAMFIX_EARLY(
         new MixinBuilder("Keep FoamFix's bundled Ears from loading beside standalone Ears").setPhase(Phase.EARLY)
             .addClientMixins("minecraft.compat.ears.MixinMinecraftFoamFix")),
-    SERVER_UTILITIES(
-        new MixinBuilder("Server Utilities' heads, tab list, player buttons and teams").setPhase(Phase.LATE)
-            .addRequiredMod(TargetMod.SERVER_UTILITIES)
-            .addClientMixins(
-                "serverutilities.MixinPlayerHeadIcon",
-                "serverutilities.MixinTabSkinCache",
-                "serverutilities.AccessorGuiManagePlayersButtonBase",
-                "serverutilities.MixinGuiManagePlayerButtons",
-                "serverutilities.MixinGuiTransferOwnershipButton")
-            .addServerMixins(
-                "serverutilities.MixinUniverse",
-                "serverutilities.MixinForgePlayer",
-                "serverutilities.MixinForgeTeam")),
+    SERVER_UTILITIES(new MixinBuilder("Server Utilities' heads, player buttons and teams").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.SERVER_UTILITIES)
+        .addClientMixins(
+            "serverutilities.MixinPlayerHeadIcon",
+            "serverutilities.AccessorGuiManagePlayersButtonBase",
+            "serverutilities.MixinGuiManagePlayerButtons",
+            "serverutilities.MixinGuiTransferOwnershipButton")
+        .addServerMixins(
+            "serverutilities.MixinUniverse",
+            "serverutilities.MixinForgePlayer",
+            "serverutilities.MixinForgeTeam")),
     BETTER_QUESTING(new MixinBuilder("Better Questing's names, parties and commands").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.BETTER_QUESTING)
         .addClientMixins("betterquesting.MixinGuiPartyInvite", "betterquesting.MixinGuiPartyManage")
