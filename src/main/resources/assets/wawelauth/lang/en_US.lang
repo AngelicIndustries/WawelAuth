@@ -118,6 +118,9 @@ wawelauth.gui.status.unknown=Unknown
 wawelauth.gui.status.unverified=Unverified
 wawelauth.gui.status.valid=Valid
 
+wawelauth.gui.login.show=Show
+wawelauth.gui.login.hide=Hide
+wawelauth.gui.login.error.provider_changed=The login provider changed. Reopen the account picker.
 wawelauth.gui.login.title=Login to %s
 wawelauth.gui.login.offline_title=Add Offline account
 wawelauth.gui.login.error.microsoft_only=Microsoft login is only available for Microsoft provider

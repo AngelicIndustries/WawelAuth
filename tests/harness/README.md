@@ -46,6 +46,9 @@ python3 -Bu tests/harness/forge.py "$@" --local-auth
   fixture's exact local endpoint. It creates two synthetic accounts using
   WA's account manager. Expected UUIDs come from the private server database.
 
+For an intercepted join, run `python3 -Bu tests/harness/forge.py "$@" --login-screen`.
+It checks vanilla login cancellation, binding and one admission after confirmation.
+
 ## Crucible dev-286
 
 Use a prepared [staging 945aae8 server](https://github.com/CrucibleMC/Crucible/releases/tag/staging-945aae8).

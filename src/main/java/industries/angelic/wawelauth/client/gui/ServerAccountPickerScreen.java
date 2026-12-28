@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.client.gui;
 
 import java.io.File;
 import java.util.Arrays;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.IntSupplier;
 
 import net.minecraft.client.Minecraft;
@@ -44,10 +43,7 @@ import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
-import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.ServerConnectionProxySupport;
-import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 
@@ -205,7 +201,6 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         panel.height(panelHeight);
         WawelAuthStyle.dialog(panel);
 
-        final ServerCapabilities localAuthCapabilitiesRef = target.localAuth;
         final IPanelHandler serverProxyDialogHandler = !singleplayerMode
             ? IPanelHandler.simple(panel, (parent, player) -> buildServerProxyDialog(targetServerData), true)
             : null;
@@ -284,16 +279,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             initialDialog = serverProxyDialogHandler::openPanel;
         } else if (dialog == PickerTarget.Dialog.LAN && lanDialogHandler != null) {
             initialDialog = lanDialogHandler::openPanel;
-        } else if (target.showLocalActions && target.localAvailable
-            && (dialog == PickerTarget.Dialog.LOGIN
-                || (dialog == PickerTarget.Dialog.REGISTER && target.canRegister))) {
-                    initialDialog = () -> openLocalAuthAction(
-                        targetServerData,
-                        target.localAuth,
-                        loginDialog,
-                        registerDialog,
-                        dialog == PickerTarget.Dialog.REGISTER);
-                }
+        } else if (dialog == PickerTarget.Dialog.REGISTER && target.canRegister) {
+            initialDialog = () -> openLocalAuthAction(loginDialog, registerDialog, true);
+        }
 
         Column content = new Column();
         content.widthRel(1.0f)
@@ -371,7 +359,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             WawelAuthStyle.textButton(loginLocalBtn, 82, "wawelauth.gui.common.login");
             loginLocalBtn.setEnabled(target.localAvailable);
             loginLocalBtn.onMousePressed(mouseButton -> {
-                openLocalAuthAction(targetServerData, localAuthCapabilitiesRef, loginDialog, registerDialog, false);
+                openLocalAuthAction(loginDialog, registerDialog, false);
                 return true;
             });
 
@@ -381,7 +369,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             WawelAuthStyle.textButton(registerLocalBtn, 82, "wawelauth.gui.common.register");
             registerLocalBtn.setEnabled(target.canRegister);
             registerLocalBtn.onMousePressed(mouseButton -> {
-                openLocalAuthAction(targetServerData, localAuthCapabilitiesRef, loginDialog, registerDialog, true);
+                openLocalAuthAction(loginDialog, registerDialog, true);
                 return true;
             });
 
@@ -444,48 +432,20 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         };
     }
 
-    private void openLocalAuthAction(ServerData targetServerData, ServerCapabilities capabilities,
-        LoginDialog loginDialog, RegisterDialog registerDialog, boolean register) {
-        if (capabilities == null || !target.picker.isOpen()) {
-            return;
-        }
-
-        WawelClient client = WawelClient.instance();
-        if (client == null) {
-            return;
-        }
-
-        AccountPicker.Request request = target.picker.beginRequest();
-        ClientProvider trustedProvider = client.getLocalAuthProviderResolver()
-            .findExisting(capabilities);
-        if (trustedProvider == null) {
-            CompletableFuture.supplyAsync(
-                () -> client.getLocalAuthProviderResolver()
-                    .resolveOrCreate(capabilities))
-                .whenComplete(
-                    (provider, err) -> Minecraft.getMinecraft()
-                        .func_152344_a(() -> {
-                            if (!target.picker.isCurrent(request) || !isActive()) return;
-                            if (err != null || provider == null) {
-                                leave(() -> AccountNavigator.openForLocalAuth(targetServerData));
-                                return;
-                            }
-                            openLocalAuthDialog(capabilities, provider, loginDialog, registerDialog, register);
-                        }));
-            return;
-        }
-
-        openLocalAuthDialog(capabilities, trustedProvider, loginDialog, registerDialog, register);
-    }
-
-    private void openLocalAuthDialog(ServerCapabilities capabilities, ClientProvider provider, LoginDialog loginDialog,
-        RegisterDialog registerDialog, boolean register) {
-        trustedLocalProviderName = provider.getName();
-        if (register) {
-            registerDialog.open(provider.getName(), AccountActionPolicy.forServer(capabilities, provider));
-        } else {
-            loginDialog.open(provider.getName());
-        }
+    private void openLocalAuthAction(LoginDialog loginDialog, RegisterDialog registerDialog, boolean register) {
+        target.resolveLocalProvider(provider -> {
+            if (!isActive()) return;
+            if (provider == null) {
+                leave(() -> AccountNavigator.openForLocalAuth(target.server));
+                return;
+            }
+            trustedLocalProviderName = provider.getName();
+            if (register) {
+                registerDialog.open(provider.getName(), AccountActionPolicy.forServer(target.localAuth, provider));
+            } else {
+                loginDialog.open(provider.getName());
+            }
+        });
     }
 
     private Dialog<Boolean> buildServerProxyDialog(ServerData targetServerData) {

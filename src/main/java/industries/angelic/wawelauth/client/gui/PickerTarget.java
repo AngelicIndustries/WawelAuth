@@ -4,8 +4,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
 
@@ -34,7 +36,6 @@ final class PickerTarget {
     enum Dialog {
         PROXY,
         LAN,
-        LOGIN,
         REGISTER
     }
 
@@ -116,6 +117,39 @@ final class PickerTarget {
 
     boolean showLocalControls() {
         return localAuth != null && localAuth.isLocalAuthSupported();
+    }
+
+    void resolveLocalProvider(Consumer<ClientProvider> result) {
+        WawelClient client = WawelClient.instance();
+        if (!showLocalActions || !localAvailable || !picker.isOpen() || client == null) return;
+        AccountPicker.Request request = picker.beginRequest();
+        ClientProvider existing = client.getLocalAuthProviderResolver()
+            .findExisting(localAuth);
+        if (existing != null) {
+            result.accept(existing);
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        CompletableFuture.supplyAsync(
+            () -> client.getLocalAuthProviderResolver()
+                .resolveOrCreate(localAuth))
+            .whenCompleteAsync(
+                (provider, error) -> {
+                    if (picker.isCurrent(request) && client == WawelClient.instance()) result.accept(provider);
+                },
+                task -> mc.func_152344_a(task));
+    }
+
+    boolean matchesLocalProvider(ClientProvider provider) {
+        WawelClient client = WawelClient.instance();
+        if (client == null || !Objects.equals(address, server.serverIP)) return false;
+        ServerCapabilities live = ServerBindingPersistence.getEffectiveLocalAuthCapabilities(server);
+        if (!Objects.equals(localAuth.getLocalAuthPublicKeyFingerprint(), live.getLocalAuthPublicKeyFingerprint())
+            || !Objects.equals(localAuth.getLocalAuthApiRoot(), live.getLocalAuthApiRoot())) return false;
+        ClientProvider current = client.getLocalAuthProviderResolver()
+            .findExisting(live);
+        return current != null && provider.getName()
+            .equals(current.getName()) && Objects.equals(provider.getAuthServerUrl(), current.getAuthServerUrl());
     }
 
     String title() {

@@ -118,6 +118,9 @@ wawelauth.gui.status.unknown=未知
 wawelauth.gui.status.unverified=未验证
 wawelauth.gui.status.valid=有效
 
+wawelauth.gui.login.show=显示
+wawelauth.gui.login.hide=隐藏
+wawelauth.gui.login.error.provider_changed=登录服务已更改，请重新打开账户选择器。
 wawelauth.gui.login.title=登录到 %s
 wawelauth.gui.login.offline_title=添加离线账户
 wawelauth.gui.login.error.microsoft_only=Microsoft 登录仅适用于 Microsoft 认证服务器

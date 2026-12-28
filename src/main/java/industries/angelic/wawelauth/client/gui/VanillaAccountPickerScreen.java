@@ -247,10 +247,25 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                         .ellipsizeToPixelWidth(GuiText.tr(target.serverLoginLabel()), listWidth - 8);
                 }
                 case LAN -> dialog(PickerTarget.Dialog.LAN);
-                case LOGIN -> dialog(PickerTarget.Dialog.LOGIN);
+                case LOGIN -> login(button);
                 case REGISTER -> dialog(PickerTarget.Dialog.REGISTER);
             }
         }
+    }
+
+    private void login(GuiButton button) {
+        if (!button.enabled) return;
+        button.enabled = false;
+        button.displayString = GuiText
+            .ellipsizeToPixelWidth(GuiText.tr("wawelauth.gui.local_auth.status.resolving"), button.width - 8);
+        target.resolveLocalProvider(provider -> {
+            if (mc.currentScreen != this) return;
+            if (provider == null || !target.matchesLocalProvider(provider)) {
+                leave(() -> AccountNavigator.openForLocalAuth(target.server));
+                return;
+            }
+            AccountNavigator.openVanillaLogin(parent, target.refresh(), provider);
+        });
     }
 
     private void dialog(PickerTarget.Dialog dialog) {

@@ -45,6 +45,9 @@ wawelauth.gui.status.unknown=Inconnu
 wawelauth.gui.status.unverified=Non vérifié
 wawelauth.gui.status.valid=Valide
 
+wawelauth.gui.login.show=Afficher
+wawelauth.gui.login.hide=Masquer
+wawelauth.gui.login.error.provider_changed=Le fournisseur a changé. Rouvrez la liste des comptes.
 wawelauth.gui.login.title=Connexion à %s
 wawelauth.gui.login.offline_title=Ajouter un compte hors ligne
 wawelauth.gui.login.error.microsoft_only=La connexion Microsoft n'est disponible que pour le fournisseur Microsoft

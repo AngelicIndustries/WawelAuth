@@ -7,9 +7,11 @@ import net.minecraft.client.multiplayer.ServerData;
 import com.cleanroommc.modularui.factory.ClientGUI;
 
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
+import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
 /** 1.7.10 account screen entry points. Keep renderer construction and screen stack details here. */
@@ -82,6 +84,26 @@ public final class AccountNavigator {
         } else {
             ClientGUI.open(new ServerAccountPickerScreen(target, status, null));
         }
+    }
+
+    static void openVanillaLogin(GuiScreen parent, PickerTarget target, ClientProvider provider) {
+        Minecraft mc = Minecraft.getMinecraft();
+        AccountLogins logins = new AccountLogins(
+            WawelClient.instance()
+                .getAccountManager());
+        Runnable close = () -> mc.displayGuiScreen(parent);
+        String name = provider.getName();
+        mc.displayGuiScreen(new VanillaLoginScreen(name, logins, () -> target.matchesLocalProvider(provider), id -> {
+            ClientAccount account = id == null ? null : logins.resolve(name, id);
+            if (account == null || !target.matchesLocalProvider(provider)) {
+                mc.displayGuiScreen(new VanillaAccountPickerScreen(parent, target.refresh(), null));
+                return;
+            }
+            target.select(PickerTarget.row(account, null), true, close, reopen -> {
+                close.run();
+                reopen.run();
+            });
+        }));
     }
 
     static void openDialog(PickerTarget target, PickerTarget.Dialog dialog) {

@@ -245,8 +245,8 @@ class Client:
         self.append(f"waforge {self.counter} {action}")
 
         reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
-                     self.process, 90 if action.startswith("open ") else 20)
-        queries = {"observe", "status", "pick", "markers", "source", "team", "skin", "score"}
+                     self.process, 90 if action.startswith("open ") or action == "signin" else 20)
+        queries = {"observe", "status", "pick", "markers", "source", "team", "skin", "score", "signinstate"}
         require(action.split()[0] in queries or reply == "ok", "unexpected receipt")
         return reply
 
@@ -381,6 +381,31 @@ def attempt(c, server, name, mode, before, award=None):
     print(f"Verified {name} {identity} {mode}, XP {before} -> {award or before}")
 
 
+def login_screen(c, server):
+    c.action(f"ping {server.port}")
+    wait(lambda: c.action("status") == "local", "local provider", c.process, 12)
+    c.action("signin")
+    c.append("press 6")  # Login in the vanilla picker
+    require(c.action("signinstate") == "editing", "login screen missing")
+    c.append("key 1")
+    require(c.action("signinstate") == "unbound", "cancel changed the binding")
+    c.append("press 6")
+    c.append("type WaAlpha")
+    c.append("key 15")
+    c.action("fillpassword")
+    c.append("key 28")
+    wait(lambda: c.action("signinstate") == "bound", "picker after login", c.process, 20)
+    require(not admitted(read(server.log), "WaAlpha"), "login resumed before confirmation")
+    identity = server.identity("WaAlpha")
+    require(c.action("pick") == identity, "wrong saved profile")
+    c.expect("WaAlpha", 0, identity)
+    c.action("leave")
+    wait(lambda: "WaAlpha left the game" in read(server.log), "logout", server.process)
+    require(sum(admitted(line, "WaAlpha") for line in read(server.log).splitlines()) == 1,
+            "expected one admission after confirmation")
+    print("Verified vanilla login cancellation, binding and a single confirmed join")
+
+
 def control(root, args, c, dist):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
@@ -388,6 +413,8 @@ def control(root, args, c, dist):
     server = Server(root / "server", args.java, port, args.mode, dist)
     prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist)
     with server.running(1):
+        if args.login_screen:
+            return login_screen(c, server)
         attempt(c, server, "WaAlpha", "SIGN_IN", 0, 7)
         attempt(c, server, "WaBeta", "OFF", 0, 19)
     for name in ("WaAlpha", "WaBeta"):
@@ -429,5 +456,9 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--local-auth", dest="mode", action="store_const", const="local")
     modes.add_argument("--wa-disabled", dest="mode", action="store_const", const="disabled")
+    modes.add_argument("--login-screen", action="store_true", help="exercise the vanilla local sign-in screen")
     parser.set_defaults(mode="stock")
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if args.login_screen:
+        args.mode = "local"
+    run(args)
