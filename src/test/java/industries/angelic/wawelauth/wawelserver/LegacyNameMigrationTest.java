@@ -8,12 +8,17 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.UUID;
+
+import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 
 import org.junit.After;
 import org.junit.Before;
@@ -314,6 +319,43 @@ public class LegacyNameMigrationTest {
             previewEquipment().getAsJsonArray("legacy")
                 .size());
         assertFalse(review.exists());
+    }
+
+    @Test
+    public void previewListsGalacticraftKeysWithoutMixingOtherEquipmentOrClaimingThem() throws Exception {
+        prepareReview();
+        equipment(second + ".baub");
+        File file = new File(root.newFolder("world", "data"), "GCInv_savefile.dat");
+        NBTTagCompound saved = new NBTTagCompound();
+        NBTTagCompound data = new NBTTagCompound();
+        data.setTag("jack", new NBTTagList());
+        data.setTag(first.toString(), new NBTTagList());
+        saved.setTag("data", data);
+        try (FileOutputStream stream = new FileOutputStream(file)) {
+            CompressedStreamTools.writeCompressed(saved, stream);
+        }
+        byte[] before = Files.readAllBytes(file.toPath());
+        JsonArray groups = previewEquipment().getAsJsonArray("legacy");
+        assertEquals(1, groups.size());
+        JsonObject group = groups.get(0)
+            .getAsJsonObject();
+        assertEquals(
+            "ambiguous",
+            group.get("status")
+                .getAsString());
+        assertEquals(
+            "data/GCInv_savefile.dat#jack",
+            group.getAsJsonArray("files")
+                .get(0)
+                .getAsString());
+        JsonArray conflicts = group.getAsJsonArray("existingUuidFiles");
+        assertEquals(1, conflicts.size());
+        assertEquals(
+            "data/GCInv_savefile.dat#" + first,
+            conflicts.get(0)
+                .getAsString());
+        assertTrue(Arrays.equals(before, Files.readAllBytes(file.toPath())));
+        pending();
     }
 
     @Test
