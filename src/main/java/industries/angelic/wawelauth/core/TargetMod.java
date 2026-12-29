@@ -23,6 +23,7 @@ public enum TargetMod implements ITargetMod {
     FOAMFIX(new TargetModBuilder().setModId("foamfix")),
     /** Found by class, as older versions have no teams. */
     GTNHLIB_TEAMS(new TargetModBuilder().setTargetClass("com.gtnewhorizon.gtnhlib.teams.TeamCommandsUtils")),
+    NEI_SAVES(new TargetModBuilder().setTargetClass("codechicken.nei.NEIServerConfig")),
     OPENBLOCKS(new TargetModBuilder().setTargetClass("openblocks.common.tileentity.TileEntityGrave")),
     OPENBLOCKS_SNAPSHOT(new TargetModBuilder().setTargetClass("openblocks.common.GraveInventorySnapshot")),
     OPENMODS(new TargetModBuilder().setTargetClass("openmods.utils.CommandUtils")),

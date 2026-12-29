@@ -11,6 +11,6 @@ name.key baubles.common.lib.PlayerHandler getPlayerBaubles,setPlayerBaubles,load
 name.key twilightforest.TFEventListener livingDies,retrieveOrMakeKeepInventory,onPlayerRespawn,onPlayerLogout TWILIGHT_KEEPING twilight BUILDS
 name.key twilightforest.TFPlayerHandler clearPlayerMaps,getPlayerKeepInventory,setPlayerKeepInventory,loadPlayerKeepInventory TWILIGHT_KEEPING twilight BUILDS
 name.key twilightforest.integration.TFBaublesIntegration clearPlayerMap,getPlayerKeepBaubles,setPlayerKeepBaubles,loadPlayerKeepBaubles TWILIGHT_KEEPING twilight BUILDS
-name.key codechicken.nei.NEIServerConfig loadPlayer,unloadPlayer - inventory_saves NEI
+name.key codechicken.nei.NEIServerConfig loadPlayer,unloadPlayer NEI_SAVES inventory_saves NEI
 name.key micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad - inventory_saves GALACTICRAFT
 name.member micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad - inventory_saves GALACTICRAFT

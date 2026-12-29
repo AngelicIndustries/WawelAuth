@@ -4,6 +4,9 @@ import com.gtnewhorizon.gtnhmixins.builders.IBaseTransformer.Phase;
 import com.gtnewhorizon.gtnhmixins.builders.IMixins;
 import com.gtnewhorizon.gtnhmixins.builders.MixinBuilder;
 
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.ModContainer;
+
 public enum Mixins implements IMixins {
 
     ACCESSORS(new MixinBuilder("Accessors to vanilla internals").setPhase(Phase.EARLY)
@@ -103,6 +106,10 @@ public enum Mixins implements IMixins {
     OPENMODS(new MixinBuilder("name@provider in OpenBlocks' commands").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.OPENMODS)
         .addServerMixins("openmods.MixinCommandUtils")),
+    NEI_SAVES(new MixinBuilder("NEI player saves and inventory cache by UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.NEI_SAVES)
+        .setApplyIf(Mixins::supportsNeiSaves)
+        .addServerMixins("nei.MixinNEIServerConfig", "nei.MixinPlayerSave")),
     OPENBLOCKS(new MixinBuilder("OpenBlocks' graves belong to player IDs").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.OPENBLOCKS)
         .addCommonMixins("openblocks.MixinTileEntityGrave")),
@@ -145,6 +152,19 @@ public enum Mixins implements IMixins {
         .addClientMixins("chatbubbles.MixinChatBubblesMod", "chatbubbles.MixinLiteModChatBubbles"));
 
     private final MixinBuilder builder;
+
+    // NEI supplies a custom FML container, so the annotation-based testModVersion cannot see its version.
+    private static boolean supportsNeiSaves() {
+        ModContainer nei = Loader.instance()
+            .getIndexedModList()
+            .get("NotEnoughItems");
+        if (nei == null || nei.getVersion() == null) return false;
+        return switch (nei.getVersion()) {
+            case "1.0.4.83", "1.0.4.102", "1.0.4.107", "1.0.5.120", "1.0.5.120-JADED_PATCHED" -> true;
+            case "2.4.13-GTNH", "2.8.178-GTNH", "2.9.32-GTNH", "2.9.35-GTNH", "2.9.43-GTNH" -> true;
+            default -> false;
+        };
+    }
 
     Mixins(MixinBuilder builder) {
         this.builder = builder;

@@ -322,7 +322,7 @@ This runner is intended for local use. Keep the terminal output for failure repo
 
 ## NEI and Galacticraft player saves
 
-Run on a disposable dedicated Forge 1614 server with no WA jar or client.
+Run the stock controls on a disposable dedicated Forge 1614 server without WA or a client.
 Use McHarness with `NeiSaveProbe.java` and `GcInventoryProbe.java`. Set
 `CCC` to CodeChickenCore 1.5.3 and `NEI` to NotEnoughItems 2.8.178-GTNH,
 2.9.32-GTNH or 2.9.43-GTNH. For Galacticraft, use 3.4.41-GTNH with
@@ -339,6 +339,30 @@ python3 -Bu tests/harness/inventory_saves.py "$@" --reproduce \
 `--reproduce` requires known jars and verifies their observed behavior.
 Omit it to require that inventory follows the original UUID, a namesake
 starts empty and an unchanged player keeps both items across restart.
+
+For the WA server replay add the same WA, AngelLib and dependency paths
+as the other Forge probes. Keep the CodeChicken jars from one release.
+
+```sh
+# Start with the same positional arguments as above.
+set -- "$@" --wa "$WA" --angel "$ANGEL" --dependencies "$MODS"
+python3 -Bu tests/harness/inventory_saves.py "$@"
+python3 -Bu tests/harness/inventory_saves.py "$@" --wa-disabled --reproduce
+```
+
+The WA replay checks the UUID cache, the real name in PlayerSave, UUID
+filenames and a clean unload. Between starts it places a valid emerald save
+under the owner's old name. The namesake must receive nothing and the
+server must warn and leave that file byte-for-byte intact. The disabled
+control expects stock names and ownership. For a version selector control
+use 2.9.34-GTNH with WA enabled and `--reproduce` alone.
+
+Tested with NEI 2.8.178, 2.9.32, 2.9.35 and 2.9.43-GTNH on Core 1.5.3.
+For 2.4.13-GTNH, 1.0.4.83, 1.0.4.102, 1.0.4.107, 1.0.5.120 and
+1.0.5.120-JADED_PATCHED add `--lib "$CCL"` with the pack's CodeChickenLib
+and use its CodeChickenCore. ModularUI 2.4.7 refuses NEI 1.x. The
+dedicated fixture omits its private ModularUI copy for those runs.
+Client compatibility and complete pack startup remain untested.
 
 The NEI probe calls the load and unload methods used by the login hooks.
 It saves a diamond and a control emerald through the server's extended
