@@ -7,10 +7,32 @@ import org.junit.Test;
 
 import industries.angelic.wawelauth.client.picker.ManualServerLogin;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
+import industries.angelic.wawelauth.client.picker.ServerSignIns;
+import industries.angelic.wawelauth.client.picker.ServerSignIns.Mode;
 
 public class ServerLoginNbtTest {
 
     private static final String ADDRESS = "one.invalid:25565";
+
+    @Test
+    public void multipleProfilesRoundTripAndRetargetingClearsThem() {
+        String launcher = ServerSignIns.profile(-1, "0", "John");
+        String account = ServerSignIns.profile(12, "00000000000000000000000000000012", "John");
+        NBTTagCompound row = entry();
+        ServerSignIns settings = ServerSignIns.EMPTY.with(ADDRESS, launcher, Mode.SIGN_IN)
+            .with(ADDRESS, account, Mode.AUTHME)
+            .with(ADDRESS, ServerSignIns.profile(-1, "0", "Other"), Mode.OFF);
+        ServerLoginNbt.writeProfiles(row, settings, ADDRESS);
+        Assert.assertEquals(
+            settings.entries(),
+            ServerLoginNbt.readProfiles(row)
+                .entries());
+        Assert.assertNull(ServerLoginNbt.read(row));
+        row.setString("ip", "elsewhere.invalid");
+        Assert.assertSame(ServerSignIns.EMPTY, ServerLoginNbt.readProfiles(row));
+        ServerLoginNbt.writeProfiles(row, settings, row.getString("ip"));
+        Assert.assertFalse(row.hasKey("wawelSignIns"));
+    }
 
     private NBTTagCompound entry() {
         NBTTagCompound entry = new NBTTagCompound();

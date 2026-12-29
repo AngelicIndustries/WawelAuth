@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.play.server.S01PacketJoinGame;
+import net.minecraft.network.play.server.S02PacketChat;
 import net.minecraft.network.play.server.S3FPacketCustomPayload;
 import net.minecraft.util.ChatComponentTranslation;
 
@@ -19,12 +20,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.google.gson.JsonObject;
 
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.client.gui.AuthMeControls;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
+import industries.angelic.wawelauth.client.picker.ServerSignIns;
 import industries.angelic.wawelauth.client.skin.sync.ClientSkinSync;
 import industries.angelic.wawelauth.wawelclient.ConnectionProviderCache;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
+import industries.angelic.wawelauth.wawelclient.ServerLoginProfile;
 import industries.angelic.wawelauth.wawelclient.SessionBridge;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -34,20 +38,37 @@ import industries.angelic.wawelauth.wawelcore.ping.WawelCapabilitySyncPayload;
 import industries.angelic.wawelauth.wawelcore.skin.SkinPartFlags;
 
 @Mixin(NetHandlerPlayClient.class)
-public class MixinNetHandlerPlayClientJoinSync {
+public class MixinNetHandlerPlayClientJoinSync implements AuthMeControls.Connection {
+
+    @Unique
+    private AuthMeControls.Hints wawelauth$hints;
+
+    @Override
+    public AuthMeControls.Hints wawelauth$authMeHints() {
+        return wawelauth$hints;
+    }
+
+    @Inject(method = "handleChat", at = @At("HEAD"))
+    private void wawelauth$checkPrompt(S02PacketChat packet, CallbackInfo ci) {
+        if (wawelauth$hints != null) wawelauth$hints.receive(packet.func_148915_c());
+    }
 
     @Unique
     private boolean wawelauth$reminderChecked;
 
     @Inject(method = "handleJoinGame", at = @At("RETURN"))
     private void wawelauth$showServerLoginReminder(S01PacketJoinGame packet, CallbackInfo ci) {
-        if (wawelauth$reminderChecked) return;
-        wawelauth$reminderChecked = true;
+        wawelauth$hints = null;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.isSingleplayer() || mc.thePlayer == null || mc.getNetHandler() != (Object) this) return;
         ServerData server = mc.func_147104_D();
         if (!(server instanceof IServerDataExt ext)) return;
-        ServerLoginBinding login = ext.getWawelServerLogin();
+        ServerSignIns.Mode mode = ServerLoginProfile.mode(ext);
+        if (mode == ServerSignIns.Mode.AUTO || mode == ServerSignIns.Mode.AUTHME)
+            wawelauth$hints = new AuthMeControls.Hints(mc, server, mode);
+        if (wawelauth$reminderChecked) return;
+        wawelauth$reminderChecked = true;
+        ServerLoginBinding login = mode.reminder(server.serverIP);
         if (login != null && login.matches(server.serverIP))
             mc.thePlayer.addChatMessage(new ChatComponentTranslation(login.reminderKey));
     }

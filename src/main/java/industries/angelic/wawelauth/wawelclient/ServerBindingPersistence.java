@@ -21,6 +21,7 @@ import net.minecraft.client.multiplayer.ServerList;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
+import industries.angelic.wawelauth.client.picker.ServerSignIns;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
@@ -69,19 +70,32 @@ public final class ServerBindingPersistence {
 
     /** Save just the reminder. Never copy account, proxy or ping data from a detached row. */
     public static boolean saveServerLogin(ServerData server, ServerLoginBinding expected, ServerLoginBinding next) {
+        if (server == null) return false;
+        ServerSignIns choices = ((IServerDataExt) server).getWawelSignIns();
+        return saveSignIns(server, choices, expected, choices, next);
+    }
+
+    public static boolean saveSignIns(ServerData server, ServerSignIns previous, ServerLoginBinding expected,
+        ServerSignIns settings, ServerLoginBinding next) {
         ServerList list = activeServerListRef.get();
         if (list == null || !Minecraft.getMinecraft()
             .func_152345_ab() || !isSavedEntry(server) || !((IServerListPersistence) list).wawelauth$isCurrent())
             return false;
         IServerDataExt ext = (IServerDataExt) server;
-        if (ext.getWawelServerLogin() != expected || (next != null && !next.matches(server.serverIP))) return false;
+        if (ext.getWawelSignIns() != previous || settings.forAddress(server.serverIP) != settings
+            || ext.getWawelServerLogin() != expected
+            || (next != null && !next.matches(server.serverIP))) return false;
         boolean saved = false;
         try {
             ext.setWawelServerLogin(next);
+            ext.setWawelSignIns(settings);
             saved = saveServerListWithBackup(list);
             return saved;
         } finally {
-            if (!saved) ext.setWawelServerLogin(expected);
+            if (!saved) {
+                ext.setWawelServerLogin(expected);
+                ext.setWawelSignIns(previous);
+            }
         }
     }
 
@@ -458,6 +472,12 @@ public final class ServerBindingPersistence {
 
             IServerDataExt ext = (IServerDataExt) serverData;
             long accountId = ext.getWawelAccountId();
+            ServerSignIns before = ext.getWawelSignIns();
+            ServerSignIns after = before.retainAccounts(validIds);
+            if (after != before) {
+                ext.setWawelSignIns(after);
+                removed++;
+            }
             if (accountId >= 0 && !validIds.contains(accountId)) {
                 ext.setWawelAccountId(-1L);
                 ext.setWawelProviderName(null);

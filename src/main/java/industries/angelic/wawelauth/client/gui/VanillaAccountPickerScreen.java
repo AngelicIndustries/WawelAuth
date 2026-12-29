@@ -68,7 +68,14 @@ final class VanillaAccountPickerScreen extends GuiScreen {
         if (target.server != null) {
             y -= 24;
             if (target.canEditServerLogin) {
-                reminder = button(REMINDER, left, y, listWidth, target.serverLoginLabel(), true);
+                reminder = new GuiButton(
+                    REMINDER,
+                    left,
+                    y,
+                    listWidth,
+                    20,
+                    GuiText.ellipsizeToPixelWidth(target.serverLoginLabel(), listWidth - 8));
+                buttonList.add(reminder);
                 y -= 24;
             }
             if (target.showLocalControls()) {
@@ -158,9 +165,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
         super.drawScreen(mouseX, mouseY, partialTicks);
         if (reminder != null && reminder.func_146115_a()) {
             drawHoveringText(
-                fontRendererObj.listFormattedStringToWidth(
-                    GuiText.tr("wawelauth.gui.server_login.tooltip"),
-                    Math.max(72, width / 2 - 24)),
+                fontRendererObj.listFormattedStringToWidth(target.serverLoginTooltip(), Math.max(72, width / 2 - 24)),
                 mouseX,
                 mouseY,
                 fontRendererObj);
@@ -283,8 +288,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                 case PROXY -> dialog(PickerTarget.Dialog.PROXY);
                 case REMINDER -> {
                     target.cycleServerLogin();
-                    button.displayString = GuiText
-                        .ellipsizeToPixelWidth(GuiText.tr(target.serverLoginLabel()), listWidth - 8);
+                    button.displayString = GuiText.ellipsizeToPixelWidth(target.serverLoginLabel(), listWidth - 8);
                 }
                 case LAN -> dialog(PickerTarget.Dialog.LAN);
                 case LOGIN, REGISTER -> localAction(button);

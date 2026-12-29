@@ -50,7 +50,7 @@ public final class ServerLoginBinding {
     }
 
     // Preserve explicit ports, brackets and trailing dots. Never resolve DNS or match a parent domain.
-    private static String normalize(String address) {
+    static String normalize(String address) {
         return address == null ? ""
             : address.trim()
                 .toLowerCase(Locale.ROOT);

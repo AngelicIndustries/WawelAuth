@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
+import industries.angelic.wawelauth.client.picker.ServerSignIns;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.ServerLoginNbt;
@@ -26,6 +27,20 @@ public class MixinServerData implements IServerDataExt {
 
     @Unique
     private ServerLoginBinding wawelServerLogin;
+
+    @Unique
+    private ServerSignIns wawelSignIns;
+
+    @Override
+    public ServerSignIns getWawelSignIns() {
+        if (wawelSignIns == null) return ServerSignIns.EMPTY;
+        return wawelSignIns = wawelSignIns.forAddress(serverIP);
+    }
+
+    @Override
+    public void setWawelSignIns(ServerSignIns settings) {
+        wawelSignIns = settings.forAddress(serverIP);
+    }
 
     @Unique
     private long wawelAccountId;
@@ -192,6 +207,7 @@ public class MixinServerData implements IServerDataExt {
     private void wawelauth$saveNbt(CallbackInfoReturnable<NBTTagCompound> cir) {
         NBTTagCompound nbt = cir.getReturnValue();
         ServerLoginNbt.write(nbt, getWawelServerLogin());
+        ServerLoginNbt.writeProfiles(nbt, getWawelSignIns(), serverIP);
         if (wawelAccountId >= 0) {
             nbt.setLong("wawelAccountId", wawelAccountId);
         }
@@ -234,6 +250,7 @@ public class MixinServerData implements IServerDataExt {
     private static void wawelauth$loadNbt(NBTTagCompound nbt, CallbackInfoReturnable<ServerData> cir) {
         IServerDataExt ext = (IServerDataExt) cir.getReturnValue();
         ext.setWawelServerLogin(ServerLoginNbt.read(nbt));
+        ext.setWawelSignIns(ServerLoginNbt.readProfiles(nbt));
         if (nbt.hasKey("wawelAccountId")) {
             ext.setWawelAccountId(nbt.getLong("wawelAccountId"));
         }
@@ -288,6 +305,7 @@ public class MixinServerData implements IServerDataExt {
     private void wawelauth$copyFrom(ServerData other, CallbackInfo ci) {
         IServerDataExt otherExt = (IServerDataExt) other;
         setWawelServerLogin(otherExt.getWawelServerLogin());
+        setWawelSignIns(otherExt.getWawelSignIns());
         this.wawelAccountId = otherExt.getWawelAccountId();
         this.wawelProviderName = otherExt.getWawelProviderName();
         this.wawelLocalAuthFingerprint = otherExt.getWawelLocalAuthFingerprint();

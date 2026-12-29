@@ -16,6 +16,7 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import industries.angelic.angellib.util.drop.GuiTransitionScheduler;
 import industries.angelic.wawelauth.client.WindowDropHandler;
 import industries.angelic.wawelauth.client.gui.AccountToast;
+import industries.angelic.wawelauth.client.gui.AuthMeControls;
 import industries.angelic.wawelauth.client.gui.GuiFactory;
 import industries.angelic.wawelauth.client.gui.GuiSkinCustomizationHandler;
 import industries.angelic.wawelauth.client.gui.WawelAuthKeybind;
@@ -96,6 +97,11 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void postInit(FMLPostInitializationEvent event) {
         MinecraftForge.EVENT_BUS.register(new GuiSkinCustomizationHandler());
+        AuthMeControls authMe = new AuthMeControls();
+        MinecraftForge.EVENT_BUS.register(authMe);
+        FMLCommonHandler.instance()
+            .bus()
+            .register(authMe);
     }
 
     @Override

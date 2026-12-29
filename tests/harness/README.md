@@ -93,6 +93,18 @@ python3 -Bu tests/harness/forge.py "$@" --wa-disabled
 python3 -Bu tests/harness/forge.py "$@" --local-auth
 ```
 
+To test client-only AuthMe sign-in, run
+`python3 -Bu tests/harness/authme.py "$@" --authme "$AUTHME_JAR"`
+with the pinned [AuthMe 5.4.0 release](https://github.com/AuthMe/AuthMeReloaded/releases/tag/5.4.0).
+The fixture installs no server mods. It checks that stock prompts open the right
+form with no picker setup, session restoration stays quiet, and dismissal lasts
+through repeated prompts. It checks a rejected registration and a corrected
+retry in the same form, reopening, cancelling logout from pause, confirming
+logout from chat, login on rejoin and a second profile opting out. It uses a fresh synthetic password in a
+disposable game. Crucible can log command arguments by default, so the fixture
+sets `commands.log` to `false` in its own `spigot.yml` and checks the game logs.
+This release does not exercise the TOTP command.
+
 To use a temporary Crucible installation, add `--bootstrap-crucible` and
 point `--runtime` at the existing EULA-accepted Forge server instead.
 Only `eula.txt` is copied from that server. This opt-in step needs network

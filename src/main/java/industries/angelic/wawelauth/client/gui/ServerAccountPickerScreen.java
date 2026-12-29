@@ -321,11 +321,11 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
                     .background(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_IDLE))
                     .hoverBackground(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_HOVER))
                     .overlay(
-                        IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(target.serverLoginLabel()), 180))
+                        IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(target.serverLoginLabel(), 180))
                             .color(
                                 () -> reminder.isBelowMouse() ? WawelAuthStyle.TEXT_PRIMARY
                                     : WawelAuthStyle.TEXT_BUTTON_IDLE))
-                    .addTooltipLine(GuiText.tr("wawelauth.gui.server_login.tooltip"))
+                    .addTooltipLine(target.serverLoginTooltip())
                     .onMousePressed(button -> {
                         if (button == 0) target.cycleServerLogin();
                         return true;
