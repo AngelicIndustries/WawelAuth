@@ -127,7 +127,9 @@ public class WawelServer {
             profileDAO,
             inviteDAO,
             profileService,
-            rateLimiter);
+            rateLimiter,
+            new FactorService(database, stateDir.toPath(), config, userDAO, tokenDAO, java.time.Clock.systemUTC()),
+            config);
         FallbackProxyService fallbackProxyService = new FallbackProxyService(config);
         sessionService = new SessionService(tokenDAO, profileDAO, sessionDAO, profileService, fallbackProxyService);
         TextureService textureService = new TextureService(tokenDAO, profileDAO, textureFileStore);

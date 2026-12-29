@@ -9,7 +9,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import industries.angelic.angellib.util.StringUtil;
-import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.crypto.PasswordHasher;
@@ -38,8 +37,13 @@ public class AuthService {
     private final ProfileService profileService;
     private final RequestRateLimiter rateLimiter;
 
-    public AuthService(UserDAO userDAO, TokenDAO tokenDAO, ProfileDAO profileDAO, InviteDAO inviteDAO,
-        ProfileService profileService, RequestRateLimiter rateLimiter) {
+    private final FactorService factors;
+    private final ServerConfig config;
+
+    AuthService(UserDAO userDAO, TokenDAO tokenDAO, ProfileDAO profileDAO, InviteDAO inviteDAO,
+        ProfileService profileService, RequestRateLimiter rateLimiter, FactorService factors, ServerConfig config) {
+        this.factors = factors;
+        this.config = config;
         this.userDAO = userDAO;
         this.tokenDAO = tokenDAO;
         this.profileDAO = profileDAO;
@@ -70,19 +74,16 @@ public class AuthService {
             throw NetException.illegalArgument("Password is required.");
         }
 
-        if (Config.server()
-            .getFeatures()
+        if (config.getFeatures()
             .isUsernameCheck()) {
-            String usernameRegex = Config.server()
-                .getRegistration()
+            String usernameRegex = config.getRegistration()
                 .getPlayerNameRegex();
             if (!username.matches(usernameRegex)) {
                 throw NetException.illegalArgument("Invalid username. Must match: " + usernameRegex);
             }
         }
 
-        RegistrationPolicy policy = Config.server()
-            .getRegistration()
+        RegistrationPolicy policy = config.getRegistration()
             .getPolicy();
         if (policy == RegistrationPolicy.CLOSED) {
             throw NetException.forbidden("Registration is disabled on this server.");
@@ -103,8 +104,7 @@ public class AuthService {
         user.setCreatedAt(now);
 
         Set<TextureType> uploadable = EnumSet.noneOf(TextureType.class);
-        for (String name : Config.server()
-            .getRegistration()
+        for (String name : config.getRegistration()
             .getDefaultUploadableTextures()) {
             TextureType type = TextureType.fromApiName(name);
             if (type != null) {
@@ -155,116 +155,98 @@ public class AuthService {
         return response;
     }
 
-    /**
-     * POST /api/wawelauth/change-password
-     * <p>
-     * WawelAuth extension endpoint for account credential management.
-     * Requires a valid access token and the current password.
-     */
-    public Object changePassword(RequestContext ctx) {
-        String accessToken = StringUtil.trimToNull(ctx.optJsonString("accessToken"));
-        if (accessToken == null) {
-            accessToken = StringUtil.trimToNull(ctx.getBearerToken());
-        }
-        String clientToken = StringUtil.trimToNull(ctx.optJsonString("clientToken"));
-        String currentPassword = ctx.requireJsonString("currentPassword");
-        String newPassword = ctx.requireJsonString("newPassword");
-
-        if (currentPassword == null || currentPassword.isEmpty()) {
-            throw NetException.illegalArgument("Current password is required.");
-        }
-        if (newPassword == null || newPassword.isEmpty()) {
-            throw NetException.illegalArgument("New password is required.");
-        }
-        if (currentPassword.equals(newPassword)) {
-            throw NetException.illegalArgument("New password must differ from current password.");
-        }
-
-        WawelUser user = resolveAuthenticatedUser(accessToken, clientToken);
-        String subject = UuidUtil.toUnsigned(user.getUuid());
-        checkPasswordLimits(ctx, subject);
-        if (user.isLocked()) {
-            recordPasswordFailure(ctx, subject);
-            throw NetException.forbidden("Account is locked.");
-        }
-        if (!PasswordHasher.verify(currentPassword, user.getPasswordHash(), user.getPasswordSalt())) {
-            recordPasswordFailure(ctx, subject);
-            throw NetException.forbidden("Invalid credentials. Invalid username or password.");
-        }
-        resetPasswordSubject(subject);
-
-        WawelServer server = WawelServer.instance();
-        if (server == null) {
-            throw NetException.serviceUnavailable("Server registration module is not available.");
-        }
-
-        PasswordHasher.HashResult hash = PasswordHasher.hash(newPassword);
-        user.setPasswordHash(hash.getHash());
-        user.setPasswordSalt(hash.getSalt());
-
-        // Invalidate every other session so leaked tokens die with the old
-        // password, but keep the requesting session alive.
-        String requestingToken = accessToken;
-        server.runInTransaction(() -> {
-            userDAO.update(user);
-            for (WawelToken token : tokenDAO.findByUser(user.getUuid())) {
-                if (!token.getAccessToken()
-                    .equals(requestingToken)) {
-                    tokenDAO.delete(token.getAccessToken());
-                }
-            }
-        });
-
-        return null; // 204
+    private WawelUser session(RequestContext ctx) {
+        String access = StringUtil.trimToNull(ctx.optJsonString("accessToken"));
+        if (access == null) access = StringUtil.trimToNull(ctx.getBearerToken());
+        WawelUser user = resolveAuthenticatedUser(access, StringUtil.trimToNull(ctx.optJsonString("clientToken")));
+        if (user.isLocked()) throw NetException.forbidden("Account is locked.");
+        factors.checkTransport(ctx, user.getUuid());
+        return user;
     }
 
-    /**
-     * POST /api/wawelauth/delete-account
-     * <p>
-     * WawelAuth extension endpoint for self-service account deletion.
-     * Requires a valid access token and the current password.
-     */
-    public Object deleteAccount(RequestContext ctx) {
-        String accessToken = StringUtil.trimToNull(ctx.optJsonString("accessToken"));
-        if (accessToken == null) {
-            accessToken = StringUtil.trimToNull(ctx.getBearerToken());
-        }
-        String clientToken = StringUtil.trimToNull(ctx.optJsonString("clientToken"));
-        String currentPassword = ctx.requireJsonString("currentPassword");
-
-        if (currentPassword == null || currentPassword.isEmpty()) {
-            throw NetException.illegalArgument("Current password is required.");
-        }
-
-        WawelUser user = resolveAuthenticatedUser(accessToken, clientToken);
+    // Password hashing stays outside the database lock. Recheck the session and password version before commit.
+    private WawelUser provePassword(RequestContext ctx) {
+        WawelUser user = session(ctx);
         String subject = UuidUtil.toUnsigned(user.getUuid());
         checkPasswordLimits(ctx, subject);
-        if (user.isLocked()) {
-            recordPasswordFailure(ctx, subject);
-            throw NetException.forbidden("Account is locked.");
-        }
-        if (!PasswordHasher.verify(currentPassword, user.getPasswordHash(), user.getPasswordSalt())) {
+        String password = ctx.requireJsonString("currentPassword");
+        if (password.isEmpty() || !PasswordHasher.verify(password, user.getPasswordHash(), user.getPasswordSalt())) {
             recordPasswordFailure(ctx, subject);
             throw NetException.forbidden("Invalid credentials. Invalid username or password.");
         }
         resetPasswordSubject(subject);
+        return user;
+    }
 
-        WawelServer server = WawelServer.instance();
-        if (server == null) {
-            throw NetException.serviceUnavailable("Server registration module is not available.");
+    private WawelUser recheck(RequestContext ctx, WawelUser verified) {
+        WawelUser current = session(ctx);
+        if (!current.getUuid()
+            .equals(verified.getUuid())
+            || !current.getPasswordHash()
+                .equals(verified.getPasswordHash()))
+            throw NetException.forbidden("Sign in again.");
+        return current;
+    }
+
+    Object manageFactor(RequestContext ctx) {
+        factors.secure(ctx);
+        checkTokenIp(ctx);
+        String action = ctx.getPathParam("action");
+        switch (action) {
+            case "complete":
+                return factors.complete(ctx, this::issue);
+            case "cancel":
+                return factors.cancel(ctx);
+            case "status":
+                return factors.transaction(() -> factors.status(session(ctx)));
+            case "confirm":
+                return factors.transaction(() -> factors.confirm(ctx, session(ctx)));
+            case "enroll":
+            case "disable":
+                WawelUser verified = provePassword(ctx);
+                return factors.transaction(() -> {
+                    WawelUser user = recheck(ctx, verified);
+                    if ("enroll".equals(action)) return factors.enroll(ctx, user);
+                    factors.disable(ctx, user.getUuid());
+                    return null;
+                });
+            default:
+                throw NetException.notFound("Unknown account action.");
         }
+    }
 
-        UUID userUuid = user.getUuid();
-        server.runInTransaction(() -> {
-            tokenDAO.deleteByUser(userUuid);
-            List<WawelProfile> profiles = profileDAO.findByOwner(userUuid);
-            for (WawelProfile profile : profiles) {
-                profileDAO.delete(profile.getUuid());
+    public Object changePassword(RequestContext ctx) {
+        String next = ctx.requireJsonString("newPassword");
+        if (next.isEmpty() || next.equals(ctx.requireJsonString("currentPassword")))
+            throw NetException.illegalArgument("Choose a different, nonempty password.");
+        WawelUser verified = provePassword(ctx);
+        PasswordHasher.HashResult hash = PasswordHasher.hash(next);
+        return factors.transaction(() -> {
+            WawelUser user = recheck(ctx, verified);
+            factors.requireProof(ctx, user.getUuid());
+            user.setPasswordHash(hash.getHash());
+            user.setPasswordSalt(hash.getSalt());
+            userDAO.update(user);
+            String requesting = StringUtil.trimToNull(ctx.optJsonString("accessToken"));
+            if (requesting == null) requesting = StringUtil.trimToNull(ctx.getBearerToken());
+            for (WawelToken token : tokenDAO.findByUser(user.getUuid())) {
+                if (!token.getAccessToken()
+                    .equals(requesting)) tokenDAO.delete(token.getAccessToken());
             }
-            userDAO.delete(userUuid);
+            return null;
         });
+    }
 
-        return null; // 204
+    public Object deleteAccount(RequestContext ctx) {
+        WawelUser verified = provePassword(ctx);
+        return factors.transaction(() -> {
+            UUID user = recheck(ctx, verified).getUuid();
+            factors.requireProof(ctx, user);
+            factors.revoke(user);
+            for (WawelProfile profile : profileDAO.findByOwner(user)) profileDAO.delete(profile.getUuid());
+            userDAO.delete(user);
+            return null;
+        });
     }
 
     /**
@@ -304,6 +286,10 @@ public class AuthService {
         }
         resetPasswordSubject(username);
 
+        return factors.login(ctx, user, clientToken, requestUser, this::issue);
+    }
+
+    private Object issue(WawelUser user, String clientToken, boolean requestUser) {
         // Yggdrasil semantics: authenticating again with the same clientToken for
         // the same user should invalidate previously issued access tokens.
         List<WawelToken> existingTokens = tokenDAO.findByUser(user.getUuid());
@@ -339,8 +325,7 @@ public class AuthService {
         }
 
         // Enforce token cap
-        int maxTokens = Config.server()
-            .getTokens()
+        int maxTokens = config.getTokens()
             .getMaxPerUser();
         tokenDAO.evictOldest(user.getUuid(), maxTokens - 1);
 
@@ -382,6 +367,10 @@ public class AuthService {
      * Refreshes an access token. The old token is invalidated and a new one is issued.
      */
     public Object refresh(RequestContext ctx) {
+        return factors.transaction(() -> refreshSession(ctx));
+    }
+
+    private Object refreshSession(RequestContext ctx) {
         checkTokenIp(ctx);
 
         String accessToken = ctx.requireJsonString("accessToken");
@@ -393,7 +382,9 @@ public class AuthService {
             throw NetException.forbidden("Invalid token.");
         }
 
-        if (!oldToken.isRefreshable()) {
+        factors.checkTransport(ctx, oldToken.getUserUuid());
+        WawelUser owner = userDAO.findByUuid(oldToken.getUserUuid());
+        if (owner == null || owner.isLocked() || !oldToken.isRefreshable()) {
             throw NetException.forbidden("Token has been invalidated.");
         }
 
@@ -450,8 +441,7 @@ public class AuthService {
         tokenDAO.update(oldToken);
 
         // Enforce token cap (same as authenticate)
-        int maxTokens = Config.server()
-            .getTokens()
+        int maxTokens = config.getTokens()
             .getMaxPerUser();
         tokenDAO.evictOldest(oldToken.getUserUuid(), maxTokens - 1);
 
@@ -556,9 +546,14 @@ public class AuthService {
         }
         resetPasswordSubject(username);
 
-        tokenDAO.deleteByUser(user.getUuid());
-
-        return null; // 204
+        return factors.transaction(() -> {
+            WawelUser current = userDAO.findByUuid(user.getUuid());
+            if (current == null || !current.getPasswordHash()
+                .equals(user.getPasswordHash())) throw NetException.forbidden("Sign in again.");
+            factors.requireProof(ctx, user.getUuid());
+            factors.revoke(user.getUuid());
+            return null;
+        });
     }
 
     private Map<String, Object> buildUserObject(WawelUser user) {
@@ -601,8 +596,7 @@ public class AuthService {
     }
 
     private void checkPasswordIpLimit(RequestContext ctx) {
-        ServerConfig.RateLimits limits = Config.server()
-            .getRateLimits();
+        ServerConfig.RateLimits limits = config.getRateLimits();
         rateLimiter.checkFailures(
             limits.isEnabled(),
             passwordIpKey(ctx),
@@ -612,8 +606,7 @@ public class AuthService {
     }
 
     private void checkPasswordSubjectLimit(String subject) {
-        ServerConfig.RateLimits limits = Config.server()
-            .getRateLimits();
+        ServerConfig.RateLimits limits = config.getRateLimits();
         rateLimiter.checkFailures(
             limits.isEnabled(),
             passwordSubjectKey(subject),
@@ -623,8 +616,7 @@ public class AuthService {
     }
 
     private void recordPasswordFailure(RequestContext ctx, String subject) {
-        ServerConfig.RateLimits limits = Config.server()
-            .getRateLimits();
+        ServerConfig.RateLimits limits = config.getRateLimits();
         rateLimiter.recordFailure(limits.isEnabled(), passwordIpKey(ctx), limits.getPasswordWindowSeconds());
         rateLimiter.recordFailure(limits.isEnabled(), passwordSubjectKey(subject), limits.getPasswordWindowSeconds());
     }
@@ -642,8 +634,7 @@ public class AuthService {
     }
 
     private void checkTokenIp(RequestContext ctx) {
-        ServerConfig.RateLimits limits = Config.server()
-            .getRateLimits();
+        ServerConfig.RateLimits limits = config.getRateLimits();
         rateLimiter.check(
             limits.isEnabled(),
             "auth:token:ip:" + RequestRateLimiter.keyPart(ctx.getClientIp()),
@@ -653,8 +644,7 @@ public class AuthService {
     }
 
     private void checkRegistrationIp(RequestContext ctx) {
-        ServerConfig.RateLimits limits = Config.server()
-            .getRateLimits();
+        ServerConfig.RateLimits limits = config.getRateLimits();
         rateLimiter.check(
             limits.isEnabled(),
             "auth:register:ip:" + RequestRateLimiter.keyPart(ctx.getClientIp()),
@@ -664,8 +654,7 @@ public class AuthService {
     }
 
     private void checkRegistrationSubject(String username) {
-        ServerConfig.RateLimits limits = Config.server()
-            .getRateLimits();
+        ServerConfig.RateLimits limits = config.getRateLimits();
         rateLimiter.check(
             limits.isEnabled(),
             "auth:register:subject:" + RequestRateLimiter.keyPart(username),

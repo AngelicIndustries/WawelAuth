@@ -372,6 +372,8 @@ val verifyDistributionJars = tasks.register("verifyDistributionJars") {
         val bundledEntries = listOf(
             "org/sqlite/JDBC.class",
             "org/bouncycastle/jce/provider/BouncyCastleProvider.class",
+            "com/eatthepath/otp/TimeBasedOneTimePasswordGenerator.class",
+            "com/google/zxing/qrcode/QRCodeWriter.class",
         )
 
         fun entriesOf(archive: File): Set<String> = ZipFile(archive).use { zip ->

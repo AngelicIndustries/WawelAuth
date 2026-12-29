@@ -46,6 +46,14 @@ python3 -Bu tests/harness/forge.py "$@" --local-auth
   fixture's exact local endpoint. It creates two synthetic accounts using
   WA's account manager. Expected UUIDs come from the private server database.
 
+For two-step sign-in, install Python `cryptography` in the test environment.
+Run `python3 -Bu tests/harness/factors.py "$@" --dependencies "$DEPS"` with
+the folder containing GTNHLib, ModularUI2 and UniMixins. This dedicated test
+uses a synthetic WA account, trusts only the temporary HTTPS certificate and
+checks enrollment, session revocation, a restart, sign-in with an external
+authenticator, profile continuity and removal with a recovery code. It can
+take an extra 30 seconds for a fresh code. It also supports Crucible below.
+
 For an intercepted join, run `python3 -Bu tests/harness/forge.py "$@" --login-screen`.
 It checks vanilla login cancellation, binding and one admission after confirmation.
 

@@ -29,6 +29,7 @@ final class AccountManagerScreenState {
     long pendingCredentialDeleteAccountId = -1L;
     String pendingCredentialDeleteAccountName;
     String pendingCredentialDeletePassword;
+    String pendingCredentialDeleteCode;
 
     File selectedSkinFile;
     File selectedCapeFile;
@@ -63,6 +64,7 @@ final class AccountManagerScreenState {
         this.pendingCredentialDeleteAccountId = -1L;
         this.pendingCredentialDeleteAccountName = null;
         this.pendingCredentialDeletePassword = null;
+        this.pendingCredentialDeleteCode = null;
         this.selectedSkinFile = null;
         this.selectedCapeFile = null;
         this.textureUploadStatus = "";

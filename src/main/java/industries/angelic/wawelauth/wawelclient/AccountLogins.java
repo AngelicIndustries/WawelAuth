@@ -5,6 +5,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
 import industries.angelic.wawelauth.client.auth.LoginFlow;
+import industries.angelic.wawelauth.client.auth.LoginStep;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 
 /** Keep mutable account records on the client side of the portable login API. */
@@ -25,6 +26,12 @@ public final class AccountLogins implements LoginFlow.Service {
     public CompletableFuture<Long> authenticate(String provider, String username, String password) {
         return manager.authenticate(provider, username, password)
             .thenApply(ClientAccount::getId);
+    }
+
+    @Override
+    public CompletableFuture<LoginStep> beginPassword(String provider, String username, String password,
+        Consumer<String> progress) {
+        return manager.beginPassword(provider, username, password);
     }
 
     @Override

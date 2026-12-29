@@ -17,8 +17,10 @@ import java.util.function.Function;
 
 import com.google.gson.JsonObject;
 
+import industries.angelic.angellib.util.GuiText;
 import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.client.auth.LoginStep;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -182,6 +184,11 @@ public class AccountManager {
      * POST /api/wawelauth/change-password
      */
     public CompletableFuture<Void> changePassword(long accountId, String currentPassword, String newPassword) {
+        return changePassword(accountId, currentPassword, newPassword, null);
+    }
+
+    public CompletableFuture<Void> changePassword(long accountId, String currentPassword, String newPassword,
+        String code) {
         CompletableFuture<Void> future = new CompletableFuture<>();
         scheduler.submit(() -> {
             try {
@@ -189,7 +196,7 @@ public class AccountManager {
                 if (account == null) {
                     throw new IllegalArgumentException("Account not found: " + accountId);
                 }
-                doChangePassword(account, currentPassword, newPassword);
+                doChangePassword(account, currentPassword, newPassword, code);
                 future.complete(null);
             } catch (Exception e) {
                 future.completeExceptionally(e);
@@ -205,6 +212,10 @@ public class AccountManager {
      * POST /api/wawelauth/delete-account
      */
     public CompletableFuture<Void> deleteWawelAuthAccount(long accountId, String currentPassword) {
+        return deleteWawelAuthAccount(accountId, currentPassword, null);
+    }
+
+    public CompletableFuture<Void> deleteWawelAuthAccount(long accountId, String currentPassword, String code) {
         CompletableFuture<Void> future = new CompletableFuture<>();
         scheduler.submit(() -> {
             try {
@@ -212,7 +223,7 @@ public class AccountManager {
                 if (account == null) {
                     throw new IllegalArgumentException("Account not found: " + accountId);
                 }
-                doDeleteWawelAuthAccount(account, currentPassword);
+                doDeleteWawelAuthAccount(account, currentPassword, code);
                 future.complete(null);
             } catch (Exception e) {
                 future.completeExceptionally(e);
@@ -784,6 +795,103 @@ public class AccountManager {
     // Token lifecycle
     // =========================================================================
 
+    <V> CompletableFuture<V> schedule(java.util.concurrent.Callable<V> task) {
+        CompletableFuture<V> future = new CompletableFuture<>();
+        scheduler.execute(() -> {
+            try {
+                future.complete(task.call());
+            } catch (Exception e) {
+                future.completeExceptionally(e);
+            }
+        });
+        return future;
+    }
+
+    CompletableFuture<LoginStep> beginPassword(String name, String username, String password) {
+        return schedule(() -> {
+            ClientProvider provider = requireProvider(name);
+            if (!loginMethods(name).contains(LoginMethod.PASSWORD))
+                throw new IOException("Password sign-in unavailable.");
+            String client = UuidUtil.toUnsigned(java.util.UUID.randomUUID());
+            JsonObject response = yggdrasil.begin(provider, username, password, client, true);
+            if (response == null || !response.has("wawelFactor") && !response.has("challenge"))
+                return verified(provider, username, response);
+            String ticket = FactorClient.ticket(provider, response);
+            String origin = FactorClient.issuer(provider);
+            String prompt = GuiText.tr("wawelauth.gui.factor.prompt", username, origin);
+            return LoginStep.prompt(prompt, (value, progress) -> schedule(() -> {
+                checkProvider(provider);
+                JsonObject answer = new JsonObject();
+                answer.addProperty("challenge", ticket);
+                answer.addProperty("clientToken", client);
+                answer.addProperty("code", value.trim());
+                JsonObject result = FactorClient.post(httpClient, provider, origin, "complete", answer);
+                if (result == null || !result.has("clientToken")
+                    || !client.equals(
+                        result.get("clientToken")
+                            .getAsString()))
+                    throw new IOException("Verification response does not match this sign-in.");
+                return verified(provider, username, result);
+            }), () -> schedule(() -> {
+                JsonObject cancel = new JsonObject();
+                cancel.addProperty("challenge", ticket);
+                cancel.addProperty("clientToken", client);
+                return FactorClient.post(httpClient, provider, origin, "cancel", cancel);
+            }));
+        });
+    }
+
+    private void checkProvider(ClientProvider provider) throws IOException {
+        ClientProvider current = requireProvider(provider.getName());
+        if (!provider.authUrl("")
+            .equals(current.authUrl("")) || !java.util.Objects.equals(provider.getApiRoot(), current.getApiRoot())
+            || !loginMethods(provider.getName()).contains(LoginMethod.PASSWORD))
+            throw new IOException("Provider changed. Start again.");
+    }
+
+    private LoginStep verified(ClientProvider provider, String username, JsonObject response) throws Exception {
+        ClientAccount account = yggdrasil.finish(provider, username, response);
+        return LoginStep.ready(() -> schedule(() -> {
+            checkProvider(provider);
+            return saveLogin(account, LoginMethod.PASSWORD).getId();
+        }));
+    }
+
+    public FactorClient factors(ClientAccount account) {
+        return new FactorClient(this, requireProvider(account.getProviderName()), account, httpClient);
+    }
+
+    ClientAccount factorAccount(ClientProvider provider, long id, String user, boolean initial) throws Exception {
+        checkProvider(provider);
+        if (FactorClient.issuer(provider) == null || AccountActionPolicy.beforeProbe(provider) != AccountActions.PENDING
+            || initial && !discoverAccountActions(provider).canManageFactors())
+            throw new IOException("Two-step verification unavailable.");
+        ClientAccount current = accountDAO.findById(id);
+        if (current == null || !provider.getName()
+            .equals(current.getProviderName()) || !user.equals(current.getUserUuid()))
+            throw new IOException("Account changed.");
+        return initial ? requireVerifiedAccount(id, provider) : current;
+    }
+
+    void expireFactorSession(long id, String session) {
+        withTokenLock(id, () -> {
+            ClientAccount account = accountDAO.findById(id);
+            if (account != null && session.equals(account.getAccessToken())) {
+                account.setAccessToken("");
+                AccountSession.failed(account, AccountStatus.EXPIRED, "Sign in again.");
+                updateAccount(account);
+            }
+        });
+    }
+
+    private static void credentialProof(ClientProvider provider, AccountActions actions, String code, JsonObject body) {
+        if (code == null || code.trim()
+            .isEmpty()) return;
+        if (!actions.canManageFactors() || !resolveServicesBase(provider).equals(FactorClient.issuer(provider)))
+            throw new IllegalArgumentException("Verification requires the configured HTTPS provider.");
+        body.addProperty("code", code.trim());
+    }
+
     private ClientProvider requireProvider(String name) {
         ClientProvider provider = providerDAO.findByName(name);
         if (provider == null) throw new IllegalArgumentException("Unknown provider: " + name);
@@ -878,7 +986,7 @@ public class AccountManager {
         WawelAuth.LOG.info("Registered account '{}' on provider '{}'", cleanUsername, providerName);
     }
 
-    private void doChangePassword(ClientAccount account, String currentPassword, String newPassword)
+    private void doChangePassword(ClientAccount account, String currentPassword, String newPassword, String code)
         throws IOException, YggdrasilRequestException {
         if (account == null) {
             throw new IllegalArgumentException("Account is required.");
@@ -897,7 +1005,8 @@ public class AccountManager {
         }
 
         ClientProvider provider = providerDAO.findByName(account.getProviderName());
-        if (!discoverAccountActions(provider).canChangePassword()) {
+        AccountActions actions = discoverAccountActions(provider);
+        if (!actions.canChangePassword()) {
             throw new IllegalArgumentException("Password changes are unavailable for this provider.");
         }
 
@@ -911,6 +1020,7 @@ public class AccountManager {
             body.addProperty("clientToken", account.getClientToken());
         }
         body.addProperty("currentPassword", current);
+        credentialProof(provider, actions, code, body);
         body.addProperty("newPassword", next);
 
         String baseUrl = resolveServicesBase(provider);
@@ -921,7 +1031,7 @@ public class AccountManager {
             account.getProviderName());
     }
 
-    private void doDeleteWawelAuthAccount(ClientAccount account, String currentPassword)
+    private void doDeleteWawelAuthAccount(ClientAccount account, String currentPassword, String code)
         throws IOException, YggdrasilRequestException {
         if (account == null) {
             throw new IllegalArgumentException("Account is required.");
@@ -933,7 +1043,8 @@ public class AccountManager {
         }
 
         ClientProvider provider = providerDAO.findByName(account.getProviderName());
-        if (!discoverAccountActions(provider).canDeleteAccount()) {
+        AccountActions actions = discoverAccountActions(provider);
+        if (!actions.canDeleteAccount()) {
             throw new IllegalArgumentException("Account deletion is unavailable for this provider.");
         }
 
@@ -947,6 +1058,7 @@ public class AccountManager {
             body.addProperty("clientToken", account.getClientToken());
         }
         body.addProperty("currentPassword", current);
+        credentialProof(provider, actions, code, body);
 
         String baseUrl = resolveServicesBase(provider);
         httpClient.postJson(provider, baseUrl + "/api/wawelauth/delete-account", body);

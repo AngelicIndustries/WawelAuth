@@ -25,6 +25,7 @@ public final class AccountActions {
     private final RegistrationPolicy registration;
     private final boolean changePassword;
     private final boolean deleteAccount;
+    private final boolean factors;
 
     private AccountActions(Status status) {
         this(status, RegistrationPolicy.CLOSED, false, false);
@@ -32,6 +33,12 @@ public final class AccountActions {
 
     private AccountActions(Status status, RegistrationPolicy registration, boolean changePassword,
         boolean deleteAccount) {
+        this(status, registration, changePassword, deleteAccount, false);
+    }
+
+    private AccountActions(Status status, RegistrationPolicy registration, boolean changePassword,
+        boolean deleteAccount, boolean factors) {
+        this.factors = factors;
         this.status = status;
         this.registration = registration;
         this.changePassword = changePassword;
@@ -67,7 +74,16 @@ public final class AccountActions {
         return deleteAccount;
     }
 
+    public AccountActions withFactors() {
+        return status == Status.READY ? new AccountActions(status, registration, changePassword, deleteAccount, true)
+            : this;
+    }
+
+    public boolean canManageFactors() {
+        return factors;
+    }
+
     public boolean canManageCredentials() {
-        return changePassword || deleteAccount;
+        return changePassword || deleteAccount || factors;
     }
 }

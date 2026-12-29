@@ -13,21 +13,31 @@ public final class LoginStep {
         CompletableFuture<LoginStep> answer(String input, Consumer<String> progress);
     }
 
+    final Runnable cancel;
     final String message;
     final Reply reply;
     final Supplier<CompletableFuture<Long>> save;
 
-    private LoginStep(String message, Reply reply, Supplier<CompletableFuture<Long>> save) {
+    private LoginStep(String message, Reply reply, Supplier<CompletableFuture<Long>> save, Runnable cancel) {
+        this.cancel = cancel;
         this.message = message;
         this.reply = reply;
         this.save = save;
     }
 
     public static LoginStep prompt(String message, Reply reply) {
-        return new LoginStep(Objects.requireNonNull(message), Objects.requireNonNull(reply), null);
+        return prompt(message, reply, () -> {});
+    }
+
+    public static LoginStep prompt(String message, Reply reply, Runnable cancel) {
+        return new LoginStep(
+            Objects.requireNonNull(message),
+            Objects.requireNonNull(reply),
+            null,
+            Objects.requireNonNull(cancel));
     }
 
     public static LoginStep ready(Supplier<CompletableFuture<Long>> save) {
-        return new LoginStep(null, null, Objects.requireNonNull(save));
+        return new LoginStep(null, null, Objects.requireNonNull(save), () -> {});
     }
 }

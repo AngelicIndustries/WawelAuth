@@ -240,6 +240,21 @@ public class SqliteDatabase {
                 )""");
 
             stmt.execute("""
+                CREATE TABLE IF NOT EXISTS user_factors (
+                    user_uuid TEXT PRIMARY KEY REFERENCES users(uuid) ON DELETE CASCADE,
+                    generation TEXT NOT NULL,
+                    encrypted_secret BLOB NOT NULL,
+                    last_step INTEGER NOT NULL
+                )""");
+
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS factor_recovery (
+                    user_uuid TEXT NOT NULL REFERENCES user_factors(user_uuid) ON DELETE CASCADE,
+                    digest TEXT NOT NULL,
+                    PRIMARY KEY(user_uuid, digest)
+                )""");
+
+            stmt.execute("""
                 CREATE TABLE IF NOT EXISTS profiles (
                     uuid TEXT PRIMARY KEY,
                     name TEXT NOT NULL UNIQUE COLLATE NOCASE,

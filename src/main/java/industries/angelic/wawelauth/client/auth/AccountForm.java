@@ -46,12 +46,15 @@ public abstract class AccountForm<T, V extends AccountForm.View> {
     public final void close() {
         if (view == null) return;
         View previous = view;
+        discard(attempt);
         attempt = null;
         view = null;
         success = null;
         previous.deviceCode(null);
         previous.text("", Tone.PROGRESS);
     }
+
+    void discard(Object request) {}
 
     final void error(String key) {
         view.message(key, Tone.ERROR);
@@ -75,7 +78,10 @@ public abstract class AccountForm<T, V extends AccountForm.View> {
             return;
         }
         future.whenComplete((result, failure) -> ui.execute(() -> {
-            if (attempt != request) return;
+            if (attempt != request) {
+                discard(result);
+                return;
+            }
             if (failure != null) fail(request, failure);
             else next.accept(result);
         }));

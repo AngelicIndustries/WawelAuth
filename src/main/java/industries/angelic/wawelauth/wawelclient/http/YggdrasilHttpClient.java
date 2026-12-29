@@ -58,6 +58,9 @@ public class YggdrasilHttpClient {
 
     public JsonObject postJson(ClientProvider provider, String url, JsonObject body)
         throws IOException, YggdrasilRequestException {
+        if (url.regionMatches(true, 0, "https://", 0, 8)) return postJsonAt(provider, url, body);
+        if (body.has("wawelFactor") || body.has("challenge") || body.has("code"))
+            throw new IOException("Verification requires HTTPS.");
         return JoinAddressFallback.send(url, u -> postJsonAt(provider, u, body));
     }
 
@@ -77,7 +80,8 @@ public class YggdrasilHttpClient {
             try {
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", CONTENT_TYPE_JSON);
-                conn.setRequestProperty("Content-Length", String.valueOf(bodyBytes.length));
+                conn.setInstanceFollowRedirects(false);
+                conn.setFixedLengthStreamingMode(bodyBytes.length);
                 conn.setDoOutput(true);
 
                 try (OutputStream os = conn.getOutputStream()) {
@@ -395,8 +399,7 @@ public class YggdrasilHttpClient {
             responseBody = "";
         }
 
-        WawelAuth.debug(
-            "HTTP response " + status + ": " + truncate(ProviderProxySupport.redactSensitiveJson(responseBody), 200));
+        WawelAuth.debug("HTTP response " + status);
 
         if (status >= 200 && status < 300) {
             if (responseBody.isEmpty()) {
@@ -523,9 +526,4 @@ public class YggdrasilHttpClient {
         return url;
     }
 
-    private static String truncate(String s, int maxLen) {
-        if (s == null) return "null";
-        if (s.length() <= maxLen) return s;
-        return s.substring(0, maxLen) + "...";
-    }
 }

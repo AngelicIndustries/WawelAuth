@@ -6,11 +6,12 @@
   "dependencies": {
     "always": {
       "common": [
+        "com.eatthepath:java-otp:0.4.0",
         "org.bouncycastle:bcprov-jdk15to18:${bouncyCastleVersion}",
         "org.bouncycastle:bcutil-jdk15to18:${bouncyCastleVersion}",
         "org.bouncycastle:bcpkix-jdk15to18:${bouncyCastleVersion}"
       ],
-      "client": [],
+      "client": ["com.google.zxing:core:3.5.3"],
       "server": []
     }
   }

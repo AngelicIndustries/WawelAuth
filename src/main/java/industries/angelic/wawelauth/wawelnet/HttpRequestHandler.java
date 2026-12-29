@@ -174,6 +174,8 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
         ByteBuf content = Unpooled.copiedBuffer(body, CharsetUtil.UTF_8);
         FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, content);
         response.headers()
+            .set(HttpHeaders.Names.CACHE_CONTROL, "no-store");
+        response.headers()
             .set(HttpHeaders.Names.CONTENT_TYPE, CONTENT_TYPE_JSON);
         response.headers()
             .set(HttpHeaders.Names.CONTENT_LENGTH, content.readableBytes());
@@ -184,6 +186,8 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
 
     private static void sendNoContent(ChannelHandlerContext ctx) {
         FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.NO_CONTENT);
+        response.headers()
+            .set(HttpHeaders.Names.CACHE_CONTROL, "no-store");
         setCommonHeaders(response);
         ctx.writeAndFlush(response)
             .addListener(ChannelFutureListener.CLOSE);

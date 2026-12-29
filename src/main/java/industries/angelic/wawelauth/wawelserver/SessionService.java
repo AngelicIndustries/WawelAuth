@@ -149,6 +149,12 @@ public class SessionService {
             return null;
         }
 
+        // Factor changes and recovery can revoke a token between join and hasJoined.
+        WawelToken live = tokenDAO.findByAccessToken(session.getAccessToken());
+        if (live == null || !live.isUsable()
+            || !session.getProfileUuid()
+                .equals(live.getProfileUuid()))
+            return null;
         WawelProfile profile = profileDAO.findByUuid(session.getProfileUuid());
         if (profile == null) {
             return null;

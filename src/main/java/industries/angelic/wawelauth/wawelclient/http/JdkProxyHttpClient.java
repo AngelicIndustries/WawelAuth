@@ -65,7 +65,7 @@ final class JdkProxyHttpClient {
             body.toString()
                 .getBytes(StandardCharsets.UTF_8),
             settings,
-            true);
+            false);
         return parseJsonResponse(response.statusCode, response.bodyAsString());
     }
 
@@ -245,10 +245,7 @@ final class JdkProxyHttpClient {
             URI finalUri = (URI) httpResponseClass.getMethod("uri")
                 .invoke(response);
 
-            WawelAuth.debug(
-                "HTTP response " + status
-                    + ": "
-                    + truncate(ProviderProxySupport.redactSensitiveJson(responseBody), 200));
+            WawelAuth.debug("HTTP response " + status);
             return new ResponseData(
                 status,
                 responseBytes != null ? responseBytes : new byte[0],
@@ -475,13 +472,6 @@ final class JdkProxyHttpClient {
     private static String escapeMultipart(String value) {
         if (value == null) return "";
         return value.replace("\"", "\\\"");
-    }
-
-    private static String truncate(String text, int maxChars) {
-        if (text == null || text.length() <= maxChars) {
-            return text;
-        }
-        return text.substring(0, maxChars) + "...";
     }
 
     private static String ensureScheme(String url) {

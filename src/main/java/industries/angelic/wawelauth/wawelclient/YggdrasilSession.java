@@ -23,6 +23,14 @@ final class YggdrasilSession extends AccountSession {
 
     ClientAccount login(ClientProvider provider, String username, String password)
         throws IOException, YggdrasilRequestException {
+        return finish(
+            provider,
+            username,
+            begin(provider, username, password, UuidUtil.toUnsigned(UUID.randomUUID()), false));
+    }
+
+    JsonObject begin(ClientProvider provider, String username, String password, String client, boolean interactive)
+        throws IOException, YggdrasilRequestException {
         JsonObject agent = new JsonObject();
         agent.addProperty("name", "Minecraft");
         agent.addProperty("version", 1);
@@ -31,10 +39,17 @@ final class YggdrasilSession extends AccountSession {
         body.add("agent", agent);
         body.addProperty("username", username);
         body.addProperty("password", password);
-        body.addProperty("clientToken", UuidUtil.toUnsigned(UUID.randomUUID()));
+        body.addProperty("clientToken", client);
+        if (interactive && FactorClient.issuer(provider) != null) body.addProperty("wawelFactor", 1);
         body.addProperty("requestUser", true);
 
-        JsonObject response = http.postJson(provider, provider.authUrl("/authenticate"), body);
+        return http.postJson(provider, provider.authUrl("/authenticate"), body);
+    }
+
+    ClientAccount finish(ClientProvider provider, String username, JsonObject response)
+        throws IOException, YggdrasilRequestException {
+        if (response == null || !response.has("accessToken") || response.has("challenge"))
+            throw new IOException("Incomplete sign-in response.");
         ClientAccount account = new ClientAccount();
         account.setProviderName(provider.getName());
         applyResponse(account, response);

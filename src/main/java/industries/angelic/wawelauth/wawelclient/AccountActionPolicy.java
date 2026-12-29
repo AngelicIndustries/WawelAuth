@@ -68,9 +68,13 @@ public final class AccountActionPolicy {
         // Managed local providers predate the extension. An arbitrary ALI URL layout alone proves nothing.
         if (!provider.isManualEntry() && provider.getType() == ProviderType.CUSTOM
             && LocalAuthProviderResolver.isLocalAuthProvider(provider)) legacy = true;
-        return AccountActionMetadata.decode(
+        AccountActions actions = AccountActionMetadata.decode(
             extension != null ? extension.get(AccountActionMetadata.KEY) : null,
             legacy ? AccountActions.LEGACY : AccountActions.UNSUPPORTED);
+        JsonElement version = extension == null ? null : extension.get("factorVersion");
+        return version != null && version.isJsonPrimitive()
+            && "1".equals(version.getAsString())
+            && FactorClient.issuer(provider) != null ? actions.withFactors() : actions;
     }
 
     private static JsonObject object(JsonObject parent, String key) {

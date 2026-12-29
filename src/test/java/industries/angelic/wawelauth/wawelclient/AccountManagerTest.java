@@ -24,6 +24,8 @@ import org.junit.rules.TemporaryFolder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import industries.angelic.wawelauth.client.auth.AccountForm;
+import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -335,6 +337,133 @@ public class AccountManagerTest {
         Assert.assertEquals("launcher-token", stored.getAccessToken());
         Assert.assertEquals(1, stored.getConsecutiveFailures());
         Assert.assertEquals(AccountStatus.EXPIRED, manager.getAccountStatus(id));
+    }
+
+    private static final String TICKET = "12345678-1234-1234-1234-123456789abc";
+
+    private static JsonObject challenge() {
+        JsonObject response = new JsonObject();
+        response.addProperty("issuer", "https://alpha.example");
+        response.addProperty("wawelFactor", 1);
+        response.addProperty("challenge", TICKET);
+        return response;
+    }
+
+    private final class LoginView implements LoginFlow.View {
+
+        final java.util.concurrent.BlockingQueue<Runnable> ui = new java.util.concurrent.LinkedBlockingQueue<>();
+        final LoginFlow flow = new LoginFlow("Alpha", new AccountLogins(manager), ui::add, this, id -> saved = id);
+        LoginFlow.Input input;
+        Long saved;
+        String status;
+
+        public void prompt(String message, LoginFlow.Input next) {
+            input = next;
+        }
+
+        public void text(String text, AccountForm.Tone tone) {
+            status = text;
+        }
+
+        public void message(String key, AccountForm.Tone tone) {}
+
+        public void deviceCode(String code) {}
+
+        void next() throws Exception {
+            Runnable event = ui.poll(5, TimeUnit.SECONDS);
+            Assert.assertNotNull(status, event);
+            event.run();
+        }
+    }
+
+    @Test
+    public void interactivePasswordWaitsForACompleteResponseBeforeSaving() throws Exception {
+        http.login = challenge();
+        LoginView view = new LoginView();
+        view.flow.submit("Fixture", "example");
+        view.next();
+        Assert.assertNotNull(view.status, view.input);
+        Assert.assertEquals(0, accounts.count());
+        view.input.submit("007123");
+        view.next();
+        view.next();
+        Assert.assertNotNull(view.status, view.saved);
+        Assert.assertEquals(1, accounts.count());
+        Assert.assertEquals(Arrays.asList(AUTH + "/authenticate", AUTH + "/factor/complete"), http.urls);
+    }
+
+    @Test
+    public void closingBeforeThePromptArrivesCancelsTheAttempt() throws Exception {
+        http.login = challenge();
+        LoginView view = new LoginView();
+        view.flow.submit("Fixture", "example");
+        view.flow.close();
+        view.next();
+        manager.schedule(() -> null)
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertEquals(Arrays.asList(AUTH + "/authenticate", AUTH + "/factor/cancel"), http.urls);
+        Assert.assertEquals(0, accounts.count());
+    }
+
+    @Test
+    public void promptIsBoundToTheOriginalApiRoot() throws Exception {
+        http.login = challenge();
+        LoginView view = new LoginView();
+        view.flow.submit("Fixture", "example");
+        view.next();
+        Assert.assertNotNull(view.status, view.input);
+        providers.provider.setApiRoot("https://alpha.example/new");
+        providers.provider.setAuthServerUrl("https://alpha.example/new/authserver");
+        view.input.submit("007123");
+        view.next();
+        Assert.assertTrue(view.flow.ready());
+        Assert.assertEquals(Collections.singletonList(AUTH + "/authenticate"), http.urls);
+        Assert.assertEquals(0, accounts.count());
+    }
+
+    @Test
+    public void mismatchedChallengeOrPlainHttpCannotStartVerification() throws Exception {
+        ClientProvider provider = providers.provider;
+        JsonObject pending = challenge();
+        pending.addProperty("issuer", "https://other.example");
+        Assert.assertThrows(IOException.class, () -> FactorClient.ticket(provider, pending));
+        provider.setApiRoot("http://alpha.example");
+        provider.setAuthServerUrl("http://alpha.example/authserver");
+        Assert.assertNull(FactorClient.issuer(provider));
+        Assert.assertThrows(IOException.class, () -> FactorClient.ticket(provider, challenge()));
+        Assert.assertThrows(
+            IOException.class,
+            () -> new YggdrasilHttpClient().postJson(provider, provider.authUrl("/factor/complete"), challenge()));
+    }
+
+    @Test
+    public void setupIsTransientAndMarksTheSavedSessionExpired() throws Exception {
+        long id = accounts.create(account("own-client"));
+        http.validationStatus = 204;
+        http.actions = AccountActionMetadata.encode(RegistrationPolicy.CLOSED);
+        http.factors = true;
+        FactorClient client = manager.factors(accounts.findById(id));
+        Assert.assertFalse(
+            client.enabled()
+                .get(5, TimeUnit.SECONDS));
+        FactorClient.Setup setup = client.enroll("example")
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertEquals("Fixture", setup.username);
+        Assert.assertEquals(32, setup.key.length());
+        Assert.assertEquals(
+            "launcher-token",
+            accounts.findById(id)
+                .getAccessToken());
+        Assert.assertEquals(
+            8,
+            client.confirm("007123")
+                .get(5, TimeUnit.SECONDS).length);
+        Assert.assertEquals(
+            "",
+            accounts.findById(id)
+                .getAccessToken());
+        Assert.assertEquals(AccountStatus.EXPIRED, manager.getAccountStatus(id));
+        Assert.assertEquals(1, accounts.count());
     }
 
     private static JsonObject loginResponse() {
@@ -664,6 +793,8 @@ public class AccountManagerTest {
         private final List<String> urls = new ArrayList<>();
         private JsonObject actions;
         private int probes;
+        private boolean factors;
+        private String client;
         private int validationStatus = 403;
         private int refreshStatus = 200;
         private JsonObject login;
@@ -681,6 +812,7 @@ public class AccountManagerTest {
             JsonObject meta = new JsonObject();
             JsonObject extension = new JsonObject();
             extension.add("accountActions", actions);
+            if (factors) extension.addProperty("factorVersion", 1);
             meta.add("wawelauth", extension);
             root.add("meta", meta);
             return root;
@@ -696,7 +828,48 @@ public class AccountManagerTest {
         public JsonObject postJson(ClientProvider provider, String url, JsonObject body)
             throws YggdrasilRequestException {
             urls.add(url);
-            if (url.endsWith("/authenticate")) return login;
+            if (url.endsWith("/authenticate")) {
+                if (body.has("wawelFactor")) client = body.get("clientToken")
+                    .getAsString();
+                return login;
+            }
+            if (url.endsWith("/factor/complete") || url.endsWith("/factor/cancel")) {
+                Assert.assertNotNull(client);
+                Assert.assertEquals(
+                    client,
+                    body.get("clientToken")
+                        .getAsString());
+                Assert.assertEquals(
+                    TICKET,
+                    body.get("challenge")
+                        .getAsString());
+                Assert.assertFalse(body.has("password"));
+                if (url.endsWith("/factor/cancel")) return null;
+                Assert.assertEquals(
+                    "007123",
+                    body.get("code")
+                        .getAsString());
+                JsonObject response = loginResponse();
+                response.addProperty("clientToken", client);
+                return response;
+            }
+            if (url.endsWith("/factor/status")) return new JsonParser().parse("{enabled:false}")
+                .getAsJsonObject();
+            if (url.endsWith("/factor/enroll")) {
+                JsonObject result = challenge();
+                result.addProperty("username", "Fixture");
+                result.addProperty("secret", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567");
+                return result;
+            }
+            if (url.endsWith("/factor/confirm")) {
+                Assert.assertFalse(body.has("currentPassword"));
+                Assert.assertEquals(
+                    TICKET,
+                    body.get("challenge")
+                        .getAsString());
+                return new JsonParser().parse("{recoveryCodes:[1,2,3,4,5,6,7,8]}")
+                    .getAsJsonObject();
+            }
             if (url.endsWith("/validate")) {
                 if (validationStatus == 204) return null;
                 throw new YggdrasilRequestException(validationStatus, "Fixture", "Validation failed.");

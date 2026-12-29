@@ -38,6 +38,7 @@ public final class YggdrasilRoutes {
 
         // Auth endpoints
         router.post(route(prefix, "/authserver/authenticate"), authService::authenticate);
+        router.post(route(prefix, "/authserver/factor/{action}"), authService::manageFactor);
         router.post(route(prefix, "/authserver/refresh"), authService::refresh);
         router.post(route(prefix, "/authserver/validate"), authService::validate);
         router.post(route(prefix, "/authserver/invalidate"), authService::invalidate);
@@ -202,6 +203,7 @@ public final class YggdrasilRoutes {
         textures.put("maxAnimatedCapeFileSizeBytes", t.getMaxAnimatedCapeFileSizeBytes());
         textures.put("animatedCapeFormats", java.util.Arrays.asList("gif", "apng"));
         Map<String, Object> wawelAuth = new LinkedHashMap<>();
+        if (FactorService.issuer(config) != null) wawelAuth.put("factorVersion", 1);
         wawelAuth.put("textures", textures);
         wawelAuth.put(
             AccountActionMetadata.KEY,

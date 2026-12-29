@@ -13,6 +13,7 @@ public final class AccountActionQuery {
     private String name;
     private String root;
     private String services;
+    private String auth;
     private String fingerprint;
     private CompletableFuture<AccountActions> request;
 
@@ -28,6 +29,7 @@ public final class AccountActionQuery {
             name = provider.getName();
             root = provider.getApiRoot();
             services = provider.getServicesUrl();
+            auth = provider.getAuthServerUrl();
             fingerprint = provider.getPublicKeyFingerprint();
             request = probe.apply(name);
         }
@@ -43,6 +45,7 @@ public final class AccountActionQuery {
             && Objects.equals(name, provider.getName())
             && Objects.equals(root, provider.getApiRoot())
             && Objects.equals(services, provider.getServicesUrl())
+            && Objects.equals(auth, provider.getAuthServerUrl())
             && Objects.equals(fingerprint, provider.getPublicKeyFingerprint());
     }
 }

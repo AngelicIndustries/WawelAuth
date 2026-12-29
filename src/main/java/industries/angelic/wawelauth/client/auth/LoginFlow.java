@@ -79,16 +79,22 @@ public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
     private void advance(LoginStep step) {
         if (step.reply == null) start(AUTHENTICATING, step.save);
         else {
-            Input input = new Input(step.reply);
+            Input input = new Input(step);
             prompt(input, view -> view.prompt(step.message, input));
         }
     }
 
+    @Override
+    void discard(Object request) {
+        if (request instanceof Input) ((Input) request).step.cancel.run();
+        if (request instanceof LoginStep) ((LoginStep) request).cancel.run();
+    }
+
     public final class Input {
 
-        private final LoginStep.Reply step;
+        private final LoginStep step;
 
-        private Input(LoginStep.Reply step) {
+        private Input(LoginStep step) {
             this.step = step;
         }
 
@@ -97,7 +103,7 @@ public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
                 || value.trim()
                     .isEmpty())
                 return;
-            start(AUTHENTICATING, () -> step.answer(value, progress()), LoginFlow.this::advance);
+            start(AUTHENTICATING, () -> step.reply.answer(value, progress()), LoginFlow.this::advance);
         }
     }
 

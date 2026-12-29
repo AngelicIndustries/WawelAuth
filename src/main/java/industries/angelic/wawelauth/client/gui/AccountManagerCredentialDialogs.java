@@ -13,7 +13,6 @@ import com.cleanroommc.modularui.widgets.layout.Column;
 import com.cleanroommc.modularui.widgets.layout.Row;
 
 import industries.angelic.angellib.util.GuiText;
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -91,6 +90,8 @@ final class AccountManagerCredentialDialogs {
             return dialog;
         }
 
+        PasswordInputWidget code = new PasswordInputWidget().hintText(GuiText.tr("wawelauth.gui.factor.optional"))
+            .applyWawelAuthStyle();
         PasswordInputWidget currentPasswordField = new PasswordInputWidget()
             .hintText(GuiText.tr("wawelauth.gui.credentials.current_password"))
             .applyWawelAuthStyle();
@@ -133,15 +134,15 @@ final class AccountManagerCredentialDialogs {
                 statusText[0] = GuiText.tr("wawelauth.gui.credentials.status.updating");
 
                 client.getAccountManager()
-                    .changePassword(account.getId(), currentPassword, newPassword)
+                    .changePassword(account.getId(), currentPassword, newPassword, code.getText())
                     .whenComplete((ignored, err) -> {
                         Minecraft.getMinecraft()
                             .func_152344_a(() -> {
                                 busy[0] = false;
+                                code.setText("");
                                 if (err != null) {
                                     Throwable cause = err.getCause() != null ? err.getCause() : err;
                                     statusText[0] = cause.getMessage();
-                                    WawelAuth.debug("Password change failed: " + cause.getMessage());
                                     return;
                                 }
                                 statusText[0] = GuiText.tr("wawelauth.gui.credentials.status.changed");
@@ -170,6 +171,8 @@ final class AccountManagerCredentialDialogs {
                 state.pendingCredentialDeleteAccountName = account.getProfileName() != null ? account.getProfileName()
                     : GuiText.tr("wawelauth.gui.common.account");
                 state.pendingCredentialDeletePassword = currentPassword;
+                state.pendingCredentialDeleteCode = code.getText();
+                code.setText("");
                 dialog.closeIfOpen();
                 openCredentialDeleteDialog.run();
                 return true;
@@ -221,6 +224,35 @@ final class AccountManagerCredentialDialogs {
                         .height(FIELD_HEIGHT)
                         .setMaxLength(128));
         }
+        Row bottom = new Row();
+        bottom.widthRel(1.0f)
+            .height(BUTTON_HEIGHT)
+            .mainAxisAlignment(Alignment.MainAxis.CENTER);
+        if (actions.canManageFactors()) {
+            root.child(new Widget<>().size(1, 5))
+                .child(
+                    code.widthRel(1.0f)
+                        .height(FIELD_HEIGHT)
+                        .setMaxLength(22));
+            ButtonWidget<?> security = new ButtonWidget<>();
+            security.size(128, BUTTON_HEIGHT)
+                .onMousePressed(btn -> {
+                    if (!busy[0]) {
+                        dialog.closeIfOpen();
+                        Minecraft.getMinecraft()
+                            .displayGuiScreen(
+                                new FactorScreen(
+                                    account,
+                                    client.getAccountManager()
+                                        .factors(account)));
+                    }
+                    return true;
+                });
+            WawelAuthStyle.textButton(security, 120, "wawelauth.gui.factor.title");
+            bottom.child(security)
+                .child(new Widget<>().size(8, BUTTON_HEIGHT));
+        }
+        bottom.child(closeBtn);
         Row buttons = new Row();
         buttons.widthRel(1.0f)
             .height(BUTTON_HEIGHT)
@@ -234,18 +266,14 @@ final class AccountManagerCredentialDialogs {
             .child(new Widget<>().size(1, 10))
             .child(buttons)
             .child(new Widget<>().size(1, 8))
-            .child(
-                new Row().widthRel(1.0f)
-                    .height(BUTTON_HEIGHT)
-                    .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                    .child(closeBtn));
+            .child(bottom);
 
         WawelAuthStyle.dialog(dialog);
         dialog
             .size(
                 DIALOG_WIDTH,
-                actions.canChangePassword() ? CREDENTIAL_DIALOG_HEIGHT
-                    : CREDENTIAL_DIALOG_HEIGHT - 2 * (FIELD_HEIGHT + 7))
+                CREDENTIAL_DIALOG_HEIGHT + (actions.canManageFactors() ? 23 : 0)
+                    - (actions.canChangePassword() ? 0 : 2 * (FIELD_HEIGHT + 7)))
             .child(root);
         return dialog;
     }
@@ -258,6 +286,7 @@ final class AccountManagerCredentialDialogs {
         String accountName = state.pendingCredentialDeleteAccountName != null ? state.pendingCredentialDeleteAccountName
             : GuiText.tr("wawelauth.gui.common.account");
         String currentPassword = state.pendingCredentialDeletePassword;
+        String proof = state.pendingCredentialDeleteCode;
         WawelClient client = WawelClient.instance();
 
         String[] statusText = { "" };
@@ -295,7 +324,7 @@ final class AccountManagerCredentialDialogs {
                 statusText[0] = GuiText.tr("wawelauth.gui.credentials.status.deleting");
 
                 client.getAccountManager()
-                    .deleteWawelAuthAccount(accountId, currentPassword)
+                    .deleteWawelAuthAccount(accountId, currentPassword, proof)
                     .whenComplete((ignored, err) -> {
                         Minecraft.getMinecraft()
                             .func_152344_a(() -> {
@@ -303,7 +332,6 @@ final class AccountManagerCredentialDialogs {
                                 if (err != null) {
                                     Throwable cause = err.getCause() != null ? err.getCause() : err;
                                     statusText[0] = cause.getMessage();
-                                    WawelAuth.debug("Server account deletion failed: " + cause.getMessage());
                                     return;
                                 }
 
@@ -388,5 +416,6 @@ final class AccountManagerCredentialDialogs {
         state.pendingCredentialDeleteAccountId = -1L;
         state.pendingCredentialDeleteAccountName = null;
         state.pendingCredentialDeletePassword = null;
+        state.pendingCredentialDeleteCode = null;
     }
 }
