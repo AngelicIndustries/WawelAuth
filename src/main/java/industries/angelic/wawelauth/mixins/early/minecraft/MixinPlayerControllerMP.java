@@ -8,24 +8,24 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
 import industries.angelic.wawelauth.wawelclient.ServerPlayerProfile;
 
-@Mixin(PlayerControllerMP.class)
+// Galacticraft 3.4.41 overwrites this factory at 1000. Its player subclass still uses the same session.
+@Mixin(value = PlayerControllerMP.class, priority = 1001)
 public class MixinPlayerControllerMP {
 
     @Shadow
     @Final
     private NetHandlerPlayClient netClientHandler;
 
-    @ModifyArg(
+    @ModifyExpressionValue(
         method = "func_147493_a",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/client/entity/EntityClientPlayerMP;<init>(Lnet/minecraft/client/Minecraft;Lnet/minecraft/world/World;Lnet/minecraft/util/Session;Lnet/minecraft/client/network/NetHandlerPlayClient;Lnet/minecraft/stats/StatFileWriter;)V"),
-        index = 2,
-        require = 1)
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;getSession()Lnet/minecraft/util/Session;"),
+        require = 1,
+        allow = 1)
     private Session wawelauth$serverName(Session session) {
         return ServerPlayerProfile.playerSession(
             session,

@@ -27,8 +27,13 @@ public enum TargetMod implements ITargetMod {
         .testModVersion("FTBU", "1.0.18.2")),
     /** Found by class, as older versions have no teams. */
     GTNHLIB_TEAMS(new TargetModBuilder().setTargetClass("com.gtnewhorizon.gtnhlib.teams.TeamCommandsUtils")),
+    GALACTICRAFT(new TargetModBuilder().setTargetClass("micdoodle8.mods.galacticraft.core.GalacticraftCore")
+        .testModVersion("GalacticraftCore", version -> "3.4.41-GTNH".equals(version) || "3.5.10-GTNH".equals(version))),
     HQM(new TargetModBuilder().setTargetClass("hardcorequesting.HardcoreQuesting")
         .testModVersion("HardcoreQuesting", "4.4.4")),
+    INFINITE_INVO(new TargetModBuilder().setTargetClass("infiniteinvo.core.InfiniteInvo")
+        .testModVersion("infiniteinvo", "1.0.52")),
+    MARICULTURE(new TargetModBuilder().setTargetClass("mariculture.Mariculture")),
     NEI_SAVES(new TargetModBuilder().setTargetClass("codechicken.nei.NEIServerConfig")),
     OPENBLOCKS(new TargetModBuilder().setTargetClass("openblocks.common.tileentity.TileEntityGrave")),
     OPENBLOCKS_SNAPSHOT(new TargetModBuilder().setTargetClass("openblocks.common.GraveInventorySnapshot")),

@@ -117,9 +117,27 @@ public enum Mixins implements IMixins {
     STARTING_INVENTORY(new MixinBuilder("One starter kit per player UUID").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.STARTING_INVENTORY)
         .addServerMixins("startinginventory.MixinStartingInventory")),
+    GALACTICRAFT(new MixinBuilder("Galacticraft equipment saves and deferred restores by UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.GALACTICRAFT)
+        .addServerMixins(
+            "galacticraft.AccessorCommandGCInv",
+            "galacticraft.MixinCommandGCInv",
+            "galacticraft.MixinGCPlayerStats",
+            "galacticraft.MixinGCInvSaveData")),
     HQM_NAMES(new MixinBuilder("Review names from HQM 4.4.4 player and team saves").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.HQM)
         .addServerMixins("hqm.MixinQuestingData")),
+    INFINITE_INVO(new MixinBuilder("InfiniteInvo slot unlocks by UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.INFINITE_INVO)
+        .addServerMixins(
+            "infiniteinvo.MixinInvoServer",
+            "infiniteinvo.MixinItemUnlockSlot",
+            "infiniteinvo.MixinEventHandler")),
+    MARICULTURE_MIRROR(new MixinBuilder("Mariculture jewelry and mirror caches by UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.MARICULTURE)
+        .setApplyIf(
+            () -> matchesArtifact("Mariculture", "a46e14f4e6073fb7cf1f139826bf36c93a94a459ef10c103f0b0bf68ef0013b4"))
+        .addServerMixins("mariculture.AccessorJewelryConfig", "mariculture.MixinMirrorHelper")),
     NEI_SAVES(new MixinBuilder("NEI player saves and inventory cache by UUID").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.NEI_SAVES)
         .setApplyIf(Mixins::supportsNeiSaves)
@@ -182,15 +200,19 @@ public enum Mixins implements IMixins {
 
     // The 1.0.18.3 jar reports 1.0.18.2. The version alone cannot distinguish those releases.
     private static boolean supportsFtbInventories() {
+        return matchesArtifact("FTBU", "9784de3286db91b654c1f718dad8bf8b3e5f7940cd661aa3af688b6a98e5c5fe");
+    }
+
+    private static boolean matchesArtifact(String id, String hash) {
         ModContainer mod = Loader.instance()
             .getIndexedModList()
-            .get("FTBU");
+            .get(id);
         if (mod == null || mod.getSource() == null
             || !mod.getSource()
                 .isFile())
             return false;
         try {
-            return "9784de3286db91b654c1f718dad8bf8b3e5f7940cd661aa3af688b6a98e5c5fe".equals(
+            return hash.equals(
                 Files.asByteSource(mod.getSource())
                     .hash(Hashing.sha256())
                     .toString());
