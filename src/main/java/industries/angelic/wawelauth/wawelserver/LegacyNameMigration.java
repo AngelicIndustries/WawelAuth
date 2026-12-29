@@ -19,6 +19,7 @@ import java.util.UUID;
 import com.google.gson.Gson;
 
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.compat.HqmLegacyNames;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.JsonConfigIO;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
@@ -30,7 +31,7 @@ import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteServerNames;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserListProviderBindingDAO;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
-/** Old saves identify players by UUID. Neither the cache nor the last provider label proves name ownership. */
+/** Review saved UUIDs and unclaimed mod names together. A name or cache hit alone never proves ownership. */
 final class LegacyNameMigration {
 
     private static final String REVIEW = "server-names-review.json";
@@ -50,17 +51,37 @@ final class LegacyNameMigration {
         }
     }
 
+    private static final class LegacyName {
+
+        final String name;
+        final String source;
+        String uuid = "";
+        String original = "";
+        String provider = "";
+
+        LegacyName(String name, String source) {
+            this.name = name;
+            this.source = source;
+        }
+    }
+
     private static final class Review {
 
         String instructions = "Check each UUID and provider. Set original to the provider username and name to the unique server name. "
+            + "For each legacyNames row, leave uuid, original and provider empty to reserve it. "
+            + "To assign it, copy the verified UUID from players and set that player's name to the exact legacy spelling. "
+            + "For owners absent from players, supply all three fields. "
+            + "Resolve returning owners before they join. Even a suffixed assignment cannot be moved later. "
             + "Enable uniquePlayerNames, set approved to true and restart.";
         boolean approved;
         Map<String, String> providers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         List<Player> players = new ArrayList<>();
+        List<LegacyName> legacyNames = new ArrayList<>();
     }
 
     private final Map<UUID, Player> missing = new TreeMap<>();
     private final Map<UUID, String> local = new HashMap<>();
+    private final Map<String, String> legacy = new TreeMap<>();
     private final Review plan = new Review();
     private final ServerNames directory;
 
@@ -68,7 +89,8 @@ final class LegacyNameMigration {
     static String preview(SqliteDatabase db, ServerConfig config, File stateDir, File world, File root)
         throws IOException {
         ServerNames directory = new ServerNames(new SqliteServerNames(db));
-        LegacyNameMigration migration = new LegacyNameMigration(directory, db, config, world, root);
+        LegacyNameMigration migration = new LegacyNameMigration(directory, db, world, root);
+        migration.prepareReview(db, config);
         String names = migration.previewNames(new File(stateDir, REVIEW));
         LegacyEquipmentReview equipment = new LegacyEquipmentReview();
         for (Entry entry : directory.entries()) equipment.record(entry.id, entry.original, entry.name);
@@ -78,13 +100,20 @@ final class LegacyNameMigration {
 
     private String previewNames(File file) throws IOException {
         if (file.exists()) return "Keeping the existing review in " + file;
-        if (missing.isEmpty()) return "No saved players need a server name.";
+        if (missing.isEmpty() && legacy.isEmpty()) return "No saved players need a server name.";
         JsonConfigIO.saveChecked(file, plan);
         long issues = plan.players.stream()
             .filter(player -> !player.issues.isEmpty())
             .count();
         int count = missing.size();
-        return "Review " + count + (count == 1 ? " player" : " players") + " (" + issues + " flagged) in " + file;
+        return "Review " + count
+            + (count == 1 ? " player" : " players")
+            + " ("
+            + issues
+            + " flagged) and "
+            + legacy.size()
+            + " legacy names in "
+            + file;
     }
 
     static ServerNames open(SqliteDatabase db, ServerConfig config, File stateDir, File world, File root) {
@@ -92,20 +121,28 @@ final class LegacyNameMigration {
         ServerNames directory = new ServerNames(store);
         File file = new File(stateDir, REVIEW);
         try {
-            LegacyNameMigration migration = new LegacyNameMigration(directory, db, config, world, root);
-            if (migration.missing.isEmpty()) return directory;
+            LegacyNameMigration migration = new LegacyNameMigration(directory, db, world, root);
+            boolean required = !migration.missing.isEmpty() || !migration.legacy.equals(directory.holds());
+            // A fresh preview can resolve earlier holds. A draft alone must not pause a running directory.
+            if (!required && (migration.legacy.isEmpty() || !file.exists())) return directory;
+            migration.prepareReview(db, config);
             if (!file.exists()) JsonConfigIO.saveChecked(file, migration.plan);
             Review review;
             try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
                 review = new Gson().fromJson(reader, Review.class);
             }
+            if (!required && review != null && !review.approved) return directory;
             if (review != null && review.approved) {
                 List<Entry> entries = migration.validate(review);
-                db.runInTransaction(() -> entries.forEach(entry -> store.save(entry, true)));
+                db.runInTransaction(() -> {
+                    entries.forEach(entry -> store.save(entry, true));
+                    store.replaceHolds(migration.legacy);
+                });
                 WawelAuth.LOG.info(
-                    "Imported {} reviewed server {}. Existing assignments are unchanged.",
+                    "Imported {} reviewed server {}. Reserved {} unresolved names.",
                     entries.size(),
-                    entries.size() == 1 ? "name" : "names");
+                    entries.size() == 1 ? "name" : "names",
+                    migration.legacy.size());
                 if (!file
                     .renameTo(new File(stateDir, "server-names-imported-" + System.currentTimeMillis() + ".json"))) {
                     WawelAuth.LOG.warn("Archive the completed review manually: {}", file);
@@ -121,8 +158,7 @@ final class LegacyNameMigration {
         return new ServerNames(store, true);
     }
 
-    private LegacyNameMigration(ServerNames directory, SqliteDatabase db, ServerConfig config, File world, File root)
-        throws IOException {
+    private LegacyNameMigration(ServerNames directory, SqliteDatabase db, File world, File root) throws IOException {
         this.directory = directory;
         Map<UUID, String> joined = new SqliteUserListProviderBindingDAO(db)
             .findAllProviderKeys(ProviderAwareUserListType.JOINED_PLAYERS);
@@ -134,13 +170,25 @@ final class LegacyNameMigration {
             if (name == null) missing.computeIfAbsent(id, key -> new Player(key, null));
             else if (missing.containsKey(id)) missing.get(id).hints.add(name);
         });
-        if (missing.isEmpty()) return;
+        legacy.putAll(directory.holds());
+        HqmLegacyNames.collect(world, name -> recordLegacy("HQM", name));
+    }
+
+    private void recordLegacy(String source, String name) {
+        // reserve() can allocate unusual provider names that are invalid as manual assignments. Hold those too.
+        if (name != null && !name.isEmpty() && name.length() <= 16 && directory.find(name) == null)
+            legacy.put(name, source);
+    }
+
+    private void prepareReview(SqliteDatabase db, ServerConfig config) {
+        if (missing.isEmpty() && legacy.isEmpty()) return;
+        legacy.forEach((name, source) -> plan.legacyNames.add(new LegacyName(name, source)));
         db.execute(conn -> {
             try (Statement sql = conn.createStatement();
                 ResultSet rows = sql.executeQuery("SELECT uuid, name FROM profiles")) {
                 while (rows.next()) {
                     UUID id = UUID.fromString(rows.getString(1));
-                    if (missing.containsKey(id)) local.put(id, rows.getString(2));
+                    if (!legacy.isEmpty() || missing.containsKey(id)) local.put(id, rows.getString(2));
                 }
             }
         });
@@ -163,6 +211,8 @@ final class LegacyNameMigration {
             }
             for (String name : player.hints) claims.merge(name, 1, Integer::sum);
         }
+        Set<String> reserved = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        reserved.addAll(legacy.keySet());
         for (Player player : missing.values()) {
             plan.players.add(player);
             if (!plan.providers.containsKey(player.provider)) player.issues.add("Choose a configured provider");
@@ -177,8 +227,8 @@ final class LegacyNameMigration {
                 player.issues.add(player.hints.isEmpty() ? "No recorded name" : "Different names on record");
             }
             for (String name : player.hints) {
-                if (claims.get(name) > 1 || directory.find(name) != null) {
-                    player.issues.add("Name already assigned or shared: " + name);
+                if (claims.get(name) > 1 || directory.find(name) != null || reserved.contains(name)) {
+                    player.issues.add("Name already assigned, reserved or shared: " + name);
                     player.name = "";
                 }
             }
@@ -206,7 +256,43 @@ final class LegacyNameMigration {
         }
         if (!missing.isEmpty()) throw new IllegalArgumentException(
             "Review is missing players. Move it aside and restart to regenerate it.");
+        validateLegacy(review, result, names);
         return result;
+    }
+
+    /** Remove only explicitly assigned names from the set of holds, never infer a link from spelling. */
+    private void validateLegacy(Review review, List<Entry> result, Set<String> names) {
+        Map<UUID, Entry> players = new HashMap<>();
+        for (Entry entry : result) players.put(entry.id, entry);
+        Set<String> seen = new TreeSet<>();
+        for (LegacyName row : review.legacyNames) {
+            if (!seen.add(row.name) || !row.source.equals(legacy.get(row.name)))
+                throw new IllegalArgumentException("Unknown or repeated legacy name " + row.name);
+            if (row.uuid.isEmpty() && row.provider.isEmpty() && row.original.isEmpty()) continue;
+            UUID id = LegacyPlayerFiles.parseId(row.uuid);
+            if (id == null || !validName(row.name) || directory.find(id) != null)
+                throw new IllegalArgumentException("Check legacy owner for " + row.name);
+            Entry player = players.get(id);
+            if (player != null) {
+                if (!player.name.equals(row.name) || !row.provider.isEmpty() || !row.original.isEmpty())
+                    throw new IllegalArgumentException("Check player assignment for " + row.name);
+            } else {
+                String issuer = plan.providers.get(row.provider);
+                if (issuer == null || "local".equals(issuer) != local.containsKey(id)
+                    || !validName(row.original)
+                    || !names.add(row.name))
+                    throw new IllegalArgumentException("Check legacy assignment for " + row.name);
+                Entry owner = new Entry(id, issuer, row.original, row.name);
+                result.add(owner);
+                players.put(id, owner);
+            }
+            legacy.remove(row.name);
+        }
+        if (seen.size() != plan.legacyNames.size()) throw new IllegalArgumentException(
+            "Legacy roster changed. Move the review aside and restart to regenerate it.");
+        for (String held : legacy.keySet()) {
+            if (names.contains(held)) throw new IllegalArgumentException("Server name still reserved: " + held);
+        }
     }
 
     private static boolean validName(String name) {

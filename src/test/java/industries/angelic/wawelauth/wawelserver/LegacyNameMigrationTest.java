@@ -11,6 +11,8 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.UUID;
 
 import org.junit.After;
@@ -24,6 +26,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import industries.angelic.wawelauth.compat.HqmLegacyNames;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
@@ -57,6 +60,7 @@ public class LegacyNameMigrationTest {
 
     @After
     public void close() {
+        HqmLegacyNames.clear();
         db.close();
     }
 
@@ -389,5 +393,182 @@ public class LegacyNameMigrationTest {
         assertEquals("Jack_2", restarted.reserve(second, BETA, "Renamed").entry.name);
         assertEquals("Jack_3", restarted.reserve(UUID.randomUUID(), ALPHA, "Jack").entry.name);
         assertEquals(first, restarted.find("Jack").id);
+    }
+
+    private void roster(String... names) {
+        HqmLegacyNames.loaded(world, false, new HashSet<>(Arrays.asList(names)), Collections.emptyList());
+    }
+
+    private JsonObject readReview() throws Exception {
+        return new JsonParser().parse(new String(Files.readAllBytes(review.toPath()), StandardCharsets.UTF_8))
+            .getAsJsonObject();
+    }
+
+    private static JsonObject legacy(JsonObject report, int index) {
+        return report.getAsJsonArray("legacyNames")
+            .get(index)
+            .getAsJsonObject();
+    }
+
+    @Test
+    public void heldNamesStayUnavailableWithoutModDataAndCanBeReviewedAgain() throws Exception {
+        cachedTwins();
+        roster("Jack", "Jack_2");
+        pending();
+        JsonObject report = readReview();
+        assertEquals(
+            0,
+            report.getAsJsonArray("players")
+                .size());
+        assertEquals(
+            "",
+            legacy(report, 0).get("uuid")
+                .getAsString());
+        report.addProperty("approved", true);
+        approve(report);
+        assertEquals(
+            2,
+            open().holds()
+                .size());
+        HqmLegacyNames.clear();
+        ServerNames names = open();
+        assertFalse(review.exists());
+        assertNull(names.find("jack"));
+        assertFalse(
+            names.entries()
+                .iterator()
+                .hasNext());
+        assertEquals("jAcK_3", names.reserve(second, BETA, "jAcK").entry.name);
+        LegacyNameMigration.preview(db, config, state, world, root.getRoot());
+        assertEquals("Jack_3", open().reserve(first, ALPHA, "Jack").entry.name);
+        report = readReview();
+        JsonObject owner = legacy(report, 0);
+        owner.addProperty("uuid", first.toString());
+        owner.addProperty("provider", "Alpha");
+        owner.addProperty("original", "Renamed");
+        report.addProperty("approved", true);
+        approve(report);
+        assertEquals("Jack", open().reserve(first, ALPHA, "Renamed").entry.name);
+        assertEquals(Collections.singletonMap("Jack_2", "HQM"), open().holds());
+        assertThrows(IllegalStateException.class, () -> open().reserve(first, BETA, "Jack"));
+        assertEquals("Jack_3", open().reserve(second, BETA, "Jack").entry.name);
+    }
+
+    @Test
+    public void savedPlayerRequiresExplicitLinkToExactLegacySpelling() throws Exception {
+        cachedTwins();
+        roster("jack");
+        new SqliteUserListProviderBindingDAO(db).putProviderKey(JOINED_PLAYERS, first, "Alpha");
+        pending();
+        JsonObject report = readReview();
+        JsonObject player = report.getAsJsonArray("players")
+            .get(0)
+            .getAsJsonObject();
+        assertEquals(
+            "",
+            player.get("name")
+                .getAsString());
+        player.addProperty("name", "Jack");
+        report.addProperty("approved", true);
+        approve(report);
+        pending();
+        legacy(report, 0).addProperty("uuid", first.toString());
+        approve(report);
+        pending();
+        player.addProperty("name", "jack");
+        approve(report);
+        assertEquals(first, open().find("jack").id);
+        assertEquals("jack", open().find(first).name);
+        assertFalse(review.exists());
+        assertTrue(
+            open().holds()
+                .isEmpty());
+    }
+
+    @Test
+    public void rejectsChangedRosterIncompleteOwnersAndReusedIds() throws Exception {
+        roster("Jack", "Jill");
+        pending();
+        JsonObject report = readReview();
+        report.addProperty("approved", true);
+        approve(report);
+        roster("Jack", "Jim");
+        pending();
+        roster("Jack", "Jill");
+        JsonObject owner = legacy(report, 0);
+        owner.addProperty("uuid", first.toString());
+        approve(report);
+        pending();
+        owner.addProperty("provider", "local");
+        owner.addProperty("original", "Jack");
+        approve(report);
+        pending();
+        owner.addProperty("provider", "Alpha");
+        JsonObject other = legacy(report, 1);
+        other.addProperty("uuid", first.toString());
+        other.addProperty("original", "Jill");
+        other.addProperty("provider", "Beta");
+        approve(report);
+        pending();
+        assertTrue(
+            new SqliteServerNames(db).holds()
+                .isEmpty());
+    }
+
+    @Test
+    public void holdStorageFailureRollsBackNewOwner() throws Exception {
+        roster("Jack", "Jill");
+        pending();
+        JsonObject report = readReview();
+        report.addProperty("approved", true);
+        JsonObject owner = legacy(report, 0);
+        owner.addProperty("uuid", first.toString());
+        owner.addProperty("provider", "Alpha");
+        owner.addProperty("original", "Jack");
+        approve(report);
+        db.execute(conn -> {
+            try (java.sql.Statement statement = conn.createStatement()) {
+                statement.execute(
+                    "CREATE TRIGGER fail_hold BEFORE INSERT ON server_name_holds "
+                        + "BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+            }
+        });
+        pending();
+        assertTrue(review.isFile());
+        assertTrue(
+            new SqliteServerNames(db).holds()
+                .isEmpty());
+    }
+
+    @Test
+    public void failedHqmLoadPausesJoinsWithoutCreatingEmptyReview() throws Exception {
+        HqmLegacyNames.loaded(root.newFolder("other"), false, Collections.emptySet(), Collections.emptyList());
+        pending();
+        assertFalse(review.exists());
+        HqmLegacyNames.loaded(world, true, Collections.emptySet(), Collections.emptyList());
+        pending();
+        assertFalse(review.exists());
+        roster();
+        assertEquals("Jack", open().reserve(first, ALPHA, "Jack").entry.name);
+    }
+
+    @Test
+    public void unusualProviderNamesCanOnlyBeHeld() throws Exception {
+        roster("A B", "A@B");
+        pending();
+        JsonObject report = readReview();
+        report.addProperty("approved", true);
+        JsonObject owner = legacy(report, 0);
+        owner.addProperty("uuid", first.toString());
+        owner.addProperty("provider", "Alpha");
+        owner.addProperty("original", "Normal");
+        approve(report);
+        pending();
+        owner.addProperty("uuid", "");
+        owner.addProperty("provider", "");
+        owner.addProperty("original", "");
+        approve(report);
+        assertEquals("A B_2", open().reserve(first, ALPHA, "A B").entry.name);
+        assertEquals("A@B_2", open().reserve(second, BETA, "A@B").entry.name);
     }
 }

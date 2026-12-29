@@ -16,6 +16,7 @@ import cpw.mods.fml.common.event.FMLServerStoppingEvent;
 import industries.angelic.angellib.services.http.HttpPortUnification;
 import industries.angelic.wawelauth.client.render.skinlayers.SkinLayersConfig;
 import industries.angelic.wawelauth.common.ServerTaskScheduler;
+import industries.angelic.wawelauth.compat.HqmLegacyNames;
 import industries.angelic.wawelauth.core.ServerPatches;
 import industries.angelic.wawelauth.packet.PacketHandler;
 import industries.angelic.wawelauth.wawelcore.config.ClientConfig;
@@ -140,6 +141,7 @@ public class CommonProxy {
     }
 
     public void serverStopping(FMLServerStoppingEvent event) {
+        HqmLegacyNames.clear();
         ServerTaskScheduler.clear();
         WawelServer.stop();
     }

@@ -23,8 +23,12 @@ public enum TargetMod implements ITargetMod {
     EARS(new TargetModBuilder().setModId("ears")),
     ET_FUTURUM(new TargetModBuilder().setModId("etfuturum")),
     FOAMFIX(new TargetModBuilder().setModId("foamfix")),
+    FTB_UTILITIES(new TargetModBuilder().setTargetClass("ftb.utils.mod.FTBU")
+        .testModVersion("FTBU", "1.0.18.2")),
     /** Found by class, as older versions have no teams. */
     GTNHLIB_TEAMS(new TargetModBuilder().setTargetClass("com.gtnewhorizon.gtnhlib.teams.TeamCommandsUtils")),
+    HQM(new TargetModBuilder().setTargetClass("hardcorequesting.HardcoreQuesting")
+        .testModVersion("HardcoreQuesting", "4.4.4")),
     NEI_SAVES(new TargetModBuilder().setTargetClass("codechicken.nei.NEIServerConfig")),
     OPENBLOCKS(new TargetModBuilder().setTargetClass("openblocks.common.tileentity.TileEntityGrave")),
     OPENBLOCKS_SNAPSHOT(new TargetModBuilder().setTargetClass("openblocks.common.GraveInventorySnapshot")),
@@ -32,6 +36,8 @@ public enum TargetMod implements ITargetMod {
     /** Found by class too, as some builds use the mod ID ServerUtilities. */
     SERVER_UTILITIES(new TargetModBuilder().setModId("serverutilities")
         .setTargetClass("serverutils.lib.data.Universe")),
+    STARTING_INVENTORY(new TargetModBuilder().setTargetClass("bspkrs.startinginventory.fml.StartingInventoryMod")
+        .testModVersion("StartingInventory", "1.7.10.r03")),
     THAUMCRAFT(new TargetModBuilder().setTargetClass("thaumcraft.common.Thaumcraft")
         .testModVersion("Thaumcraft", "4.2.3.5")),
     TWILIGHT_KEEPING(new TargetModBuilder().setTargetClass("twilightforest.TwilightForestMod")

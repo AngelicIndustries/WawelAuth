@@ -1,5 +1,9 @@
 package industries.angelic.wawelauth.core;
 
+import java.io.IOException;
+
+import com.google.common.hash.Hashing;
+import com.google.common.io.Files;
 import com.gtnewhorizon.gtnhmixins.builders.IBaseTransformer.Phase;
 import com.gtnewhorizon.gtnhmixins.builders.IMixins;
 import com.gtnewhorizon.gtnhmixins.builders.MixinBuilder;
@@ -106,6 +110,16 @@ public enum Mixins implements IMixins {
     OPENMODS(new MixinBuilder("name@provider in OpenBlocks' commands").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.OPENMODS)
         .addServerMixins("openmods.MixinCommandUtils")),
+    FTB_INVENTORIES(new MixinBuilder("FTB Utilities inventory commands by online UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.FTB_UTILITIES)
+        .setApplyIf(Mixins::supportsFtbInventories)
+        .addServerMixins("ftbutilities.MixinInventoryCommand")),
+    STARTING_INVENTORY(new MixinBuilder("One starter kit per player UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.STARTING_INVENTORY)
+        .addServerMixins("startinginventory.MixinStartingInventory")),
+    HQM_NAMES(new MixinBuilder("Review names from HQM 4.4.4 player and team saves").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.HQM)
+        .addServerMixins("hqm.MixinQuestingData")),
     NEI_SAVES(new MixinBuilder("NEI player saves and inventory cache by UUID").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.NEI_SAVES)
         .setApplyIf(Mixins::supportsNeiSaves)
@@ -161,6 +175,25 @@ public enum Mixins implements IMixins {
         .addClientMixins("chatbubbles.MixinChatBubblesMod", "chatbubbles.MixinLiteModChatBubbles"));
 
     private final MixinBuilder builder;
+
+    // The 1.0.18.3 jar reports 1.0.18.2. The version alone cannot distinguish those releases.
+    private static boolean supportsFtbInventories() {
+        ModContainer mod = Loader.instance()
+            .getIndexedModList()
+            .get("FTBU");
+        if (mod == null || mod.getSource() == null
+            || !mod.getSource()
+                .isFile())
+            return false;
+        try {
+            return "9784de3286db91b654c1f718dad8bf8b3e5f7940cd661aa3af688b6a98e5c5fe".equals(
+                Files.asByteSource(mod.getSource())
+                    .hash(Hashing.sha256())
+                    .toString());
+        } catch (IOException e) {
+            return false;
+        }
+    }
 
     // NEI supplies a custom FML container, so the annotation-based testModVersion cannot see its version.
     private static boolean supportsNeiSaves() {

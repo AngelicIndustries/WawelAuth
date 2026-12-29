@@ -1,6 +1,7 @@
 package industries.angelic.wawelauth.wawelcore.identity;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -9,7 +10,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 
-/** One directory per server. Only admitted names survive a restart. */
+/** One directory per server. Assignments and reviewed holds persist. Connection reservations are transient. */
 public final class ServerNames {
 
     public interface Store {
@@ -17,6 +18,10 @@ public final class ServerNames {
         Iterable<Entry> load();
 
         void save(Entry entry, boolean firstAdmission);
+
+        default Map<String, String> holds() {
+            return Collections.emptyMap();
+        }
     }
 
     public static final class Entry {
@@ -69,6 +74,8 @@ public final class ServerNames {
     private final Map<UUID, Entry> byId = new HashMap<>();
     private final Map<String, Entry> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<UUID, Reservation> active = new HashMap<>();
+    private final Map<String, String> holds;
+    private final Set<String> held = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> pending = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
     public ServerNames(Store store) {
@@ -79,6 +86,8 @@ public final class ServerNames {
         this.awaitingReview = awaitingReview;
         this.store = store;
         for (Entry entry : store.load()) remember(entry);
+        holds = Collections.unmodifiableMap(new TreeMap<>(store.holds()));
+        held.addAll(holds.keySet());
     }
 
     private void remember(Entry entry) {
@@ -89,6 +98,11 @@ public final class ServerNames {
     /** Snapshot of admitted names for operator review. Excludes pending reservations. */
     public synchronized Iterable<Entry> entries() {
         return new ArrayList<>(byId.values());
+    }
+
+    /** A held name has no owner. It must never resolve to a profile or appear in player lists. */
+    public Map<String, String> holds() {
+        return holds;
     }
 
     public synchronized Entry find(String name) {
@@ -131,7 +145,7 @@ public final class ServerNames {
             int end = Math.min(original.length(), 16 - suffix.length());
             if (Character.isHighSurrogate(original.charAt(end - 1))) end--;
             String name = original.substring(0, end) + suffix;
-            if (!byName.containsKey(name) && !pending.contains(name)) return name;
+            if (!byName.containsKey(name) && !held.contains(name) && !pending.contains(name)) return name;
         }
         throw new IllegalStateException("No available server name.");
     }

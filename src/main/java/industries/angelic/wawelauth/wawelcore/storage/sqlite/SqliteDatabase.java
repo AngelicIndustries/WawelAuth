@@ -293,7 +293,6 @@ public class SqliteDatabase {
                     PRIMARY KEY (list_type, profile_uuid)
                 )""");
 
-            // Indexes for FK lookups
             stmt.execute("""
                 CREATE TABLE IF NOT EXISTS server_names (
                     profile_uuid TEXT PRIMARY KEY NOT NULL,
@@ -302,6 +301,14 @@ public class SqliteDatabase {
                     name TEXT NOT NULL UNIQUE COLLATE NOCASE
                 )
                 """);
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS server_name_holds (
+                    name TEXT PRIMARY KEY NOT NULL,
+                    source TEXT NOT NULL
+                )
+                """);
+
+            // Indexes for FK lookups
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_profiles_owner ON profiles(owner_uuid)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_uuid)");
             stmt.execute("CREATE INDEX IF NOT EXISTS idx_tokens_profile ON tokens(profile_uuid)");

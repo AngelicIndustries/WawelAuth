@@ -18,3 +18,8 @@ name.key twilightforest.integration.TFBaublesIntegration clearPlayerMap,getPlaye
 name.key codechicken.nei.NEIServerConfig loadPlayer,unloadPlayer NEI_SAVES inventory_saves NEI
 name.key micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad - inventory_saves GALACTICRAFT
 name.member micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad - inventory_saves GALACTICRAFT
+name.file ftb.utils.mod.cmd.admin.CmdPlayerLM$CmdSaveInv onCommand FTB_INVENTORIES ftb_inventory FTBU
+name.file ftb.utils.mod.cmd.admin.CmdPlayerLM$CmdLoadInv onCommand FTB_INVENTORIES ftb_inventory FTBU
+name.file bspkrs.startinginventory.StartingInventory isPlayerNewToWorld,createPlayerFile STARTING_INVENTORY starting_inventory STARTING_INVENTORY
+name.access hardcorequesting.QuestingData getUserName HQM_NAMES hqm_progress HQM
+name.key hardcorequesting.QuestingData hasData HQM_NAMES hqm_progress HQM

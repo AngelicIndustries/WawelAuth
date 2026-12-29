@@ -394,3 +394,35 @@ the command handler on Forge fake players. It saves an oxygen mask and
 thermal boots, checks immediate restore, then checks a second save after
 restart, including the recorded NBT slots. These runs cover server storage
 only. They skip login, command dispatch, client UI and packet delivery.
+
+## FTB Utilities, StartingInventory and HQM
+
+Dedicated Forge 1614, Java 8. Use McHarness with FtbInventoryProbe,
+StartingInventoryProbe and HqmProgressProbe. Each runner pins its own jars.
+
+```sh
+set -- --mcharness ../McHarness --runtime "$FORGE_RUNTIME" --java "$JAVA8_HOME/bin/java"
+python3 -Bu tests/harness/ftb_inventory.py "$@" --ftblib "$FTBLIB" --ftbu "$FTBU" --reproduce
+python3 -Bu tests/harness/starting_inventory.py "$@" --core "$BSPKRS" --starting-inventory "$SI" --reproduce
+python3 -Bu tests/harness/hqm_progress.py "$@" --hqm "$HQM" --reproduce
+
+set -- "$@" --wa "$WA" --angel "$ANGEL" --dependencies "$DEPS"
+python3 -Bu tests/harness/ftb_inventory.py "$@" --ftblib "$FTBLIB" --ftbu "$FTBU"
+python3 -Bu tests/harness/starting_inventory.py "$@" --core "$BSPKRS" --starting-inventory "$SI"
+python3 -Bu tests/harness/hqm_progress.py "$@" --hqm "$HQM" --assigned
+python3 -Bu tests/harness/hqm_progress.py "$@" --hqm "$HQM" --unassigned
+```
+
+- FTB Utilities and FTBLib 1.0.18.3. Call the two inventory command handlers
+  directly. Check default saves, a shared template, an offline namesake and
+  a missing save. Add `--repack-control --reproduce` to the WA run to change
+  only the scratch jar's ZIP comment and check the version guard.
+- StartingInventory r03 with bspkrsCore 6.15 or 6.16. Exercise the delayed
+  login grant across repeat visits and a restart. Both this runner and FTB
+  accept `--wa-disabled --reproduce` as a further stock control.
+- HQM 4.4.4. Compare raw names (`--reproduce`, with or without WA), retained
+  WA assignments (`--assigned`) and an HQM-only import into a fresh directory
+  (`--unassigned`). The import checks a pending review, explicit owner and
+  member assignments, a reserved solo name and a roster-only member across
+  four boots. An outstanding invitation stays outside the review. The other
+  issuer arrives first and starts fresh. All identities and the quest are synthetic.
