@@ -86,7 +86,7 @@ final class VanillaProviderSettingsScreen extends VanillaFormScreen {
                 left,
                 top + 30,
                 formWidth,
-                0xFF8888);
+                0xFF5555);
         } else {
             heading("wawelauth.gui.account_manager.provider_settings");
             if (editor.editable) {

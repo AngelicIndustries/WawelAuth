@@ -577,8 +577,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .background(new Rectangle().color(0xFF2A2A2A))
             .child(nonHoverable(6, 6).background(new Rectangle().color(statusColor)));
 
-        String fullLabel = profileName;
-        String displayLabel = GuiText.ellipsizeToPixelWidth(fullLabel, ACCOUNT_LABEL_MAX_WIDTH_PX);
+        String displayLabel = target.accountLabel(account, ACCOUNT_LABEL_MAX_WIDTH_PX);
         @SuppressWarnings("unchecked")
         TextWidget<?> label = new TextWidget(IKey.str(displayLabel)) {
 
@@ -592,7 +591,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             .color(
                 () -> isSelected ? WawelAuthStyle.THEME_LIGHTER
                     : selectButton.isRowHovering() ? WawelAuthStyle.THEME_LIGHTER : WawelAuthStyle.TEXT_SECONDARY);
-        label.addTooltipLine(GuiText.tr("wawelauth.gui.server_picker.tooltip.account", fullLabel));
+        label.addTooltipLine(GuiText.tr("wawelauth.gui.server_picker.tooltip.account", profileName));
         label.addTooltipLine(GuiText.tr("wawelauth.gui.server_picker.tooltip.provider", providerName));
 
         Row innerRow = new Row() {

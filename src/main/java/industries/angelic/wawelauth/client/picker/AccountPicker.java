@@ -50,6 +50,10 @@ public final class AccountPicker {
             this.status = status;
         }
 
+        public boolean isLocalTo(String localProviderName) {
+            return localProviderName != null && localProviderName.equals(provider);
+        }
+
         public boolean sameIdentity(Row current) {
             return current != null && id == current.id
                 && Objects.equals(provider, current.provider)

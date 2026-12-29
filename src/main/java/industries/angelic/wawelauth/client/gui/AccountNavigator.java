@@ -26,6 +26,15 @@ public final class AccountNavigator {
         ModularAccountScreens.manager(providerName, accountId, null);
     }
 
+    /** ClientGUI captures the current screen as parent. Restore the manager's caller before reopening it. */
+    static Runnable returnToManager(GuiScreen parent, String provider, long accountId) {
+        return () -> {
+            Minecraft.getMinecraft()
+                .displayGuiScreen(parent);
+            openForProvider(provider, accountId);
+        };
+    }
+
     /** A null subject opens Add. Settings may belong to a row other than the selected account. */
     static boolean openProviderForm(GuiScreen parent, ClientProvider subject, String selected, long accountId) {
         WawelClient client = WawelClient.instance();

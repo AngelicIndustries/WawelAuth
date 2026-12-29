@@ -1224,11 +1224,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             account.getProfileUuid(),
             provider,
             BuiltinProviders.isOfflineProvider(provider));
-        extension.pressed(info, preview, () -> {
-            Minecraft.getMinecraft()
-                .displayGuiScreen(parent);
-            AccountNavigator.openForProvider(provider, accountId);
-        });
+        extension.pressed(info, preview, AccountNavigator.returnToManager(parent, provider, accountId));
     }
 
     /** Opens the cape creator, which can give the selected account its cape. */
@@ -1407,20 +1403,15 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     /** Where the config screen goes back to: it opens the account manager again over the screen it came from. */
     private static final class ReopenAccountManager extends GuiScreen {
 
-        private final GuiScreen parent;
-        private final String providerName;
-        private final long accountId;
+        private final Runnable back;
 
         ReopenAccountManager(GuiScreen parent, String providerName, long accountId) {
-            this.parent = parent;
-            this.providerName = providerName;
-            this.accountId = accountId;
+            back = AccountNavigator.returnToManager(parent, providerName, accountId);
         }
 
         @Override
         public void initGui() {
-            mc.displayGuiScreen(parent);
-            AccountNavigator.openForProvider(providerName, accountId);
+            back.run();
         }
     }
 

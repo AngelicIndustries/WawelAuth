@@ -78,6 +78,16 @@ public class AccountPickerTest {
     }
 
     @Test
+    public void sameNameAndUuidOnlyMarkTheCurrentServersLocalProvider() {
+        Assert.assertTrue(first.isLocalTo("Alpha"));
+        Assert.assertFalse(second.isLocalTo("Alpha"));
+        Assert.assertFalse(first.isLocalTo("Beta"));
+        Assert.assertTrue(second.isLocalTo("Beta"));
+        Assert.assertFalse(first.isLocalTo(null));
+        Assert.assertFalse(first.isLocalTo("Same"));
+    }
+
+    @Test
     public void identicalLabelsAndUuidsStillSelectDistinctRowsOnce() {
         AccountPicker picker = open(Target.JOIN);
         Assert.assertEquals(Arrays.asList(first, second), picker.rows);

@@ -75,7 +75,7 @@ abstract class VanillaFormScreen extends GuiScreen implements AccountForm.View {
     final void drawStatus(int offset, int rows, boolean above, int mouseX, int mouseY) {
         List<String> lines = fontRendererObj.listFormattedStringToWidth(status, formWidth);
         int y = top + offset - (above ? Math.min(rows, lines.size()) * 10 : 0);
-        int color = tone == Tone.ERROR ? 0xFF7070 : 0xEEEEEE;
+        int color = tone == Tone.ERROR ? 0xFF5555 : 0xFFFFFF;
         for (int i = 0; i < Math.min(rows, lines.size()); i++) {
             drawCenteredString(fontRendererObj, lines.get(i), width / 2, y + i * 10, color);
         }

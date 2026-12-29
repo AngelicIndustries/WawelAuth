@@ -1,5 +1,8 @@
 package industries.angelic.wawelauth.client;
 
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.event.HoverEvent;
@@ -51,6 +54,18 @@ public final class ClipboardHelper {
                 minecraft.thePlayer.addChatMessage(new ChatComponentText(message));
             }
         });
+    }
+
+    /** Like GuiScreen.setClipboardString, but report failures without reading the player's clipboard. */
+    public static boolean tryCopyToClipboard(String text) {
+        try {
+            Toolkit.getDefaultToolkit()
+                .getSystemClipboard()
+                .setContents(new StringSelection(text), null);
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
     }
 
     public static String readFromClipboard() {

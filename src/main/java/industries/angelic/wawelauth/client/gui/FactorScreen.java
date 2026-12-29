@@ -11,11 +11,12 @@ import org.lwjgl.input.Keyboard;
 import com.google.zxing.common.BitMatrix;
 
 import industries.angelic.angellib.util.GuiText;
+import industries.angelic.wawelauth.client.ClipboardHelper;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.wawelclient.FactorClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 
-/** One opening, including resizes. Never export enrollment material to the clipboard or a texture cache. */
+/** One opening, including resizes. Only an explicit copy click exports enrollment material. */
 final class FactorScreen extends VanillaFormScreen {
 
     private enum Stage {
@@ -28,20 +29,20 @@ final class FactorScreen extends VanillaFormScreen {
     }
 
     private final FactorClient service;
-    private final String provider, profile;
-    private final long id;
+    private final String profile;
+    private final Runnable back;
     private Stage stage = Stage.CHECK;
     private VanillaSecretField password, code;
-    private GuiButton submit, close;
+    private GuiButton submit, close, copy;
+    private int copyFeedbackTicks;
     private boolean busy, closed;
     private String key;
     private BitMatrix qr;
     private String[] recovery;
 
-    FactorScreen(ClientAccount account, FactorClient service) {
+    FactorScreen(ClientAccount account, FactorClient service, Runnable back) {
         super(account.getProviderName());
-        this.provider = account.getProviderName();
-        this.id = account.getId();
+        this.back = back;
         this.profile = account.getProfileName();
         this.service = service;
     }
@@ -61,15 +62,19 @@ final class FactorScreen extends VanillaFormScreen {
             run(service.enabled(), on -> show(on ? Stage.ON : Stage.OFF));
         }
         position(password, top + 91, formWidth);
-        position(code, top + 151, formWidth);
-        submit = button(0, left, top + 207, formWidth / 2 - 3, "");
-        close = button(
-            1,
-            left + formWidth / 2 + 3,
-            top + 207,
-            formWidth / 2 - 3,
-            GuiText.tr("wawelauth.gui.common.close"));
+        int half = formWidth / 2 - 3;
+        int right = left + half + 6;
+        submit = button(0, left, top + 207, half, "");
+        close = button(1, right, top + 207, half, GuiText.tr("wawelauth.gui.common.close"));
+        copy = button(2, right, top + 151, half, "");
+        positionCode();
         buttons();
+    }
+
+    private void positionCode() {
+        copyFeedbackTicks = 0;
+        position(code, top + 151, stage == Stage.VERIFY ? copy.width : formWidth);
+        copy.yPosition = stage == Stage.RECOVERY ? close.yPosition : code.yPosition;
     }
 
     private void buttons() {
@@ -84,6 +89,10 @@ final class FactorScreen extends VanillaFormScreen {
                     .isEmpty())));
         close.visible = stage != Stage.RECOVERY;
         close.enabled = !busy || stage == Stage.CHECK;
+        copy.visible = stage == Stage.VERIFY || stage == Stage.RECOVERY;
+        copy.enabled = !busy;
+        if (copy.visible && copyFeedbackTicks == 0)
+            copy.displayString = label(stage == Stage.RECOVERY ? "copy_codes" : "copy_key");
     }
 
     private boolean usesPassword() {
@@ -96,6 +105,7 @@ final class FactorScreen extends VanillaFormScreen {
 
     private void show(Stage next) {
         stage = next;
+        positionCode();
         password.setFocused(usesPassword());
         code.setFocused(stage == Stage.VERIFY);
         code.setMaxStringLength(stage == Stage.VERIFY ? 6 : 22);
@@ -127,9 +137,15 @@ final class FactorScreen extends VanillaFormScreen {
 
     @Override
     protected void actionPerformed(GuiButton button) {
-        if (busy && stage != Stage.CHECK) return;
-        if (button == close || stage == Stage.RECOVERY) {
-            AccountNavigator.openForProvider(provider, id);
+        if (closed || !button.visible || !button.enabled || (busy && stage != Stage.CHECK)) return;
+        if (button == copy) {
+            boolean copied = ClipboardHelper
+                .tryCopyToClipboard(stage == Stage.VERIFY ? key : String.join("\n", recovery));
+            copy.displayString = copied ? GuiText.tr("wawelauth.gui.common.copied") : label("copy_failed");
+            copyFeedbackTicks = 40;
+            if (stage == Stage.VERIFY) code.setFocused(true);
+        } else if (button == close || (button == submit && stage == Stage.RECOVERY)) {
+            back.run();
         } else if (stage == Stage.OFF) run(service.enroll(password.value()), this::setup);
         else if (stage == Stage.ON)
             run(service.disable(password.value(), code.value()), ignored -> show(Stage.REMOVED));
@@ -167,6 +183,7 @@ final class FactorScreen extends VanillaFormScreen {
 
     @Override
     public void updateScreen() {
+        if (copyFeedbackTicks > 0) copyFeedbackTicks--;
         password.updateCursorCounter();
         code.updateCursorCounter();
     }
@@ -203,7 +220,7 @@ final class FactorScreen extends VanillaFormScreen {
             drawQr();
             line(key, 133, 0xffffff);
         } else if (stage == Stage.RECOVERY) {
-            fontRendererObj.drawSplitString(label("recovery"), left, top + 32, formWidth, 0xffdd88);
+            fontRendererObj.drawSplitString(label("recovery"), left, top + 32, formWidth, 0xFFFFFF);
             for (int i = 0; i < recovery.length; i++) line(recovery[i], 78 + i * 14, 0xffffff);
         } else if (stage == Stage.REMOVED) line(label("removed"), 84, 0xffffff);
         if (usesCode()) code.drawTextBox();
@@ -221,6 +238,7 @@ final class FactorScreen extends VanillaFormScreen {
         qr = null;
         key = null;
         if (recovery != null) Arrays.fill(recovery, null);
+        recovery = null;
         service.close();
     }
 }

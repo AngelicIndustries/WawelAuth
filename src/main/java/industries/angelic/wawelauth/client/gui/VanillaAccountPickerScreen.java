@@ -136,7 +136,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                 GuiText.ellipsizeToPixelWidth(status, width - 16),
                 width / 2,
                 25,
-                0x80FF90);
+                0xFFFFFF);
         }
         int area = visibleRows * ROW_HEIGHT;
         scrollPixels = wheelAxis.position(scrollPixels, maxScroll());
@@ -239,9 +239,9 @@ final class VanillaAccountPickerScreen extends GuiScreen {
             int end = xPosition + width;
             int bottom = yPosition + height;
             if (index == list.focus()) drawRect(xPosition, yPosition, end, bottom, 0xFFB0B0B0);
-            drawRect(xPosition + 1, yPosition + 1, end - 1, bottom - 1, hover ? 0xFF404558 : 0xFF191919);
-            if (selected) drawRect(xPosition + 1, yPosition + 1, xPosition + 4, bottom - 1, 0xFF61E8D3);
-            int color = hover ? 0xFFFFA0 : 0xFFFFFF;
+            drawRect(xPosition + 1, yPosition + 1, end - 1, bottom - 1, hover ? 0xFF404040 : 0xFF191919);
+            if (selected) drawRect(xPosition + 1, yPosition + 1, xPosition + 4, bottom - 1, 0xFFFFFFFF);
+            int color = hover ? 0xFFFF55 : 0xFFFFFF;
             if (row == null) {
                 drawString(
                     fontRendererObj,
@@ -254,12 +254,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
             String name = row.name == null ? "?" : row.name;
             AccountFace.draw(name, row.uuid, row.provider, xPosition + 8, yPosition + 4, 16, 16, 1);
             drawRect(xPosition + 21, yPosition + 16, xPosition + 27, yPosition + 22, StatusColors.getColor(row.status));
-            drawString(
-                fontRendererObj,
-                GuiText.ellipsizeToPixelWidth(name, width - 38),
-                xPosition + 32,
-                yPosition + 4,
-                color);
+            drawString(fontRendererObj, target.accountLabel(row, width - 38), xPosition + 32, yPosition + 4, color);
             drawString(
                 fontRendererObj,
                 GuiText.ellipsizeToPixelWidth(row.providerLabel, width - 38),

@@ -238,13 +238,19 @@ final class AccountManagerCredentialDialogs {
             security.size(128, BUTTON_HEIGHT)
                 .onMousePressed(btn -> {
                     if (!busy[0]) {
+                        Runnable back = AccountNavigator.returnToManager(
+                            dialog.getContext()
+                                .getParentScreen(),
+                            providerName,
+                            account.getId());
                         dialog.closeIfOpen();
                         Minecraft.getMinecraft()
                             .displayGuiScreen(
                                 new FactorScreen(
                                     account,
                                     client.getAccountManager()
-                                        .factors(account)));
+                                        .factors(account),
+                                    back));
                     }
                     return true;
                 });

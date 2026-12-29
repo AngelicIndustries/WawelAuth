@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.util.EnumChatFormatting;
 
 import cpw.mods.fml.client.FMLClientHandler;
 import industries.angelic.angellib.util.GuiText;
@@ -43,6 +44,7 @@ final class PickerTarget {
     final ServerCapabilities localAuth;
     final boolean showLocalActions;
     final boolean localAvailable;
+    private final String localProviderName;
     final AccountActions localActions;
     final boolean canEditServerLogin;
     private ServerLoginBinding serverLogin;
@@ -80,10 +82,9 @@ final class PickerTarget {
         ServerCapabilities ping = server == null ? null : ((IServerDataExt) server).getWawelCapabilities();
         showLocalActions = showLocalControls() && ping != null && ping.isWawelAuthAdvertised();
         localAvailable = AccountNavigator.localAuthAvailable(localAuth);
-        ClientProvider existing = showLocalActions && localAvailable && client != null
-            ? client.getLocalAuthProviderResolver()
-                .findExisting(localAuth)
-            : null;
+        ClientProvider existing = localAvailable && client != null ? client.getLocalAuthProviderResolver()
+            .findExisting(localAuth) : null;
+        localProviderName = existing == null ? null : existing.getName();
         localActions = showLocalActions && localAvailable && client != null
             ? AccountActionPolicy.forServer(localAuth, existing)
             : AccountActions.UNSUPPORTED;
@@ -97,6 +98,13 @@ final class PickerTarget {
             }
         }
         picker = new AccountPicker(target, binding(manager), rows);
+    }
+
+    String accountLabel(Row row, int width) {
+        String name = GuiText.ellipsizeToPixelWidth(row.name == null ? "?" : row.name, width);
+        return row.isLocalTo(localProviderName)
+            ? EnumChatFormatting.LIGHT_PURPLE.toString() + EnumChatFormatting.ITALIC + name
+            : name;
     }
 
     String serverLoginLabel() {

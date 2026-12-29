@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -129,12 +131,25 @@ public final class FactorClient {
             JsonObject response = request("confirm", null, code);
             ticket = null;
             accounts.expireFactorSession(id, session);
-            String[] codes = new String[8];
-            for (int i = 0; i < codes.length; i++) codes[i] = response.getAsJsonArray("recoveryCodes")
-                .get(i)
-                .getAsString();
-            return codes;
+            return recoveryCodes(response.get("recoveryCodes"));
         });
+    }
+
+    // Only the eight single-line codes shown on screen may be copied together.
+    static String[] recoveryCodes(JsonElement value) throws IOException {
+        String error = "Unexpected recovery codes. Sign in again with your authenticator.";
+        if (value == null || !value.isJsonArray()) throw new IOException(error);
+        JsonArray entries = value.getAsJsonArray();
+        if (entries.size() != 8) throw new IOException(error);
+        String[] codes = new String[entries.size()];
+        for (int i = 0; i < codes.length; i++) {
+            JsonElement entry = entries.get(i);
+            if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive()
+                .isString()) throw new IOException(error);
+            codes[i] = entry.getAsString();
+            if (!codes[i].matches("[A-Za-z0-9_-]{22}")) throw new IOException(error);
+        }
+        return codes;
     }
 
     public CompletableFuture<Void> disable(String password, String code) {

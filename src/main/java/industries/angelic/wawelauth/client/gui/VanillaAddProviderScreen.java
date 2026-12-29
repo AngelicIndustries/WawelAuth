@@ -123,7 +123,7 @@ final class VanillaAddProviderScreen extends VanillaFormScreen {
             drawString(fontRendererObj, GuiText.tr("wawelauth.gui.common.fingerprint"), left, top + 96, 0xAAAAAA);
             String fingerprint = review.fingerprint == null ? GuiText.tr("wawelauth.gui.add_provider.no_public_key")
                 : review.fingerprint;
-            fontRendererObj.drawSplitString(fingerprint, left, top + 110, formWidth, 0x80E8D8);
+            fontRendererObj.drawSplitString(fingerprint, left, top + 110, formWidth, 0xFFFFFF);
         }
         super.drawScreen(mouseX, mouseY, ticks);
         drawStatus(review == null ? 114 : 156, review == null ? 3 : 2, false, mouseX, mouseY);

@@ -453,13 +453,16 @@ wawelauth.config.skinlayers.enableRightPants=Right trouser leg
 wawelauth.config.skinlayers.enableRightSleeve=Right sleeve
 
 wawelauth.gui.factor.title=Two-step verification
-wawelauth.gui.factor.prompt=Authenticator or recovery code for %s at %s
+wawelauth.gui.factor.prompt=Authenticator or recovery code for %s
 wawelauth.gui.factor.optional=Authenticator or recovery code if enabled
 wawelauth.gui.factor.wait=Please wait…
 wawelauth.gui.factor.enable=Set up
 wawelauth.gui.factor.disable=Turn off
 wawelauth.gui.factor.confirm=Verify
 wawelauth.gui.factor.save=I saved the codes
+wawelauth.gui.factor.copy_key=Copy key
+wawelauth.gui.factor.copy_codes=Copy codes
+wawelauth.gui.factor.copy_failed=Copy failed
 wawelauth.gui.factor.off=Use an external authenticator. Password-only launchers will stop working. Setup signs out all sessions.
 wawelauth.gui.factor.on=Two-step verification is on. Turning it off signs out all sessions and deletes your recovery codes.
 wawelauth.gui.factor.code=Fresh authenticator or recovery code

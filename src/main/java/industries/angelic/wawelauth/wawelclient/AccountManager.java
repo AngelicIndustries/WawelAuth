@@ -818,7 +818,7 @@ public class AccountManager {
                 return verified(provider, username, response);
             String ticket = FactorClient.ticket(provider, response);
             String origin = FactorClient.issuer(provider);
-            String prompt = GuiText.tr("wawelauth.gui.factor.prompt", username, origin);
+            String prompt = GuiText.tr("wawelauth.gui.factor.prompt", username) + "\n" + origin;
             return LoginStep.prompt(prompt, (value, progress) -> schedule(() -> {
                 checkProvider(provider);
                 JsonObject answer = new JsonObject();

@@ -44,11 +44,14 @@ public final class LoginDialog {
 
         final PasswordInputWidget password = new PasswordInputWidget().applyWawelAuthStyle();
         final PasswordInputWidget answer = new PasswordInputWidget().applyWawelAuthStyle();
+        private final FormStatus detail = new FormStatus();
         private LoginFlow.Input input;
 
         @Override
         public void prompt(String message, LoginFlow.Input request) {
-            super.text(message, AccountForm.Tone.PROGRESS);
+            String[] lines = message.split("\n", 2);
+            super.text(lines[0], AccountForm.Tone.PROGRESS);
+            detail.text(lines.length > 1 ? lines[1] : "", AccountForm.Tone.PROGRESS);
             password.setPasswordHidden(true)
                 .setText("");
             input = request;
@@ -62,6 +65,7 @@ public final class LoginDialog {
         public void text(String message, AccountForm.Tone tone) {
             if (input != null) {
                 input = null;
+                detail.text("", AccountForm.Tone.PROGRESS);
                 answer.setText("")
                     .onEnterPressed(null);
             }
@@ -228,7 +232,11 @@ public final class LoginDialog {
                                     .setEnabledIf(widget -> status.input == null))
                             .child(
                                 status.widget(STATUS_MAX_WIDTH_PX)
-                                    .top(3)
+                                    .top(0)
+                                    .setEnabledIf(widget -> status.input != null))
+                            .child(
+                                status.detail.widget(STATUS_MAX_WIDTH_PX)
+                                    .top(12)
                                     .setEnabledIf(widget -> status.input != null))
                             .child(
                                 status.answer.setMaxLength(128)

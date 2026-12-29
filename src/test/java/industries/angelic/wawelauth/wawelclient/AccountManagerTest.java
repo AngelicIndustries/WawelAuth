@@ -21,8 +21,10 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 
 import industries.angelic.wawelauth.client.auth.AccountForm;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
@@ -434,6 +436,25 @@ public class AccountManagerTest {
         Assert.assertThrows(
             IOException.class,
             () -> new YggdrasilHttpClient().postJson(provider, provider.authUrl("/factor/complete"), challenge()));
+    }
+
+    private static JsonArray recoveryCodes() {
+        JsonArray codes = new JsonArray();
+        for (int i = 0; i < 8; i++) codes.add(new JsonPrimitive("Fixture_0123456789-ab" + i));
+        return codes;
+    }
+
+    @Test
+    public void recoveryCodesPreserveOrderAndRejectExtraLines() throws Exception {
+        JsonArray codes = recoveryCodes();
+        String[] result = FactorClient.recoveryCodes(codes);
+        Assert.assertEquals("Fixture_0123456789-ab0", result[0]);
+        Assert.assertEquals("Fixture_0123456789-ab7", result[7]);
+        codes.add(new JsonPrimitive("Fixture_0123456789-ab8"));
+        Assert.assertThrows(IOException.class, () -> FactorClient.recoveryCodes(codes));
+        JsonArray multiline = new JsonArray();
+        for (String code : result) multiline.add(new JsonPrimitive(code.replace('_', '\n')));
+        Assert.assertThrows(IOException.class, () -> FactorClient.recoveryCodes(multiline));
     }
 
     @Test
@@ -867,8 +888,9 @@ public class AccountManagerTest {
                     TICKET,
                     body.get("challenge")
                         .getAsString());
-                return new JsonParser().parse("{recoveryCodes:[1,2,3,4,5,6,7,8]}")
-                    .getAsJsonObject();
+                JsonObject result = new JsonObject();
+                result.add("recoveryCodes", recoveryCodes());
+                return result;
             }
             if (url.endsWith("/validate")) {
                 if (validationStatus == 204) return null;
