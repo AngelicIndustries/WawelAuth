@@ -10,7 +10,10 @@ from dedicated import install_probe, prepare_probe
 from forge import FORGE_1614, arguments, read, require, run, wait
 from server_names import paired_servers
 
-BAUBLES = "77949d2141af0c28871d6dbf3ee58ae28f4f5b1c2de545afc7f197732da428f4"
+BAUBLES = {
+    "78708c2967bd89edc4135b424dd1212d2efea88c7142aad7fb9b627499b387d3": "2.2.30-GTNH",
+    "77949d2141af0c28871d6dbf3ee58ae28f4f5b1c2de545afc7f197732da428f4": "2.3.2-GTNH",
+}
 MARKER = {LOCAL: "diamond", OTHER: "emerald"}
 FIXED = "shared=false follows=true intact=true rebound=owner"
 NATIVE = "shared=true follows=false intact=false rebound=namesake"
@@ -98,7 +101,7 @@ if __name__ == "__main__":
     parser.add_argument("--wa-disabled", action="store_true", help="native control for --cache-only")
     parser.set_defaults(mode="baubles", scores=None)
     options = parser.parse_args()
-    require(hashlib.sha256(options.baubles.read_bytes()).hexdigest() == BAUBLES, "expected BaublesExpanded 2.3.2")
+    require(hashlib.sha256(options.baubles.read_bytes()).hexdigest() in BAUBLES, "expected BaublesExpanded 2.2.30 or 2.3.2")
     options.extra_mods = (options.baubles,)
     require(options.server == "forge", "the Baubles probe requires Forge 1614")
     if options.dependencies:

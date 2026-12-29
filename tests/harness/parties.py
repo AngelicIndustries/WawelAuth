@@ -9,7 +9,10 @@ from forge import CRUCIBLE, arguments, client, read, require, run, wait
 from server_names import join_twins, paired_servers
 
 NAME = "WawelTwinWWWWW"
-BQ_SHA256 = "55cd922dd82b58870aee886135316ad76c485fa28555a65e00b6bda9f7d140b2"
+BQ_SHA256 = {
+    "6a82e56ae46ff961005fd53c0741f265a95365e88afddc2f49d4c72fde49a38e": "3.8.96-GTNH",
+    "55cd922dd82b58870aee886135316ad76c485fa28555a65e00b6bda9f7d140b2": "3.10.1-GTNH",
+}
 
 
 def expect(c, action, wanted):
@@ -107,7 +110,7 @@ def check_permissions(log, separate):
 
 def replay(root, args, first, dist):
     primary, other = paired_servers(root, args, first, dist)
-    shutil.copyfile(args.better_questing, primary.root / "mods/BetterQuesting-3.10.1-GTNH.jar")
+    shutil.copyfile(args.better_questing, primary.root / "mods" / args.better_questing.name)
     if dist == CRUCIBLE:
         configure_crucible(primary, args.per_root_gtnhlib)
     with other.running(1), primary.running(1), client(root / "second", args) as second:
@@ -128,8 +131,9 @@ if __name__ == "__main__":
                         help="test a Crucible server GTNHLib candidate with one Bukkit permission per command")
     parser.set_defaults(mode="parties", scores=None)
     options = parser.parse_args()
-    require(hashlib.sha256(options.better_questing.read_bytes()).hexdigest() == BQ_SHA256,
-            "expected Better Questing 3.10.1-GTNH")
+    version = BQ_SHA256.get(hashlib.sha256(options.better_questing.read_bytes()).hexdigest())
+    require(version, "expected a pinned Better Questing release")
+    print("Better Questing", version)
     if options.per_root_gtnhlib:
         require(options.server == "crucible" and options.per_root_gtnhlib.is_file(),
                 "--per-root-gtnhlib requires a server jar and --server crucible")

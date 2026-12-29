@@ -10,7 +10,7 @@ public enum TargetMod implements ITargetMod {
     BAUBLES_CLASSIC(new TargetModBuilder().setTargetClass("baubles.common.Baubles")
         .testModVersion("Baubles", "1.0.1.10")),
     BAUBLES_EXPANDED(new TargetModBuilder().setTargetClass("baubles.common.Baubles")
-        .testModVersion("Baubles", "2.3.2-GTNH")),
+        .testModVersion("Baubles", version -> "2.2.30-GTNH".equals(version) || "2.3.2-GTNH".equals(version))),
     /** Found by class too, as some builds use the mod ID BetterQuesting. */
     BETTER_QUESTING(new TargetModBuilder().setModId("betterquesting")
         .setTargetClass("betterquesting.network.handlers.NetNameSync")),
@@ -41,7 +41,11 @@ public enum TargetMod implements ITargetMod {
     THAUMCRAFT(new TargetModBuilder().setTargetClass("thaumcraft.common.Thaumcraft")
         .testModVersion("Thaumcraft", "4.2.3.5")),
     TWILIGHT_KEEPING(new TargetModBuilder().setTargetClass("twilightforest.TwilightForestMod")
-        .testModVersion("TwilightForest", version -> "2.8.8".equals(version) || "2.8.10".equals(version)));
+        .testModVersion(
+            "TwilightForest",
+            version -> "2.7.47".equals(version) || "2.8.8".equals(version) || "2.8.10".equals(version))),
+    TWILIGHT_KEEPING_2747(new TargetModBuilder().setTargetClass("twilightforest.TwilightForestMod")
+        .testModVersion("TwilightForest", "2.7.47"));
 
     private final TargetModBuilder builder;
 

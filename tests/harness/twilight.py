@@ -4,18 +4,19 @@ from pathlib import Path
 import shutil
 import tempfile
 
+from baubles import BAUBLES
 from dedicated import prepare_probe
 from forge import FORGE_1614, arguments, read, require, wait
 
 BUILDS = {
+    "958d07dbcb66958700eb4acd3a31b5119cccdb5dbf90850a964f51017c0c3130": "2.7.47",
     "5e7fdba10ad0528b16f5a575c3cf57b6059da1e52b36a762f4f5542c20f7f451": "2.8.8",
     "b7c62d06bfb20f6a91199ecdc7df5229329304712bb9efa4ad8884811c1e4b29": "2.8.10",
 }
 UNSUPPORTED = "84eb70c61c8e73e2dc7c5e5a332789f379ed1b31bf70b51f25146affb182a818"
-BAUBLES = "77949d2141af0c28871d6dbf3ee58ae28f4f5b1c2de545afc7f197732da428f4"
 
 
-def expected(step, disabled):
+def expected(step, disabled, version):
     # Triples cover namesake, renamed owner, repeat. Each pair is main inventory and equipment.
     if step == "bare":
         return "bare reuse=10/00/00" if disabled else "bare reuse=00/10/00"
@@ -23,6 +24,9 @@ def expected(step, disabled):
         reuse = "11/00/00" if disabled else "00/11/00"
         unrelated = "01/00/00" if disabled else "00/11/00"
         logout = "01/00/00" if disabled else "00/01/00"
+        if disabled and version == "2.7.47":
+            # The old name receives the equipment before the effect dereferences a missing main inventory.
+            unrelated = logout = "01NPE/00/00"
         cache = "1/0" if disabled else "0/1"
         return f"death distinct=00/11/00 reuse={reuse} unrelated={unrelated} logout={logout} cache={cache}"
     saved = "1/0" if disabled else "0/1"
@@ -55,10 +59,10 @@ def replay(args):
         version = "2.7.45 (unpatched control)"
     else:
         version = BUILDS.get(digest)
-        require(version, "expected Twilight Forest 2.8.8 or 2.8.10")
+        require(version, "expected a pinned Twilight Forest release")
     jars = [args.twilight]
     if args.baubles:
-        require(hashlib.sha256(args.baubles.read_bytes()).hexdigest() == BAUBLES, "expected BaublesExpanded 2.3.2")
+        require(hashlib.sha256(args.baubles.read_bytes()).hexdigest() in BAUBLES, "expected a pinned BaublesExpanded release")
         jars.append(args.baubles)
     with tempfile.TemporaryDirectory(prefix="wa-charm-") as tmp:
         root = Path(tmp).resolve()
@@ -72,7 +76,7 @@ def replay(args):
             with server.running(generation):
                 found = wait(lambda: read(result), "charm result", server.process, 10)
                 print("Twilight Forest", version, found)
-                wanted = expected(step, args.wa_disabled or args.version_control)
+                wanted = expected(step, args.wa_disabled or args.version_control, version)
                 require(found == wanted, "expected " + wanted)
             if step == "death":
                 legacy = saved_files(server.root, args.wa_disabled)

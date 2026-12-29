@@ -9,8 +9,10 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
+import classic_saves
 import forge
 
 
@@ -92,6 +94,19 @@ class FixtureTest(unittest.TestCase):
             self.assertIs(config["wawelAuthEnabled"], mode == "local")
             self.assertIs(config["enableLocalAuth"], mode == "local")
             self.assertEqual(config["registration"]["policy"], policy)
+
+    def test_pack_replay_checks_space_and_archive_before_extraction(self):
+        archive = self.root / "server.zip"
+        with zipfile.ZipFile(archive, "w") as pack:
+            pack.writestr("mods/example.jar", "example")
+        args = Namespace(gtnh=archive)
+        with patch("classic_saves.shutil.disk_usage", return_value=Namespace(free=17 * 1024**3)):
+            with self.assertRaisesRegex(RuntimeError, "12 GiB free"):
+                classic_saves.prepare(self.root, args)
+        with patch("classic_saves.shutil.disk_usage", return_value=Namespace(free=18 * 1024**3)):
+            with self.assertRaisesRegex(RuntimeError, "GTNH 2.9.3"):
+                classic_saves.prepare(self.root, args)
+        self.assertFalse((self.root / "pack").exists())
 
     def test_admission_uses_the_server_event(self):
         record = "WaAlpha[/127.0.0.1:51004] logged in with entity id 23 at ([world] 90, 4, 85)"

@@ -247,6 +247,40 @@ public class LegacyNameMigrationTest {
     }
 
     @Test
+    public void researchConflictsAreReportedSeparatelyFromEquipment() throws Exception {
+        approve(prepareReview());
+        assertEquals(second, open().find("Jack_2").id);
+        equipment("Jack_2.baub");
+        equipment("Jack_2.thaum");
+        equipment("Jack_2.thaumback");
+        equipment(second + ".thaumback");
+        JsonArray groups = previewEquipment().getAsJsonArray("legacy");
+        assertEquals(2, groups.size());
+        assertEquals(
+            0,
+            groups.get(0)
+                .getAsJsonObject()
+                .getAsJsonArray("existingUuidFiles")
+                .size());
+        JsonObject research = groups.get(1)
+            .getAsJsonObject();
+        assertEquals(
+            2,
+            research.getAsJsonArray("files")
+                .size());
+        assertEquals(
+            second.toString(),
+            research.getAsJsonArray("candidates")
+                .get(0)
+                .getAsString());
+        assertEquals(
+            second + ".thaumback",
+            research.getAsJsonArray("existingUuidFiles")
+                .get(0)
+                .getAsString());
+    }
+
+    @Test
     public void equipmentPreviewUsesBothImportedNamesAndRefreshesAfterRemoval() throws Exception {
         approve(prepareReview());
         assertEquals(second, open().find("Jack_2").id);

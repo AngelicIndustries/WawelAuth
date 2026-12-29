@@ -59,6 +59,7 @@ final class LegacyEquipmentReview {
             if (files == null) throw new IOException("Cannot list equipment in " + dir);
             collect(files, ".baub", report);
             collect(files, ".tf", report);
+            collect(files, ".thaum", report);
         }
         File output = new File(stateDir, "server-equipment-review.json");
         JsonConfigIO.saveChecked(output, report);

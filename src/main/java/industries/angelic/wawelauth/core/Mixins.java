@@ -149,6 +149,10 @@ public enum Mixins implements IMixins {
             "twilightforest.MixinTFEventListener",
             "twilightforest.MixinTFPlayerHandler",
             "twilightforest.MixinTFBaublesIntegration")),
+    TWILIGHT_KEEPING_2747(
+        new MixinBuilder("Finish equipment-only respawns on Twilight Forest 2.7.47").setPhase(Phase.LATE)
+            .addRequiredMod(TargetMod.TWILIGHT_KEEPING_2747)
+            .addServerMixins("twilightforest.MixinTFRespawnEffect")),
     DIMENSIONAL_DOORS(new MixinBuilder("name@provider in Dimensional Doors' /dd-tp").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.DIMENSIONAL_DOORS)
         .addServerMixins("dimdoors.MixinCommandTeleportPlayer")),

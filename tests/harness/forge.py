@@ -198,6 +198,8 @@ def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, r
 class Server:
     def __init__(self, root, java, port, mode, distribution=FORGE_1614):
         self.distribution = distribution
+        self.jvm_args = ("-Xmx1024m",)
+        self.start_timeout = 100
         self.profiles = {}
         self.mode = mode
         self.expected_ping = "local" if mode == "local" else "stock"
@@ -221,7 +223,7 @@ class Server:
         self.log = self.root / f"{dist.name.lower()}-{generation}.log"
         env = environment(self.root)
         preflight(self.root, self.root)
-        cmd = [self.java, "-Xmx1024m", "-Duser.home=" + env["HOME"], "-Djava.io.tmpdir=" + env["TMPDIR"],
+        cmd = [self.java, *self.jvm_args, "-Duser.home=" + env["HOME"], "-Djava.io.tmpdir=" + env["TMPDIR"],
                "-jar", dist.jar, *dist.flags]
         with self.log.open("w") as out:
             self.process = subprocess.Popen(cmd, cwd=self.root, env=env, start_new_session=True,
@@ -241,7 +243,7 @@ class Server:
     def running(self, generation):
         dist = self.distribution
         with self.launch(generation):
-            wait(lambda: 'Done (' in read(self.log), dist.name + " readiness", self.process, 100)
+            wait(lambda: 'Done (' in read(self.log), dist.name + " readiness", self.process, self.start_timeout)
             dist.check_start(read(self.log), self.port)
             if self.mode == "disabled":
                 wait(lambda: "Wawel Auth's server module is off" in read(self.log), "disabled WA", self.process)

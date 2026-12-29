@@ -197,6 +197,7 @@ The original `collisions.py` tests an existing config without `uniquePlayerNames
 ## Better Questing parties and GTNHLib teams
 
 Use the Forge or Crucible arguments above and set `BQ_JAR` to the
+Better Questing 3.8.96-GTNH or
 [Better Questing 3.10.1-GTNH release jar](https://nexus.gtnewhorizons.com/repository/public/com/github/GTNewHorizons/BetterQuesting/3.10.1-GTNH/BetterQuesting-3.10.1-GTNH.jar).
 The runner checks its SHA-256 and requires McHarness with `WawelParties.java`.
 
@@ -243,7 +244,7 @@ Only the missing-provider case runs through `/ban-ip`.
 Use the Forge arguments and McHarness with `probe/server/GraveProbe.java`.
 Set `DEPS` to a directory with one production jar each for GTNHLib,
 ModularUI 2 and UniMixins. The runner checks the OpenBlocks and OpenModsLib
-jar digests. Run once per OpenBlocks build (1.12.22-GTNH or 1.13.6-GTNH)
+jar digests. Run once per OpenBlocks build (1.12.22, 1.12.26 or 1.13.6 GTNH)
 with OpenModsLib 0.10.15.
 
 ```sh
@@ -264,7 +265,8 @@ Only the temporary server changes versions.
 
 Use the same Forge arguments and `DEPS` as for graves, with McHarness
 `probe/server/KeepingProbe.java`. The runner checks the release jars for
-Twilight Forest 2.8.8 or 2.8.10 and optionally BaublesExpanded 2.3.2-GTNH.
+Twilight Forest 2.7.47, 2.8.8 or 2.8.10. For equipment tests pair 2.7.47
+with BaublesExpanded 2.2.30-GTNH and the newer builds with 2.3.2-GTNH.
 
 ```sh
 python3 -Bu tests/harness/twilight.py "$@" --dependencies "$DEPS" \
@@ -275,8 +277,10 @@ The probe calls Twilight Forest's event handlers with Forge fake players.
 Each triple checks a different UUID, the owner and a repeat respawn. Each
 pair tracks a diamond and an equipped Charm of Life. After a name change
 expect `reuse=00/11/00`. Another player's logout must leave both items
-intact. The owner's logout clears the pending main inventory in both
-releases, so expect `logout=00/01/00`.
+intact. The owner's logout clears the pending main inventory, so expect
+`logout=00/01/00`. With WA disabled, 2.7.47 restores equipment to the old
+name and throws while displaying the charm effect (`01NPE`). The probe
+accepts this exception only in that control at the known call site.
 
 The restart checks saved equipment separately, using primary and backup
 files and valid name-only records. Omit `--baubles` to test just the diamond
@@ -287,7 +291,7 @@ name-based transfer on this unsupported build.
 
 ## BaublesExpanded equipment
 
-Use Forge 1614, the BaublesExpanded 2.3.2-GTNH release and McHarness with
+Use Forge 1614, BaublesExpanded 2.2.30-GTNH or 2.3.2-GTNH and McHarness with
 `probe/server/BaublesProbe.java` and the `equipment` client query.
 
 ```sh
@@ -327,6 +331,25 @@ an existing UUID pair, a pre-1.7.10 file and backup-only recovery. WA must
 leave the UUID pair and old name-only files intact. The stock controls
 expect conversion to names and deletion of the UUID originals. No clients
 or real accounts participate.
+
+### GTNH 2.9.3 server
+
+Repeat the save test with the [Java 8 server archive](https://downloads.gtnewhorizons.com/ServerPacks/GT_New_Horizons_2.9.3_Server_Java_8.zip).
+Allow 18 GiB free on the temporary filesystem and a 6 GiB Java heap.
+
+```sh
+set -- --mcharness ../McHarness --runtime "$FORGE_RUNTIME" --java "$JAVA8_HOME/bin/java" \
+  --wa "$WA" --angel "$ANGEL" --gtnh "$SERVER_ZIP"
+python3 -Bu tests/harness/classic_saves.py "$@"
+python3 -Bu tests/harness/classic_saves.py "$@" --wa-disabled --reproduce
+```
+
+The runner verifies the archive digest, extracts `mods`, `config` and
+`serverutilities`, and uses the harness's loopback Forge server and flat
+world. It disables Spark's background profiler. The optional flag
+`--dependencies "$DEPS"` supplies a sibling FalsePattern cache only. Both starts
+must show Salis Arcana and WA transforming the same Thaumcraft handler
+and WA transforming BaublesExpanded. This test covers server saves only.
 
 ## Cleanup and limits
 
