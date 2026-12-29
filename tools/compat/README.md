@@ -38,12 +38,17 @@ the exit status before using a report. A scan with errors cannot be a baseline.
 `Forge1710.java` lists MCP and SRG signatures. `Origins.java` and `Flows.java`
 follow possible values through locals, branches, casts and selected conversions
 within one method. Map and set evidence names the backing field when visible.
-Calls through helpers, field round trips, reflection and other wrappers can
-hide flows. A comparison alone does not establish ownership.
+For same-class helpers returning `File`, the scanner follows one call into
+the matching overload and reports parameters reaching a `File` constructor.
+Other helpers, field round trips and reflection can hide flows. A comparison
+alone does not establish ownership. Run the offline fixture with
+`python3 -B tools/compat/test_scan.py` after caching the dependencies.
 
 `routes.txt` links a rule and caller to a related group in `Mixins.java` and
 a [game replay](../../tests/harness/README.md). Either link can stand alone.
 A replay without a linked patch can document an upstream issue. When a replay pins
 that mod, `matches` and `outside` compare its accepted hashes with the input.
-A dash means no comparison. Check the version selector in `TargetMod.java`
-and run the replay before claiming coverage. Scanning never enables a patch.
+A dash means no comparison. Forks sharing a caller can have separate routes
+with disjoint pins. An unknown digest then gets `outside` and no route.
+Check the version selector in `TargetMod.java` or `Mixins.java` and run the
+replay before claiming coverage. Scanning never enables a patch.

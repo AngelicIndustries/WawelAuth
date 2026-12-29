@@ -117,9 +117,18 @@ public enum Mixins implements IMixins {
         .addRequiredMod(TargetMod.OPENBLOCKS)
         .addRequiredMod(TargetMod.OPENBLOCKS_SNAPSHOT)
         .addServerMixins("openblocks.MixinGraveCallable")),
+    BAUBLES_CLASSIC(new MixinBuilder("Baubles 1.0.1.10 equipment and player files by UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.BAUBLES_CLASSIC)
+        .addServerMixins("baubles.MixinPlayerHandler", "baubles.MixinClassicPlayerFiles")),
     BAUBLES_EXPANDED(new MixinBuilder("Baubles equipment and player files by UUID").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.BAUBLES_EXPANDED)
-        .addServerMixins("baubles.MixinPlayerHandler", "baubles.MixinEventHandlerEntity")),
+        .addServerMixins(
+            "baubles.MixinPlayerHandler",
+            "baubles.MixinExpandedPlayerHandler",
+            "baubles.MixinEventHandlerEntity")),
+    THAUMCRAFT_SAVES(new MixinBuilder("Thaumcraft research files by UUID").setPhase(Phase.LATE)
+        .addRequiredMod(TargetMod.THAUMCRAFT)
+        .addServerMixins("thaumcraft.MixinPlayerFiles")),
     TWILIGHT_KEEPING(new MixinBuilder("Twilight Forest Charm of Keeping recovery by player ID").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.TWILIGHT_KEEPING)
         .addServerMixins(

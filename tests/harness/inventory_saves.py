@@ -2,13 +2,11 @@
 import argparse
 import hashlib
 from pathlib import Path
-import shutil
 import signal
-import socket
 import tempfile
 
-from dedicated import install_probe, prepare_probe
-from forge import FORGE_1614, HOST, Server, prepare_server, read, require, terminate, wait
+from dedicated import prepare_probe
+from forge import FORGE_1614, read, require, terminate, wait
 
 NEI = {
     "dfc653c7eec153fffa896d718b55af29fe68893bc324346951d2f79968bd3852": "1.0.4.102",
@@ -86,25 +84,14 @@ def replay(args):
     jars, probe, prefix, steps, version = fixture(args)
     with tempfile.TemporaryDirectory(prefix=prefix + "-save-") as tmp:
         root = Path(tmp).resolve()
+        server = prepare_probe(root, args, probe, jars)
         if args.wa:
-            server = prepare_probe(root, args, probe, jars)
             # ModularUI 2 refuses NEI 1.x. No client UI is needed on this dedicated server.
             if version and version.startswith("1."):
                 ui, = (server.root / "mods").glob("modularui2-*.jar")
                 ui.rename(root / ui.name)
             if not args.reproduce:
                 (server.root / "wa-nei-uuid").touch()
-        else:
-            with socket.socket() as sock:
-                sock.bind((HOST, 0))
-                port = sock.getsockname()[1]
-            server = Server(root / "primary", args.java, port, "stock")
-            mods = server.root / "mods"
-            prepare_server(args.runtime, server.root, port, mods, "stock")
-            mods.mkdir()
-            for jar in jars:
-                shutil.copyfile(jar, mods / jar.name)
-            install_probe(root, args, server, probe)
         legacy = None
         result = server.root / (prefix + "-result")
         for generation, (step, wanted) in enumerate(zip(("seed", "reload"), steps), 1):

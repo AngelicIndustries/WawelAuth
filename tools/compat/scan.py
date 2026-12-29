@@ -40,9 +40,10 @@ def routes():
         hashes = accepted_hashes(path, pin) if pin != "-" else None
         for method in methods.split(","):
             key = (rule, owner, method)
-            if key in result:
-                raise ValueError(f"Duplicate route {key}")
-            result[key] = (patch, runner, hashes)
+            choices = result.setdefault(key, [])
+            if any(not hashes or not pins or hashes & pins for _, _, pins in choices):
+                raise ValueError(f"Overlapping routes for {key}")
+            choices.append((patch, runner, hashes))
     return result
 
 
@@ -60,10 +61,15 @@ def inventory(root, java, offline):
     report = json.loads(subprocess.check_output([exe, str(java), root, *jars]))
     report.update(format=FORMAT, java=java)
     for site in report["sites"]:
-        link = links.get((site["rule"], site["owner"], site["method"]))
-        if link:
-            patch, runner, pins = link
+        choices = links.get((site["rule"], site["owner"], site["method"]))
+        if choices:
             digest = report["artifacts"][site["artifact"]]["sha256"]
+            if len(choices) > 1:
+                choices = [route for route in choices if digest in route[2]]
+                if not choices:
+                    site.update(pin="outside")
+                    continue
+            patch, runner, pins = choices[0]
             status = "-" if pins is None else "matches" if digest in pins else "outside"
             site.update(replay=runner, pin=status)
             if patch != "-":

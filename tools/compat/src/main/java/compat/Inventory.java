@@ -75,7 +75,7 @@ public final class Inventory {
                         artifact.classes++;
                         if (!path.equals(entry.getRealName())) artifact.versioned++;
                         collectModIds(node, artifact);
-                        for (var method : node.methods) inspect(name, entry.getRealName(), node.name, method);
+                        for (var method : node.methods) inspect(name, entry.getRealName(), node, method);
                     } catch (IOException | RuntimeException e) {
                         errors.add(name + "!" + entry.getRealName() + " " + e);
                     }
@@ -100,9 +100,10 @@ public final class Inventory {
         }
     }
 
-    private void inspect(String name, String entry, String owner, MethodNode method) {
+    private void inspect(String name, String entry, ClassNode node, MethodNode method) {
+        String owner = node.name;
         try {
-            var groups = new Flows().inspect(owner, method);
+            var groups = new Flows().inspect(node, method);
             if (groups.isEmpty()) return;
             // Re-encode just the caller so unrelated constant pool or debug changes do not move a site.
             var writer = new ClassWriter(0);

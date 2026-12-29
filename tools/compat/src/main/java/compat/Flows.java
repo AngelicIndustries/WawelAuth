@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -31,7 +32,7 @@ final class Flows {
     private final Map<AbstractInsnNode, String> sources = new HashMap<>();
     private final Set<AbstractInsnNode> used = new HashSet<>();
 
-    Map<String, Map<String, Integer>> inspect(String owner, MethodNode method) throws AnalyzerException {
+    Map<String, Map<String, Integer>> inspect(ClassNode owner, MethodNode method) throws AnalyzerException {
         boolean register = false;
         for (var insn : method.instructions) {
             if (!(insn instanceof MethodInsnNode call)) continue;
@@ -45,10 +46,10 @@ final class Flows {
             }
         }
         if (sources.isEmpty() && !register) return groups;
-        var frames = new Analyzer<>(new Origins()).analyze(owner, method);
+        var frames = new Analyzer<>(new Origins()).analyze(owner.name, method);
         for (int i = 0; i < frames.length; i++) {
             if (frames[i] != null && method.instructions.get(i) instanceof MethodInsnNode call) {
-                sink(call, frames[i]);
+                sink(owner, call, frames[i]);
             }
         }
         sources.forEach((insn, rule) -> {
@@ -57,7 +58,7 @@ final class Flows {
         return groups;
     }
 
-    private void sink(MethodInsnNode call, Frame<SourceValue> frame) {
+    private void sink(ClassNode owner, MethodInsnNode call, Frame<SourceValue> frame) throws AnalyzerException {
         // ASM stores one frame element per argument, including long and double.
         int first = frame.getStackSize() - Type.getArgumentTypes(call.desc).length;
         String match = Forge1710.match(call);
@@ -83,6 +84,10 @@ final class Flows {
             trace("nbt", call, frame, first + 1, first + 2);
         } else if (call.owner.equals("java/io/File") && call.name.equals("<init>")) {
             trace("file", call, frame, first, frame.getStackSize());
+        } else if (call.owner.equals(owner.name) && call.desc.endsWith(")Ljava/io/File;")) {
+            for (int arg : Origins.fileArguments(owner, call)) {
+                trace("file", call, frame, first + arg, first + arg + 1);
+            }
         } else if ((call.owner.equals("java/lang/String") || call.owner.equals("java/util/UUID")
                 || call.owner.equals("java/lang/Object")) && (call.name.equals("equals")
                 || call.name.equals("equalsIgnoreCase")) && call.getOpcode() != Opcodes.INVOKESTATIC) {

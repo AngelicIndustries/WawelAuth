@@ -7,6 +7,8 @@ import com.gtnewhorizon.gtnhmixins.builders.TargetModBuilder;
 public enum TargetMod implements ITargetMod {
 
     ARMORED_ARMS(new TargetModBuilder().setModId("armoredarms")),
+    BAUBLES_CLASSIC(new TargetModBuilder().setTargetClass("baubles.common.Baubles")
+        .testModVersion("Baubles", "1.0.1.10")),
     BAUBLES_EXPANDED(new TargetModBuilder().setTargetClass("baubles.common.Baubles")
         .testModVersion("Baubles", "2.3.2-GTNH")),
     /** Found by class too, as some builds use the mod ID BetterQuesting. */
@@ -30,6 +32,8 @@ public enum TargetMod implements ITargetMod {
     /** Found by class too, as some builds use the mod ID ServerUtilities. */
     SERVER_UTILITIES(new TargetModBuilder().setModId("serverutilities")
         .setTargetClass("serverutils.lib.data.Universe")),
+    THAUMCRAFT(new TargetModBuilder().setTargetClass("thaumcraft.common.Thaumcraft")
+        .testModVersion("Thaumcraft", "4.2.3.5")),
     TWILIGHT_KEEPING(new TargetModBuilder().setTargetClass("twilightforest.TwilightForestMod")
         .testModVersion("TwilightForest", version -> "2.8.8".equals(version) || "2.8.10".equals(version)));
 

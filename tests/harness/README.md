@@ -306,6 +306,28 @@ described under OpenBlocks. The probe tests clearing, replacing and
 rebinding inventories using Forge fake players. Add `--wa-disabled` to
 that command to check the original name-based behavior.
 
+## Stock Baubles and Thaumcraft
+
+Use Baubles 1.0.1.10, Thaumcraft 4.2.3.5 and McHarness with
+`probe/server/ClassicSaveProbe.java`. The two archives are pinned by hash.
+
+```sh
+set -- --mcharness ../McHarness --runtime "$FORGE_RUNTIME" \
+  --java "$JAVA8_HOME/bin/java" --baubles "$BAUBLES_JAR" --thaumcraft "$THAUMCRAFT_JAR"
+python3 -Bu tests/harness/classic_saves.py "$@" --reproduce
+set -- "$@" --wa "$WA" --angel "$ANGEL" --dependencies "$DEPS"
+python3 -Bu tests/harness/classic_saves.py "$@"
+python3 -Bu tests/harness/classic_saves.py "$@" --wa-disabled --reproduce
+```
+
+The dedicated Forge probe posts player load and save events with fake
+players. `R` means a Runic Ring in slot one and `N` means Nitor research.
+The second start checks the renamed owner, reuse of both original names,
+an existing UUID pair, a pre-1.7.10 file and backup-only recovery. WA must
+leave the UUID pair and old name-only files intact. The stock controls
+expect conversion to names and deletion of the UUID originals. No clients
+or real accounts participate.
+
 ## Cleanup and limits
 
 Each run gets a temporary McHarness root, game homes, databases, world, logs,

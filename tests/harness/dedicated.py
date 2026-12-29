@@ -6,8 +6,7 @@ import subprocess
 from forge import FORGE, HOST, Server, prepare_server
 
 
-def prepare_probe(root, args, probe, jars):
-    # Reuse Forge's private world setup without creating a client or copying a modpack.
+def link_dependencies(root, args):
     mods = root / "mods"
     mods.mkdir()
     sources = [args.wa, args.angel]
@@ -19,13 +18,21 @@ def prepare_probe(root, args, probe, jars):
     cache = args.dependencies.parent / "falsepattern"
     if cache.is_dir():
         (root / "falsepattern").symlink_to(cache, target_is_directory=True)
+
+
+def prepare_probe(root, args, probe, jars):
+    mode = "stock"
+    if args.wa:
+        link_dependencies(root, args)
+        mode = "disabled" if args.wa_disabled else "local"
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
-    mode = "disabled" if args.wa_disabled else "local"
     server = Server(root / "primary", args.java, port, mode)
-    prepare_server(args.runtime, server.root, port, mods, mode)
+    prepare_server(args.runtime, server.root, port, root / "mods", mode)
     target = server.root / "mods"
+    if mode == "stock":
+        target.mkdir()
     for mod in jars:
         shutil.copyfile(mod, target / mod.name)
     install_probe(root, args, server, probe)
