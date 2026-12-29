@@ -12,18 +12,22 @@ import time
 from cryptography.hazmat.primitives.hashes import SHA1
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 
+import https_fixture
 from dedicated import link_dependencies
 from forge import (CRUCIBLE, DISTRIBUTIONS, HOST, Server, arguments, bootstrap_crucible,
-                   check_crucible_libraries, prepare_server, read, require)
+                   check_crucible_libraries, prepare_server, read, require, wait)
 
 
-def scenario(server):
+def scenario(server, external_https):
     # Trust only the certificate created inside this fixture. Keep hostname checks enabled.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    issuer = f"https://{HOST}:{server.port}/auth"
+    host = https_fixture.SERVER_NAME if external_https else HOST
+    issuer = f"https://{host}:{server.port}/auth"
 
     def request(path, body=None, expected=200):
-        conn = http.client.HTTPSConnection(HOST, server.port, context=context, timeout=15)
+        conn = http.client.HTTPSConnection(host, server.port, context=context, timeout=15)
+        if external_https:
+            conn.sock = https_fixture.connect(context, server.port)
         try:
             conn.request("POST" if body else "GET", "/auth" + path, json.dumps(body) if body else None,
                          headers={"Content-Type": "application/json"})
@@ -41,8 +45,10 @@ def scenario(server):
     login = "/authserver/authenticate"
     user = dict(username="TestFixture", password=secrets.token_urlsafe())
     credentials = dict(**user, clientToken="fixture", wawelFactor=1, requestUser=True)
+    renew = https_fixture.install(server, context) if external_https else None
     with server.running(1):
-        context.load_verify_locations(cadata=(server.db.parent / "https-cert.der").read_bytes())
+        if not renew:
+            context.load_verify_locations(cadata=(server.db.parent / "https-cert.der").read_bytes())
         require(request("/")["meta"]["wawelauth"]["factorVersion"] == 1, "missing factor capability")
         request("/api/wawelauth/register", user)
         profile = request(login, credentials)
@@ -57,7 +63,18 @@ def scenario(server):
         require(len(recovery) == len(set(recovery)) == 8, "wrong recovery set")
         request("/authserver/validate", session, 403)
 
+        if renew:
+            renew()
+            server.console("wawelauth factors rotate")
+            wait(lambda: "Rotated factor key to " in read(server.log), "factor key rotation", server.process)
+            rotated, = server.db.parent.glob("wawel-factor-*.key")
+            require(rotated.stat().st_mode & 0o077 == 0, "rotated key permissions")
+            require((server.db.parent / "wawel-factor.key").is_file(), "old key was removed")
+
     with server.running(2):
+        if renew:
+            server.console("wawelauth factors status")
+            wait(lambda: "Factor key path: " + rotated.name in read(server.log), "active key after restart", server.process)
         request(login, user, 403)
         pending = request(login, credentials)
         require(pending["issuer"] == issuer and not {"accessToken", "selectedProfile"} & pending.keys(),
@@ -98,12 +115,16 @@ def replay(args):
         prepare_server(runtime, server.root, port, root / "mods", "local", dist)
         config = server.root / "config/wawelauth/server.json"
         settings = json.loads(read(config))
-        settings["publicBaseUrl"] = f"https://{HOST}:{port}"
+        host = https_fixture.SERVER_NAME if args.external_https else HOST
+        settings["publicBaseUrl"] = f"https://{host}:{port}"
+        if args.external_https:
+            settings.setdefault("http", {})["useExternalCertificate"] = True
         config.write_text(json.dumps(settings))
-        scenario(server)
+        scenario(server, args.external_https)
 
 
 if __name__ == "__main__":
     parser = arguments(__doc__)
     parser.add_argument("--dependencies", required=True, type=lambda value: Path(value).resolve(strict=True))
+    parser.add_argument("--external-https", action="store_true", help="renew the TLS chain and rotate the factor key")
     replay(parser.parse_args())

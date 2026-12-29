@@ -215,7 +215,7 @@ public class SqliteDatabase {
         }
     }
 
-    public void close() {
+    public synchronized void close() {
         if (connection != null) {
             try {
                 connection.close();
@@ -237,6 +237,12 @@ public class SqliteDatabase {
                     locked INTEGER NOT NULL DEFAULT 0,
                     preferred_language TEXT,
                     created_at INTEGER NOT NULL
+                )""");
+
+            stmt.execute("""
+                CREATE TABLE IF NOT EXISTS factor_key (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    key_id TEXT NOT NULL
                 )""");
 
             stmt.execute("""

@@ -11,6 +11,7 @@ import java.util.UUID;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
 
@@ -25,15 +26,17 @@ import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.data.WawelInvite;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.data.WawelUser;
+import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
 
 /**
  * Server command for WawelAuth administration.
  * <p>
- * Usage: /wawelauth &lt;register|invite|names|test&gt; ...
+ * Usage: /wawelauth &lt;register|invite|names|https|factors|test&gt; ...
  */
 public class CommandWawelAuth extends CommandBase {
 
-    private static final List<String> SUBCOMMANDS = Arrays.asList("register", "invite", "names", "test");
+    private static final List<String> SUBCOMMANDS = Arrays
+        .asList("register", "invite", "names", "https", "factors", "test");
     private static final List<String> INVITE_SUBCOMMANDS = Arrays.asList("create", "list", "delete", "purge");
     private static final String INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
     private static final SecureRandom INVITE_RANDOM = new SecureRandom();
@@ -45,7 +48,7 @@ public class CommandWawelAuth extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/wawelauth <register|invite|names|test> ...";
+        return "/wawelauth <register|invite|names|https|factors|test> ...";
     }
 
     @Override
@@ -76,6 +79,24 @@ public class CommandWawelAuth extends CommandBase {
                 } else {
                     sendError(sender, "Usage: /wawelauth names preview");
                 }
+            } else if ("https".equalsIgnoreCase(args[0]) || "factors".equalsIgnoreCase(args[0])) {
+                if (!(sender instanceof MinecraftServer)) {
+                    sendError(sender, "Run this command from the dedicated server console.");
+                } else if ("https".equalsIgnoreCase(args[0])) {
+                    if (args.length == 2 && "reload".equalsIgnoreCase(args[1])) {
+                        sendSuccess(
+                            sender,
+                            "Reloaded external HTTPS certificate SHA-256 " + HttpsContextProvider.reloadExternal());
+                    } else sendError(sender, "Usage: /wawelauth https reload");
+                } else if (args.length == 2 && "rotate".equalsIgnoreCase(args[1])) {
+                    WawelServer.instance()
+                        .rotateFactorKey();
+                } else if (args.length == 2 && "status".equalsIgnoreCase(args[1])) {
+                    sendSuccess(
+                        sender,
+                        "Factor key path: " + WawelServer.instance()
+                            .factorKeyName());
+                } else sendError(sender, "Usage: /wawelauth factors <status|rotate>");
             } else if ("test".equalsIgnoreCase(args[0])) {
                 handleTest(sender);
             } else {
@@ -280,6 +301,12 @@ public class CommandWawelAuth extends CommandBase {
     public List addTabCompletionOptions(ICommandSender sender, String[] args) {
         if (args.length == 1) {
             return getListOfStringsMatchingLastWord(args, SUBCOMMANDS.toArray(new String[0]));
+        }
+        if (args.length == 2 && "https".equalsIgnoreCase(args[0])) {
+            return getListOfStringsMatchingLastWord(args, "reload");
+        }
+        if (args.length == 2 && "factors".equalsIgnoreCase(args[0])) {
+            return getListOfStringsMatchingLastWord(args, "status", "rotate");
         }
         if (args.length == 2 && "names".equalsIgnoreCase(args[0])) {
             return getListOfStringsMatchingLastWord(args, "preview");

@@ -493,6 +493,9 @@ public class ServerConfig {
         }
 
         Http httpConfig = getHttp();
+        if (httpConfig.usesExternalCertificate() && !httpConfig.isHttpsEnabled()) {
+            throw new IllegalStateException("http.useExternalCertificate requires http.httpsEnabled.");
+        }
         if (httpConfig.getReadTimeoutSeconds() < 1) {
             throw new IllegalStateException("http.readTimeoutSeconds must be >= 1.");
         }
@@ -928,6 +931,9 @@ public class ServerConfig {
          */
         private boolean httpsEnabled = true;
 
+        /** Load operator-managed fullchain.pem and privkey.pem from config/wawelauth/https. */
+        private boolean useExternalCertificate;
+
         /**
          * Read timeout in seconds for HTTP connections. Prevents slowloris.
          */
@@ -949,6 +955,14 @@ public class ServerConfig {
 
         public void setHttpsEnabled(boolean httpsEnabled) {
             this.httpsEnabled = httpsEnabled;
+        }
+
+        public boolean usesExternalCertificate() {
+            return useExternalCertificate;
+        }
+
+        public void setUseExternalCertificate(boolean useExternalCertificate) {
+            this.useExternalCertificate = useExternalCertificate;
         }
 
         public int getReadTimeoutSeconds() {

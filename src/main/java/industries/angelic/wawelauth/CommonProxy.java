@@ -136,6 +136,7 @@ public class CommonProxy {
                 world,
                 event.getServer()
                     .getFile("."));
+            HttpsContextProvider.startMonitoring();
             event.registerServerCommand(new CommandWawelAuth());
         }
     }
@@ -143,6 +144,7 @@ public class CommonProxy {
     public void serverStopping(FMLServerStoppingEvent event) {
         HqmLegacyNames.clear();
         ServerTaskScheduler.clear();
+        HttpsContextProvider.shutdown();
         WawelServer.stop();
     }
 

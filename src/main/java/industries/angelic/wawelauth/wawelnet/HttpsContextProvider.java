@@ -18,13 +18,15 @@ import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
-import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.CertificateParsingException;
 import java.security.cert.X509Certificate;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
@@ -32,6 +34,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -72,33 +77,22 @@ public final class HttpsContextProvider {
     private static final char[] KEY_PASSWORD = "wawelauth-local-https".toCharArray();
     private static final long CERT_VALIDITY_MS = 10L * 365L * 24L * 60L * 60L * 1000L;
 
-    private static SSLContext cachedContext;
-    private static String cachedFingerprint;
+    // Handshakes keep using the published context while the monitor reads and validates a candidate.
+    private static volatile Active active;
+    private static ScheduledExecutorService monitor;
+    private static Instant nextFailureLog = Instant.MIN;
 
     private HttpsContextProvider() {}
 
     public static synchronized void prepareForStartup() {
-        ensureInitialized();
-    }
-
-    public static synchronized SSLEngine newServerEngine() {
-        ensureInitialized();
-        SSLEngine engine = cachedContext.createSSLEngine();
-        engine.setUseClientMode(false);
-        engine.setEnabledProtocols(filterSupportedProtocols(engine.getSupportedProtocols()));
-        return engine;
-    }
-
-    private static void ensureInitialized() {
+        if (active != null) return;
         try {
-            if (cachedContext == null) {
-                File stateDir = new File(Config.getConfigDir(), "data");
-                LoadedCertificate loaded = loadOrGenerate(stateDir);
-                cachedContext = buildContext(loaded.privateKey, loaded.certificate);
-                cachedFingerprint = sha256Fingerprint(loaded.certificate.getEncoded());
-                WawelAuth.LOG.info(
-                    "Same-port HTTPS enabled with self-signed certificate fingerprint SHA-256 {}",
-                    cachedFingerprint);
+            if (Config.server()
+                .getHttp()
+                .usesExternalCertificate()) {
+                install(loadExternal(null));
+            } else {
+                install(loadOrGenerate(new File(Config.getConfigDir(), "data")));
             }
         } catch (StartupQuery.AbortedException e) {
             throw e;
@@ -107,14 +101,124 @@ public final class HttpsContextProvider {
         }
     }
 
-    public static synchronized String getCertificateFingerprint() {
-        if (cachedFingerprint == null) {
-            newServerEngine();
-        }
-        return cachedFingerprint;
+    private static Active current() {
+        Active context = active;
+        if (context == null) throw new IllegalStateException("Same-port HTTPS is not active");
+        return context;
     }
 
-    private static LoadedCertificate loadOrGenerate(File stateDir) throws Exception {
+    public static SSLEngine newServerEngine() {
+        SSLEngine engine = current().context.createSSLEngine();
+        engine.setUseClientMode(false);
+        engine.setEnabledProtocols(filterSupportedProtocols(engine.getSupportedProtocols()));
+        return engine;
+    }
+
+    public static String getCertificateFingerprint() {
+        return current().fingerprint;
+    }
+
+    public static synchronized void startMonitoring() {
+        if (active == null || monitor != null) return;
+        ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "WawelAuth-HTTPS");
+            thread.setDaemon(true);
+            return thread;
+        });
+        monitor = worker;
+        int seconds = active.pemDigest == null ? 3600 : 10;
+        worker.scheduleWithFixedDelay(() -> {
+            synchronized (HttpsContextProvider.class) {
+                if (monitor == worker) checkCertificate(Instant.now());
+            }
+        }, seconds, seconds, TimeUnit.SECONDS);
+    }
+
+    public static synchronized void shutdown() {
+        if (monitor != null) monitor.shutdownNow();
+        monitor = null;
+        active = null;
+        nextFailureLog = Instant.MIN;
+    }
+
+    static synchronized void checkCertificate(Instant now) {
+        if (active == null) return;
+        if (active.pemDigest != null) {
+            try {
+                HttpsCertificate changed = loadExternal(active.pemDigest);
+                if (changed != null) install(changed);
+                nextFailureLog = Instant.MIN;
+            } catch (Exception e) {
+                if (!now.isBefore(nextFailureLog)) {
+                    WawelAuth.LOG.warn(
+                        "HTTPS reload failed ({}). Keeping the active certificate and retrying. Check fullchain.pem and privkey.pem.",
+                        e.getClass()
+                            .getSimpleName());
+                    nextFailureLog = now.plus(1, ChronoUnit.HOURS);
+                }
+            }
+        }
+        active.warnIfExpiring(now);
+    }
+
+    /** An explicit reload revalidates the files even when their contents have not changed. */
+    public static synchronized String reloadExternal() throws Exception {
+        if (active == null || active.pemDigest == null) throw new IllegalStateException("External HTTPS is not active");
+        HttpsCertificate loaded = loadExternal(null);
+        if (!Arrays.equals(active.pemDigest, loaded.pemDigest)) install(loaded);
+        nextFailureLog = Instant.MIN;
+        return active.fingerprint;
+    }
+
+    private static HttpsCertificate loadExternal(byte[] installedDigest) throws Exception {
+        URI origin = new URI(
+            Config.server()
+                .getPublicBaseUrl());
+        if (!"https".equalsIgnoreCase(origin.getScheme()) || origin.getHost() == null)
+            throw new IOException("External HTTPS requires an HTTPS publicBaseUrl");
+        HttpsCertificate loaded = HttpsCertificate
+            .readPem(new File(Config.getConfigDir(), "https").toPath(), installedDigest);
+        if (loaded == null) return null;
+        if (!containsSubjectAltName(loaded.chain[0].getSubjectAlternativeNames(), subjectAltName(origin.getHost())))
+            throw new IOException("External HTTPS certificate does not cover " + origin.getHost());
+        return loaded;
+    }
+
+    private static void install(HttpsCertificate loaded) throws Exception {
+        Active candidate = new Active(loaded);
+        active = candidate;
+        nextFailureLog = Instant.MIN;
+        WawelAuth.LOG.info(
+            "Same-port HTTPS enabled with {} certificate fingerprint SHA-256 {}",
+            loaded.pemDigest != null ? "external" : "self-signed",
+            candidate.fingerprint);
+        candidate.warnIfExpiring(Instant.now());
+    }
+
+    private static final class Active {
+
+        final SSLContext context;
+        final String fingerprint;
+        final byte[] pemDigest;
+        final CertificateExpiry expiry;
+
+        Active(HttpsCertificate loaded) throws Exception {
+            context = buildContext(loaded);
+            fingerprint = sha256Fingerprint(loaded.chain[0].getEncoded());
+            pemDigest = loaded.pemDigest;
+            Instant[] dates = new Instant[loaded.chain.length];
+            for (int i = 0; i < dates.length; i++) dates[i] = loaded.chain[i].getNotAfter()
+                .toInstant();
+            expiry = new CertificateExpiry(dates);
+        }
+
+        void warnIfExpiring(Instant now) {
+            String warning = expiry.warning(now);
+            if (warning != null) WawelAuth.LOG.warn(warning);
+        }
+    }
+
+    private static HttpsCertificate loadOrGenerate(File stateDir) throws Exception {
         if (!stateDir.exists() && !stateDir.mkdirs()) {
             throw new IOException("Failed to create state directory: " + stateDir);
         }
@@ -145,7 +249,7 @@ public final class HttpsContextProvider {
                     "Regenerated same-port HTTPS certificate with updated SANs. Previous certificate backup: {}",
                     backupDir.getAbsolutePath());
             }
-            return new LoadedCertificate(privateKey, certificate);
+            return new HttpsCertificate(privateKey, certificate);
         }
 
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
@@ -159,13 +263,13 @@ public final class HttpsContextProvider {
                 .getEncoded());
         writeCertificateAtomically(certFile, certificate.getEncoded());
         WawelAuth.LOG.info("Generated same-port HTTPS certificate in {}", stateDir.getAbsolutePath());
-        return new LoadedCertificate(pair.getPrivate(), certificate);
+        return new HttpsCertificate(pair.getPrivate(), certificate);
     }
 
-    private static SSLContext buildContext(PrivateKey privateKey, X509Certificate certificate) throws Exception {
+    private static SSLContext buildContext(HttpsCertificate loaded) throws Exception {
         KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
         keyStore.load(null, KEY_PASSWORD);
-        keyStore.setKeyEntry("wawelauth-https", privateKey, KEY_PASSWORD, new Certificate[] { certificate });
+        keyStore.setKeyEntry("wawelauth-https", loaded.privateKey, KEY_PASSWORD, loaded.chain);
 
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(keyStore, KEY_PASSWORD);
@@ -248,7 +352,7 @@ public final class HttpsContextProvider {
         return names;
     }
 
-    private static SubjectAltName subjectAltName(String host) {
+    static SubjectAltName subjectAltName(String host) {
         if (host == null) return null;
         String trimmed = host.trim();
         if (trimmed.isEmpty()) return null;
@@ -479,7 +583,7 @@ public final class HttpsContextProvider {
         return trimmed.toLowerCase(Locale.ROOT);
     }
 
-    private static final class SubjectAltName {
+    static final class SubjectAltName {
 
         final int type;
         final String value;
@@ -496,22 +600,20 @@ public final class HttpsContextProvider {
         }
 
         boolean matches(int otherType, String otherValue) {
-            return type == otherType && normalizedValue.equals(normalizeSubjectAltNameValue(otherType, otherValue));
+            if (type != otherType) return false;
+            if (type != GeneralName.dNSName)
+                return normalizedValue.equals(normalizeSubjectAltNameValue(otherType, otherValue));
+            // RFC 9525 section 6.3. Only a complete first DNS label can be a wildcard.
+            int dot = normalizedValue.indexOf('.');
+            if (otherValue.indexOf('*') < 0) return normalizedValue.equalsIgnoreCase(otherValue);
+            return dot > 0 && otherValue.startsWith("*.")
+                && otherValue.lastIndexOf('*') == 0
+                && otherValue.substring(1)
+                    .equalsIgnoreCase(normalizedValue.substring(dot));
         }
 
         String display() {
             return (type == GeneralName.iPAddress ? "IP:" : "DNS:") + value;
-        }
-    }
-
-    private static final class LoadedCertificate {
-
-        final PrivateKey privateKey;
-        final X509Certificate certificate;
-
-        LoadedCertificate(PrivateKey privateKey, X509Certificate certificate) {
-            this.privateKey = privateKey;
-            this.certificate = certificate;
         }
     }
 }

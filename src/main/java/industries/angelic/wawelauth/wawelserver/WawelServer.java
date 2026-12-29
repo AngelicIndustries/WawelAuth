@@ -6,6 +6,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import industries.angelic.wawelauth.Config;
@@ -57,6 +58,8 @@ public class WawelServer {
     private final PublicPageService publicPageService;
     private final ExecutorService httpWorkerPool;
     private final SessionService sessionService;
+    private final FactorStore factorStore;
+    private final AtomicBoolean rotatingFactorKey = new AtomicBoolean();
 
     private WawelServer(File stateDir, File world, File root) {
         WawelAuth.LOG.info("Starting Wawel Auth server module...");
@@ -121,6 +124,7 @@ public class WawelServer {
         // Services
         ProfileService profileService = new ProfileService(signer);
         RequestRateLimiter rateLimiter = new RequestRateLimiter();
+        factorStore = new FactorStore(database, stateDir.toPath());
         AuthService authService = new AuthService(
             userDAO,
             tokenDAO,
@@ -128,7 +132,7 @@ public class WawelServer {
             inviteDAO,
             profileService,
             rateLimiter,
-            new FactorService(database, stateDir.toPath(), config, userDAO, tokenDAO, java.time.Clock.systemUTC()),
+            new FactorService(database, factorStore, config, userDAO, tokenDAO, java.time.Clock.systemUTC()),
             config);
         FallbackProxyService fallbackProxyService = new FallbackProxyService(config);
         sessionService = new SessionService(tokenDAO, profileDAO, sessionDAO, profileService, fallbackProxyService);
@@ -209,6 +213,34 @@ public class WawelServer {
     static ServerNames names() {
         WawelServer server = instance();
         return server == null ? null : server.names;
+    }
+
+    String factorKeyName() {
+        return factorStore.activeKey()
+            .getFileName()
+            .toString();
+    }
+
+    void rotateFactorKey() {
+        if (!rotatingFactorKey.compareAndSet(false, true))
+            throw new IllegalStateException("Rotation already in progress");
+        try {
+            httpWorkerPool.execute(() -> {
+                try {
+                    factorStore.rotateKey();
+                    WawelAuth.LOG.info(
+                        "Rotated factor key to {}. Back up the new key and database. Previous key retained.",
+                        factorKeyName());
+                } catch (RuntimeException e) {
+                    WawelAuth.LOG.error("Factor key rotation failed. Check the active key and database.", e);
+                } finally {
+                    rotatingFactorKey.set(false);
+                }
+            });
+        } catch (RuntimeException e) {
+            rotatingFactorKey.set(false);
+            throw e;
+        }
     }
 
     String previewNames() throws java.io.IOException {

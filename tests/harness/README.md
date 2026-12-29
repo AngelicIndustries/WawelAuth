@@ -54,6 +54,13 @@ checks enrollment, session revocation, a restart, sign-in with an external
 authenticator, profile continuity and removal with a recovery code. It can
 take an extra 30 seconds for a fresh code. It also supports Crucible below.
 
+Add `--external-https` to use a temporary CA, intermediate and wildcard
+certificate. The connection stays on loopback and verifies `mc.wa.example.test`
+without changing DNS. The replay replaces the two PEM symlinks separately,
+checks that a partial renewal keeps the old leaf, and waits for automatic
+reload. It also checks expiry warnings, manual reload, factor key rotation,
+restart, sign-in and recovery. All keys stay in the disposable server tree.
+
 For an intercepted join, run `python3 -Bu tests/harness/forge.py "$@" --login-screen`.
 It checks vanilla login cancellation, binding and one admission after confirmation.
 

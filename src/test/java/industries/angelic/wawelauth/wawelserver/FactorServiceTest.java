@@ -104,7 +104,7 @@ public class FactorServiceTest {
         db.initialize();
         users = new SqliteUserDAO(db);
         tokens = new SqliteTokenDAO(db);
-        factors = new FactorService(db, state, config, users, tokens, clock);
+        factors = new FactorService(db, new FactorStore(db, state), config, users, tokens, clock);
         auth = new AuthService(
             users,
             tokens,
@@ -397,6 +397,70 @@ public class FactorServiceTest {
         call(auth::deleteAccount, true, "", "accessToken", token, "currentPassword", "changed", "code", code());
         assertNull(users.findByUuid(user));
         assertNull(new FactorStore(db, state).generation(user));
+    }
+
+    @Test
+    public void rotationPreservesUsedStepsAndRecoveryStateAcrossRestarts() throws Exception {
+        enable();
+        FactorStore store = new FactorStore(db, state);
+        Path original = store.activeKey();
+        byte[] before = Files.readAllBytes(original);
+        String generation = store.generation(user);
+        assertNotNull(complete(pending(), recovery));
+        store.rotateKey();
+        Path rotated = store.activeKey();
+        assertFalse(original.equals(rotated));
+        assertFalse(java.util.Arrays.equals(before, Files.readAllBytes(rotated)));
+        assertTrue(java.util.Arrays.equals(before, Files.readAllBytes(original)));
+        assertEquals(generation, store.generation(user));
+        restart();
+        store = new FactorStore(db, state);
+        assertEquals(rotated, store.activeKey());
+        assertThrows(NetException.class, () -> complete(pending(), code()));
+        assertThrows(NetException.class, () -> complete(pending(), recovery));
+        now = now.plusSeconds(30);
+        assertNotNull(complete(pending(), code()));
+        store.rotateKey();
+        assertFalse(rotated.equals(store.activeKey()));
+        now = now.plusSeconds(30);
+        assertNotNull(complete(pending(), code()));
+    }
+
+    @Test
+    public void failedRotationRollsBackReEncryption() throws Exception {
+        FactorStore store = new FactorStore(db, state);
+        assertThrows(IllegalStateException.class, store::rotateKey);
+        assertFalse(Files.exists(store.activeKey()));
+        enable();
+        Path original = store.activeKey();
+        db.execute(conn -> {
+            try (java.sql.Statement stmt = conn.createStatement()) {
+                stmt.execute(
+                    "CREATE TEMP TRIGGER fail_key BEFORE INSERT ON factor_key BEGIN SELECT RAISE(ABORT,'fixture'); END");
+            }
+        });
+        assertThrows(RuntimeException.class, store::rotateKey);
+        assertEquals(original, store.activeKey());
+        restart();
+        now = now.plusSeconds(30);
+        assertNotNull(complete(pending(), code()));
+    }
+
+    @Test
+    public void rotatedKeyCannotFallBackToAPreviousFile() throws Exception {
+        enable();
+        FactorStore store = new FactorStore(db, state);
+        Path original = store.activeKey();
+        store.rotateKey();
+        Path active = store.activeKey();
+        Files.move(active, state.resolve("backup.key"));
+        assertThrows(java.io.UncheckedIOException.class, store::rotateKey);
+        assertFalse(Files.exists(active));
+        Files.copy(original, active);
+        assertThrows(java.io.UncheckedIOException.class, store::rotateKey);
+        now = now.plusSeconds(30);
+        assertThrows(NetException.class, () -> complete(pending(), code()));
+        assertNotNull(complete(pending(), recovery));
     }
 
     @Test

@@ -1,10 +1,13 @@
 package industries.angelic.wawelauth.wawelserver;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -26,6 +29,7 @@ import org.bouncycastle.util.encoders.Base32;
 import com.eatthepath.otp.TimeBasedOneTimePasswordGenerator;
 
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
+import industries.angelic.wawelauth.wawelcore.util.HexUtil;
 import industries.angelic.wawelauth.wawelcore.util.OwnerOnlyFileIO;
 import industries.angelic.wawelauth.wawelnet.NetException;
 
@@ -39,11 +43,11 @@ final class FactorStore {
         "HmacSHA1");
 
     private final SqliteDatabase db;
-    private final Path keyFile;
+    private final Path state;
 
     FactorStore(SqliteDatabase db, Path state) {
         this.db = db;
-        this.keyFile = state.resolve("wawel-factor.key");
+        this.state = state;
     }
 
     static byte[] random(int length) {
@@ -64,34 +68,128 @@ final class FactorStore {
             rs -> rs.getString(1));
     }
 
-    private byte[] key(boolean create) throws IOException {
-        if (create && Files.notExists(keyFile, LinkOption.NOFOLLOW_LINKS)
-            && db.queryOne("SELECT COUNT(*) FROM user_factors", ps -> {}, rs -> rs.getLong(1)) == 0L) {
-            OwnerOnlyFileIO.writeNewOwnerOnly(keyFile.toFile(), random(32));
+    /** No row means an existing installation or the first enrollment. Never guess from directory order. */
+    private String activeKeyId() {
+        String id = db.queryOne("SELECT key_id FROM factor_key WHERE singleton=1", ps -> {}, rs -> rs.getString(1));
+        if (id != null && !id.matches("[a-f0-9]{64}")) throw new IllegalStateException("Invalid factor key identifier");
+        return id;
+    }
+
+    private Path keyFile(String id) {
+        return state.resolve(id == null ? "wawel-factor.key" : "wawel-factor-" + id + ".key");
+    }
+
+    Path activeKey() {
+        return keyFile(activeKeyId());
+    }
+
+    private static String keyId(byte[] key) throws GeneralSecurityException {
+        return HexUtil.bytesToHex(
+            MessageDigest.getInstance("SHA-256")
+                .digest(key));
+    }
+
+    private static void persist(Path file, byte[] key) throws IOException {
+        OwnerOnlyFileIO.writeNewOwnerOnly(file.toFile(), key);
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            channel.force(true);
         }
-        if (!Files.isRegularFile(keyFile, LinkOption.NOFOLLOW_LINKS) || Files.size(keyFile) != 32)
+        if (file.getFileSystem()
+            .supportedFileAttributeViews()
+            .contains("posix")) {
+            try (FileChannel directory = FileChannel.open(file.getParent(), StandardOpenOption.READ)) {
+                directory.force(true);
+            }
+        }
+    }
+
+    private SecretKeySpec key(boolean create) throws IOException, GeneralSecurityException {
+        String id = activeKeyId();
+        Path file = keyFile(id);
+        if (create && id == null
+            && Files.notExists(file, LinkOption.NOFOLLOW_LINKS)
+            && db.queryOne("SELECT COUNT(*) FROM user_factors", ps -> {}, rs -> rs.getLong(1)) == 0L) {
+            byte[] initial = random(32);
+            try {
+                persist(file, initial);
+            } finally {
+                Arrays.fill(initial, (byte) 0);
+            }
+        }
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) != 32)
             throw new IOException("Missing factor key");
-        return Files.readAllBytes(keyFile);
+        byte[] bytes = Files.readAllBytes(file);
+        try {
+            if (bytes.length != 32 || (id != null && !id.equals(keyId(bytes))))
+                throw new IOException("Wrong factor key");
+            return new SecretKeySpec(bytes, "AES");
+        } finally {
+            Arrays.fill(bytes, (byte) 0);
+        }
+    }
+
+    /** Publish the key reference and all re-encrypted rows in one commit. Keep the previous file for backups. */
+    void rotateKey() {
+        db.runInTransaction(() -> {
+            List<UUID> users = db
+                .queryList("SELECT user_uuid FROM user_factors", ps -> {}, rs -> UUID.fromString(rs.getString(1)));
+            if (users.isEmpty()) throw new IllegalStateException("No enrolled accounts");
+            byte[] replacement = random(32);
+            try {
+                SecretKeySpec previous = key(false);
+                SecretKeySpec next = new SecretKeySpec(replacement, "AES");
+                for (UUID user : users) reencrypt(user, previous, next);
+                String id = keyId(replacement);
+                db.executeUpdate(
+                    "INSERT OR REPLACE INTO factor_key(singleton,key_id) VALUES(1,?)",
+                    ps -> ps.setString(1, id));
+                // Force a new file before committing. A crash before commit leaves at most an unused file.
+                persist(keyFile(id), replacement);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } catch (GeneralSecurityException e) {
+                throw new IllegalStateException("Could not rotate the factor key", e);
+            } finally {
+                Arrays.fill(replacement, (byte) 0);
+            }
+        });
+    }
+
+    private void reencrypt(UUID user, SecretKeySpec previous, SecretKeySpec next) throws GeneralSecurityException {
+        String version = generation(user);
+        byte[] encrypted = encryptedSecret(user, version);
+        byte[] secret = crypt(user, version, encrypted, false, previous);
+        try {
+            byte[] updated = crypt(user, version, secret, true, next);
+            if (db.executeUpdate("UPDATE user_factors SET encrypted_secret=? WHERE user_uuid=?", ps -> {
+                ps.setBytes(1, updated);
+                ps.setString(2, user.toString());
+            }) != 1) throw new IllegalStateException("Missing enrollment");
+        } finally {
+            Arrays.fill(secret, (byte) 0);
+        }
     }
 
     private byte[] crypt(UUID user, String generation, byte[] data, boolean encrypt) {
         try {
-            byte[] nonce = encrypt ? random(12) : Arrays.copyOf(data, 12);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(
-                encrypt ? Cipher.ENCRYPT_MODE : Cipher.DECRYPT_MODE,
-                new SecretKeySpec(key(encrypt), "AES"),
-                new GCMParameterSpec(128, nonce));
-            cipher.updateAAD((user + "/" + generation).getBytes(StandardCharsets.US_ASCII));
-            if (!encrypt) return cipher.doFinal(data, 12, data.length - 12);
-            byte[] payload = new byte[12 + cipher.getOutputSize(data.length)];
-            System.arraycopy(nonce, 0, payload, 0, 12);
-            cipher.doFinal(data, 0, data.length, payload, 12);
-            return payload;
+            return crypt(user, generation, data, encrypt, key(encrypt));
         } catch (IOException | GeneralSecurityException e) {
             throw NetException
                 .serviceUnavailable("Authenticator unavailable. Check the server factor key or use recovery.");
         }
+    }
+
+    private static byte[] crypt(UUID user, String generation, byte[] data, boolean encrypt, SecretKeySpec key)
+        throws GeneralSecurityException {
+        byte[] nonce = encrypt ? random(12) : Arrays.copyOf(data, 12);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(encrypt ? Cipher.ENCRYPT_MODE : Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, nonce));
+        cipher.updateAAD((user + "/" + generation).getBytes(StandardCharsets.US_ASCII));
+        if (!encrypt) return cipher.doFinal(data, 12, data.length - 12);
+        byte[] payload = new byte[12 + cipher.getOutputSize(data.length)];
+        System.arraycopy(nonce, 0, payload, 0, 12);
+        cipher.doFinal(data, 0, data.length, payload, 12);
+        return payload;
     }
 
     private static long match(byte[] secret, String code, long now) {
@@ -162,12 +260,7 @@ final class FactorStore {
             if (removed != 1) throw invalidCode();
             return true;
         }
-        byte[] encrypted = db
-            .queryOne("SELECT encrypted_secret FROM user_factors WHERE user_uuid=? AND generation=?", ps -> {
-                ps.setString(1, user.toString());
-                ps.setString(2, generation);
-            }, rs -> rs.getBytes(1));
-        if (encrypted == null || encrypted.length != 48) throw invalidCode();
+        byte[] encrypted = encryptedSecret(user, generation);
         byte[] secret = crypt(user, generation, encrypted, false);
         long step;
         try {
@@ -181,6 +274,16 @@ final class FactorStore {
             ps.setLong(3, step);
         }) != 1) throw invalidCode();
         return false;
+    }
+
+    private byte[] encryptedSecret(UUID user, String generation) {
+        byte[] encrypted = db
+            .queryOne("SELECT encrypted_secret FROM user_factors WHERE user_uuid=? AND generation=?", ps -> {
+                ps.setString(1, user.toString());
+                ps.setString(2, generation);
+            }, rs -> rs.getBytes(1));
+        if (encrypted == null || encrypted.length != 48) throw invalidCode();
+        return encrypted;
     }
 
     void disable(UUID user) {

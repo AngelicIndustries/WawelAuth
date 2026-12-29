@@ -1,7 +1,6 @@
 package industries.angelic.wawelauth.wawelserver;
 
 import java.net.URI;
-import java.nio.file.Path;
 import java.time.Clock;
 import java.util.Arrays;
 import java.util.Collections;
@@ -62,9 +61,10 @@ final class FactorService {
     private final String issuer;
     private final RequestRateLimiter limits = new RequestRateLimiter();
 
-    FactorService(SqliteDatabase db, Path state, ServerConfig config, UserDAO users, TokenDAO tokens, Clock clock) {
+    FactorService(SqliteDatabase db, FactorStore store, ServerConfig config, UserDAO users, TokenDAO tokens,
+        Clock clock) {
         this.db = db;
-        this.store = new FactorStore(db, state);
+        this.store = store;
         this.tokens = tokens;
         this.users = users;
         this.clock = clock;
