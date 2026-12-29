@@ -95,7 +95,7 @@ final class LegacyPlayerFiles {
         return files;
     }
 
-    private static NBTTagCompound read(File file) throws IOException {
+    static NBTTagCompound read(File file) throws IOException {
         try (FileInputStream stream = new FileInputStream(file)) {
             return CompressedStreamTools.readCompressed(stream);
         } catch (IOException | RuntimeException e) {

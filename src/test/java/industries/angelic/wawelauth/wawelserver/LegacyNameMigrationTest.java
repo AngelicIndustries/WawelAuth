@@ -72,7 +72,8 @@ public class LegacyNameMigrationTest {
     }
 
     private ServerNames open() throws Exception {
-        return LegacyNameMigration.open(db, config, state, world, root.getRoot());
+        return LegacyNameMigration
+            .open(db, config, state, world, root.getRoot(), LegacyStorageNames.rules(false, false));
     }
 
     private void cachedTwins() throws Exception {
@@ -156,7 +157,8 @@ public class LegacyNameMigrationTest {
     public void previewDoesNotImportOrOverwriteEdits() throws Exception {
         cachedTwins();
         new SqliteUserListProviderBindingDAO(db).putProviderKey(JOINED_PLAYERS, first, "Alpha");
-        String message = LegacyNameMigration.preview(db, config, state, world, root.getRoot());
+        String message = LegacyNameMigration
+            .preview(db, config, state, world, root.getRoot(), LegacyStorageNames.rules(false, false));
         assertTrue(message.contains("1 player"));
         JsonObject plan = new JsonParser()
             .parse(new String(Files.readAllBytes(review.toPath()), StandardCharsets.UTF_8))
@@ -174,7 +176,7 @@ public class LegacyNameMigrationTest {
             .getAsJsonObject()
             .addProperty("name", "Reviewed");
         approve(plan);
-        LegacyNameMigration.preview(db, config, state, world, root.getRoot());
+        LegacyNameMigration.preview(db, config, state, world, root.getRoot(), LegacyStorageNames.rules(false, false));
         assertNull(new ServerNames(new SqliteServerNames(db)).find(first));
         assertEquals(first, open().find("Reviewed").id);
         assertFalse(review.exists());
@@ -189,7 +191,8 @@ public class LegacyNameMigrationTest {
     }
 
     private JsonObject previewEquipment() throws Exception {
-        String message = LegacyNameMigration.preview(db, config, state, world, root.getRoot());
+        String message = LegacyNameMigration
+            .preview(db, config, state, world, root.getRoot(), LegacyStorageNames.rules(false, false));
         assertTrue(message.contains("server-equipment-review.json"));
         File file = new File(state, "server-equipment-review.json");
         return new JsonParser().parse(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8))
@@ -445,6 +448,56 @@ public class LegacyNameMigrationTest {
     }
 
     @Test
+    public void sharedLegacyNameIsReviewedOnceAndStillHeldAfterRestart() throws Exception {
+        roster("Jack");
+        File frequencies = new File(root.newFolder("world", "RedstoneEther"), "fprop.dat");
+        Files.write(frequencies.toPath(), "17.owner=Jack".getBytes(StandardCharsets.UTF_8));
+        pending();
+        JsonObject report = readReview();
+        assertEquals(
+            1,
+            report.getAsJsonArray("legacyNames")
+                .size());
+        assertEquals(
+            "HQM, WR-CBE",
+            legacy(report, 0).get("source")
+                .getAsString());
+        report.addProperty("approved", true);
+        approve(report);
+        assertEquals("Jack_2", open().reserve(first, ALPHA, "Jack").entry.name);
+        assertEquals(Collections.singletonMap("Jack", "HQM, WR-CBE"), open().holds());
+        assertFalse(review.exists());
+    }
+
+    private ServerNames withStations() {
+        return LegacyNameMigration
+            .open(db, config, state, world, root.getRoot(), LegacyStorageNames.rules(false, true));
+    }
+
+    @Test
+    public void stationOwnerNeedsExplicitLinkBeforeADottedAssignment() throws Exception {
+        LegacyAccessNamesTest.station(new File(root.newFolder("world", "data"), "spacestation_4.dat"), "Jack");
+        cachedTwins();
+        new SqliteUserListProviderBindingDAO(db).putProviderKey(JOINED_PLAYERS, first, "Alpha");
+        withStations();
+        JsonObject report = readReview();
+        JsonObject player = report.getAsJsonArray("players")
+            .get(0)
+            .getAsJsonObject();
+        player.addProperty("name", "J.ack");
+        report.addProperty("approved", true);
+        approve(report);
+        assertThrows(IllegalStateException.class, () -> withStations().reserve(second, BETA, "Jack"));
+        legacy(report, 0).addProperty("uuid", first.toString());
+        approve(report);
+        assertEquals("J.ack", withStations().find(first).name);
+        ServerNames names = withStations();
+        assertNull(names.find("Jack"));
+        assertEquals("Jack_2", names.reserve(second, BETA, "Jack").entry.name);
+        assertFalse(review.exists());
+    }
+
+    @Test
     public void heldNamesStayUnavailableWithoutModDataAndCanBeReviewedAgain() throws Exception {
         cachedTwins();
         roster("Jack", "Jack_2");
@@ -473,7 +526,7 @@ public class LegacyNameMigrationTest {
                 .iterator()
                 .hasNext());
         assertEquals("jAcK_3", names.reserve(second, BETA, "jAcK").entry.name);
-        LegacyNameMigration.preview(db, config, state, world, root.getRoot());
+        LegacyNameMigration.preview(db, config, state, world, root.getRoot(), LegacyStorageNames.rules(false, false));
         assertEquals("Jack_3", open().reserve(first, ALPHA, "Jack").entry.name);
         report = readReview();
         JsonObject owner = legacy(report, 0);

@@ -89,7 +89,9 @@ public class WawelServer {
         // Database
         database = new SqliteDatabase(new File(stateDir, "wawelauth.db"));
         database.initialize();
-        names = config.isUniquePlayerNames() ? LegacyNameMigration.open(database, config, stateDir, world, root) : null;
+        names = config.isUniquePlayerNames()
+            ? LegacyNameMigration.open(database, config, stateDir, world, root, LegacyStorageNames.rules())
+            : null;
 
         warnAboutRefusedAddresses(config);
 
@@ -208,7 +210,7 @@ public class WawelServer {
     }
 
     String previewNames() throws java.io.IOException {
-        return LegacyNameMigration.preview(database, serverConfig, stateDir, world, root);
+        return LegacyNameMigration.preview(database, serverConfig, stateDir, world, root, LegacyStorageNames.rules());
     }
 
     public HttpRouter getRouter() {

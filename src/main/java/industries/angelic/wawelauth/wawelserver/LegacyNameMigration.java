@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 import com.google.gson.Gson;
 
@@ -70,6 +71,7 @@ final class LegacyNameMigration {
         String instructions = "Check each UUID and provider. Set original to the provider username and name to the unique server name. "
             + "For each legacyNames row, leave uuid, original and provider empty to reserve it. "
             + "To assign it, copy the verified UUID from players and set that player's name to the exact legacy spelling. "
+            + "For a Galacticraft station owner only, the assigned name may include dots removed from the saved spelling. "
             + "For owners absent from players, supply all three fields. "
             + "Resolve returning owners before they join. Even a suffixed assignment cannot be moved later. "
             + "Enable uniquePlayerNames, set approved to true and restart.";
@@ -86,9 +88,9 @@ final class LegacyNameMigration {
     private final ServerNames directory;
 
     /** Preview on the old policy. Never replace an operator's work or apply an approval to a live directory. */
-    static String preview(SqliteDatabase db, ServerConfig config, File stateDir, File world, File root)
-        throws IOException {
-        ServerNames directory = new ServerNames(new SqliteServerNames(db));
+    static String preview(SqliteDatabase db, ServerConfig config, File stateDir, File world, File root,
+        UnaryOperator<String> storageKey) throws IOException {
+        ServerNames directory = new ServerNames(new SqliteServerNames(db), false, storageKey);
         LegacyNameMigration migration = new LegacyNameMigration(directory, db, world, root);
         migration.prepareReview(db, config);
         String names = migration.previewNames(new File(stateDir, REVIEW));
@@ -116,9 +118,23 @@ final class LegacyNameMigration {
             + file;
     }
 
-    static ServerNames open(SqliteDatabase db, ServerConfig config, File stateDir, File world, File root) {
+    static ServerNames open(SqliteDatabase db, ServerConfig config, File stateDir, File world, File root,
+        UnaryOperator<String> storageKey) {
         SqliteServerNames store = new SqliteServerNames(db);
-        ServerNames directory = new ServerNames(store);
+        ServerNames directory = new ServerNames(store, false, storageKey);
+        // A mod may have been installed after these names were permanently assigned.
+        Map<String, String> existing = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Entry entry : directory.entries()) {
+            String key = directory.storageKey(entry.name);
+            String other = existing.putIfAbsent(key, entry.name);
+            if (key.isEmpty()) WawelAuth.LOG.warn(
+                "Assigned name {} conflicts with a reserved mod storage key. Review existing ownership.",
+                entry.name);
+            else if (other != null) WawelAuth.LOG.warn(
+                "Assigned names {} and {} share a mod storage key. Review existing ownership.",
+                other,
+                entry.name);
+        }
         File file = new File(stateDir, REVIEW);
         try {
             LegacyNameMigration migration = new LegacyNameMigration(directory, db, world, root);
@@ -147,7 +163,7 @@ final class LegacyNameMigration {
                     .renameTo(new File(stateDir, "server-names-imported-" + System.currentTimeMillis() + ".json"))) {
                     WawelAuth.LOG.warn("Archive the completed review manually: {}", file);
                 }
-                return new ServerNames(store);
+                return new ServerNames(store, false, storageKey);
             }
         } catch (IOException | RuntimeException problem) {
             WawelAuth.LOG.error("Cannot complete server name migration", problem);
@@ -155,7 +171,7 @@ final class LegacyNameMigration {
         WawelAuth.LOG.error(
             "Server name migration pending. Joins are paused. Review {}, approve the assignments and restart.",
             file);
-        return new ServerNames(store, true);
+        return new ServerNames(store, true, storageKey);
     }
 
     private LegacyNameMigration(ServerNames directory, SqliteDatabase db, File world, File root) throws IOException {
@@ -172,12 +188,20 @@ final class LegacyNameMigration {
         });
         legacy.putAll(directory.holds());
         HqmLegacyNames.collect(world, name -> recordLegacy("HQM", name));
+        LegacyStorageNames.collect(world, this::recordLegacy);
+        LegacyAccessNames.collect(world, this::recordLegacy);
+        LegacyIndexNames.collect(world, this::recordLegacy);
     }
 
     private void recordLegacy(String source, String name) {
+        // A returning dotted name already owns this spelling in Galacticraft only.
+        if (LegacyAccessNames.STATION_OWNER.equals(source) && directory.isAssignedOrReserved(name)) return;
         // reserve() can allocate unusual provider names that are invalid as manual assignments. Hold those too.
         if (name != null && !name.isEmpty() && name.length() <= 16 && directory.find(name) == null)
-            legacy.put(name, source);
+            legacy.merge(name, source, (existing, next) -> {
+                for (String prior : existing.split(", ")) if (prior.equals(next)) return existing;
+                return existing + ", " + next;
+            });
     }
 
     private void prepareReview(SqliteDatabase db, ServerConfig config) {
@@ -209,10 +233,10 @@ final class LegacyNameMigration {
                 player.hints.add(profile);
                 if (player.provider.isEmpty()) player.provider = "local";
             }
-            for (String name : player.hints) claims.merge(name, 1, Integer::sum);
+            for (String name : player.hints) claims.merge(directory.storageKey(name), 1, Integer::sum);
         }
         Set<String> reserved = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        reserved.addAll(legacy.keySet());
+        for (String name : legacy.keySet()) reserved.add(directory.storageKey(name));
         for (Player player : missing.values()) {
             plan.players.add(player);
             if (!plan.providers.containsKey(player.provider)) player.issues.add("Choose a configured provider");
@@ -227,7 +251,8 @@ final class LegacyNameMigration {
                 player.issues.add(player.hints.isEmpty() ? "No recorded name" : "Different names on record");
             }
             for (String name : player.hints) {
-                if (claims.get(name) > 1 || directory.find(name) != null || reserved.contains(name)) {
+                String key = directory.storageKey(name);
+                if (directory.isAssignedOrReserved(name) || claims.get(key) > 1 || reserved.contains(key)) {
                     player.issues.add("Name already assigned, reserved or shared: " + name);
                     player.name = "";
                 }
@@ -250,7 +275,7 @@ final class LegacyNameMigration {
                 throw new IllegalArgumentException("Check provider for " + player.uuid);
             if (!validName(player.name) || !validName(player.original))
                 throw new IllegalArgumentException("Check original and server name for " + player.uuid);
-            if (directory.find(player.name) != null || !names.add(player.name))
+            if (directory.isAssignedOrReserved(player.name) || !names.add(directory.storageKey(player.name)))
                 throw new IllegalArgumentException("Duplicate server name " + player.name);
             result.add(new Entry(player.uuid, issuer, player.original, player.name));
         }
@@ -270,17 +295,21 @@ final class LegacyNameMigration {
                 throw new IllegalArgumentException("Unknown or repeated legacy name " + row.name);
             if (row.uuid.isEmpty() && row.provider.isEmpty() && row.original.isEmpty()) continue;
             UUID id = LegacyPlayerFiles.parseId(row.uuid);
-            if (id == null || !validName(row.name) || directory.find(id) != null)
-                throw new IllegalArgumentException("Check legacy owner for " + row.name);
+            if (id == null || !validName(row.name)
+                || directory.isAssignedOrReserved(row.name)
+                || directory.find(id) != null) throw new IllegalArgumentException("Check legacy owner for " + row.name);
             Entry player = players.get(id);
             if (player != null) {
-                if (!player.name.equals(row.name) || !row.provider.isEmpty() || !row.original.isEmpty())
+                boolean station = LegacyAccessNames.STATION_OWNER.equals(row.source)
+                    && directory.storageKey(player.name)
+                        .equals(row.name);
+                if ((!player.name.equals(row.name) && !station) || !row.provider.isEmpty() || !row.original.isEmpty())
                     throw new IllegalArgumentException("Check player assignment for " + row.name);
             } else {
                 String issuer = plan.providers.get(row.provider);
                 if (issuer == null || "local".equals(issuer) != local.containsKey(id)
                     || !validName(row.original)
-                    || !names.add(row.name))
+                    || !names.add(directory.storageKey(row.name)))
                     throw new IllegalArgumentException("Check legacy assignment for " + row.name);
                 Entry owner = new Entry(id, issuer, row.original, row.name);
                 result.add(owner);
@@ -291,7 +320,8 @@ final class LegacyNameMigration {
         if (seen.size() != plan.legacyNames.size()) throw new IllegalArgumentException(
             "Legacy roster changed. Move the review aside and restart to regenerate it.");
         for (String held : legacy.keySet()) {
-            if (names.contains(held)) throw new IllegalArgumentException("Server name still reserved: " + held);
+            if (names.contains(directory.storageKey(held)))
+                throw new IllegalArgumentException("Server name still reserved: " + held);
         }
     }
 

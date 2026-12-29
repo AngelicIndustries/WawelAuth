@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /** One directory per server. Assignments and reviewed holds persist. Connection reservations are transient. */
 public final class ServerNames {
@@ -58,13 +59,13 @@ public final class ServerNames {
                     remember(entry);
                 }
                 admitted = true;
-                pending.remove(entry.name);
+                pending.remove(storageKey(entry.name));
             }
         }
 
         public void cancel() {
             synchronized (ServerNames.this) {
-                if (!admitted && active.remove(entry.id, this)) pending.remove(entry.name);
+                if (!admitted && active.remove(entry.id, this)) pending.remove(storageKey(entry.name));
             }
         }
     }
@@ -75,6 +76,8 @@ public final class ServerNames {
     private final Map<String, Entry> byName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<UUID, Reservation> active = new HashMap<>();
     private final Map<String, String> holds;
+    private final UnaryOperator<String> storageKey;
+    private final Set<String> assigned = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> held = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Set<String> pending = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
@@ -83,16 +86,22 @@ public final class ServerNames {
     }
 
     public ServerNames(Store store, boolean awaitingReview) {
+        this(store, awaitingReview, UnaryOperator.identity());
+    }
+
+    public ServerNames(Store store, boolean awaitingReview, UnaryOperator<String> storageKey) {
+        this.storageKey = storageKey;
         this.awaitingReview = awaitingReview;
         this.store = store;
         for (Entry entry : store.load()) remember(entry);
         holds = Collections.unmodifiableMap(new TreeMap<>(store.holds()));
-        held.addAll(holds.keySet());
+        for (String name : holds.keySet()) held.add(storageKey(name));
     }
 
     private void remember(Entry entry) {
         byId.put(entry.id, entry);
         byName.put(entry.name, entry);
+        assigned.add(storageKey(entry.name));
     }
 
     /** Snapshot of admitted names for operator review. Excludes pending reservations. */
@@ -135,8 +144,18 @@ public final class ServerNames {
         String name = previous == null ? allocate(original) : previous.name;
         Reservation reservation = new Reservation(new Entry(id, issuer, original, name));
         active.put(id, reservation);
-        pending.add(name);
+        pending.add(storageKey(name));
         return reservation;
+    }
+
+    /** Only for collision checks. Never resolve a command or a profile using a mod's lossy spelling. */
+    public String storageKey(String name) {
+        return storageKey.apply(name);
+    }
+
+    public synchronized boolean isAssignedOrReserved(String name) {
+        String key = storageKey(name);
+        return key.isEmpty() || assigned.contains(key);
     }
 
     private String allocate(String original) {
@@ -145,7 +164,8 @@ public final class ServerNames {
             int end = Math.min(original.length(), 16 - suffix.length());
             if (Character.isHighSurrogate(original.charAt(end - 1))) end--;
             String name = original.substring(0, end) + suffix;
-            if (!byName.containsKey(name) && !held.contains(name) && !pending.contains(name)) return name;
+            String key = storageKey(name);
+            if (!key.isEmpty() && !assigned.contains(key) && !held.contains(key) && !pending.contains(key)) return name;
         }
         throw new IllegalStateException("No available server name.");
     }
