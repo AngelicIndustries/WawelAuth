@@ -20,7 +20,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.AuthMeAction;
 import industries.angelic.wawelauth.client.auth.AuthMePrompts;
-import industries.angelic.wawelauth.client.picker.ServerSignIns;
+import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 
 /** Keep the hint on the play handler so a reconnect cannot reuse a pending form. */
 public final class AuthMeControls {
@@ -36,13 +36,14 @@ public final class AuthMeControls {
         private final String address;
         private final Session session;
         private final boolean manual;
-        private final AuthMePrompts prompts = new AuthMePrompts(Minecraft.getSystemTime());
+        private final AuthMePrompts prompts;
 
-        public Hints(Minecraft mc, ServerData server, ServerSignIns.Mode mode) {
+        public Hints(Minecraft mc, ServerData server, Assistance mode) {
             this.server = server;
             address = server.serverIP;
             session = mc.getSession();
-            manual = mode == ServerSignIns.Mode.AUTHME;
+            manual = mode == Assistance.AUTHME;
+            prompts = new AuthMePrompts(Minecraft.getSystemTime(), manual);
         }
 
         public void receive(IChatComponent message) {

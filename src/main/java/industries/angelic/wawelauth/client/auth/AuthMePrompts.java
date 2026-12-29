@@ -9,6 +9,7 @@ public final class AuthMePrompts {
     private static final long JOIN_WINDOW_MS = 30000;
     private static final long DISPLAY_WINDOW_MS = 5000;
 
+    private final boolean manual;
     private long listenUntil;
     private long displayUntil;
     private AuthMeAction suggested;
@@ -29,6 +30,11 @@ public final class AuthMePrompts {
     private String errorKey;
 
     public AuthMePrompts(long now) {
+        this(now, false);
+    }
+
+    public AuthMePrompts(long now, boolean manual) {
+        this.manual = manual;
         listenUntil = now + JOIN_WINDOW_MS;
     }
 
@@ -78,6 +84,8 @@ public final class AuthMePrompts {
             case "[玩家系统] 已成功注册！":
             case "Pomyślnie zarejestrowany!":
             case "Erfolgreich registriert!":
+                if (!manual && suggested != AuthMeAction.REGISTER
+                    && !(waiting(now) && submitted == AuthMeAction.REGISTER)) return;
                 // Some servers require a separate login even after successful registration.
                 if (submitted == AuthMeAction.REGISTER) clearSubmission();
                 if (session != Session.SIGNED_IN) session = Session.REGISTERED;
@@ -86,23 +94,26 @@ public final class AuthMePrompts {
                 listenUntil = now + JOIN_WINDOW_MS;
                 break;
             case "Logged-in due to Session Reconnection.":
+            case "Vous avez été automatiquement connecté !":
+            case "[玩家系统] 欢迎回来，已帮你自动登录到此服务器":
+            case "Zalogowano automatycznie z powodu sesji logowania.":
+                if (manual || now <= listenUntil) signedIn();
+                break;
             case "Successful login!":
             case "You're already logged in!":
             case "Vous êtes déjà connecté.":
             case "Bereits eingeloggt!":
             case "Jesteś już zalogowany!":
             case "[玩家系统] 你已经登陆过了！":
-            case "Vous avez été automatiquement connecté !":
             case "Connexion effectuée !":
-            case "[玩家系统] 欢迎回来，已帮你自动登录到此服务器":
             case "[玩家系统] 已成功登录！":
-            case "Zalogowano automatycznie z powodu sesji logowania.":
             case "Hasło zaakceptowane!":
             case "Erfolgreich eingeloggt!":
-                clearSubmission();
-                session = Session.SIGNED_IN;
-                pending = false;
-                suggested = null;
+                // A generic success message alone says nothing about which plugin is running.
+                if (manual || session == Session.REGISTERED
+                    || suggested == AuthMeAction.LOGIN
+                    || suggested == AuthMeAction.CODE
+                    || (waiting(now) && submitted != AuthMeAction.REGISTER)) signedIn();
                 break;
             case "Logged out successfully!":
             case "Vous avez été déconnecté !":
@@ -138,6 +149,13 @@ public final class AuthMePrompts {
                 suggest(AuthMeAction.LOGIN, now);
                 break;
         }
+    }
+
+    private void signedIn() {
+        clearSubmission();
+        session = Session.SIGNED_IN;
+        pending = false;
+        suggested = null;
     }
 
     // AuthMe 6.1 calls the command /2fa in its messages. Only a reply to our own login can select CODE.

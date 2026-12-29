@@ -11,14 +11,12 @@ from server_status import replies
 AUTHME = "d03928587e4cce944f5fe7bce4d7baf975ede3d047d0cba96a339a4ea05f29f0"
 
 
-def select(c, server, name, disable=False):
+def select(c, server, name):
     c.action(f"ping {server.port}")
     wait(lambda: c.action("status") == "stock", "stock server ping", c.process, 12)
     c.action(f"open {name} OFF stock")
-    if disable:
-        c.append("press 8")  # Detect -> Off for the already selected profile
     require(c.action("pick") == server.identity(name), "wrong offline player")
-    print("Selected", name, "disabled" if disable else "")
+    print("Selected", name)
 
 
 def enter(c, server, name, expected):
@@ -47,6 +45,28 @@ def screen(c, expected="none"):
     c.append("chatstate")
     c.action("observe")
     require("chatstate screen=" + expected + " " in read(c.log)[start:], "expected screen " + expected)
+
+
+def open_picker(c):
+    c.append("screen net.minecraft.client.gui.GuiMultiplayer")
+    c.append("mouse 340 87")
+    c.append("wait 12")
+    c.append("click 340 87")
+    screen(c, "industries.angelic.wawelauth.client.gui.VanillaAccountPickerScreen")
+
+
+def cycle_assistance(c, modes):
+    open_picker(c)
+    c.append("shot assistance_initial")
+    for mode in modes:
+        c.append("press 8")
+        c.append("wait 4")
+        c.append("shot assistance_" + mode)
+    c.append("key 1")
+    screen(c, "net.minecraft.client.gui.GuiMultiplayer")
+    c.append("key 1")
+    c.action("observe")
+    print("Cycled picker assistance through", ", ".join(modes))
 
 
 def focus(c):
@@ -146,7 +166,12 @@ def scenario(root, args, c, dist):
         print("Verified game logs")
         leave(c, server, "WaAlpha")
         select(c, server, "WaBeta")
-        select(c, server, "WaBeta", disable=True)
+        cycle_assistance(c, ("off", "authme", "auto"))
+        enter(c, server, "WaBeta", "Please, register")
+        screen(c, FORM)
+        c.append("key 1")
+        leave(c, server, "WaBeta")
+        cycle_assistance(c, ("off",))
         enter(c, server, "WaBeta", "Please, register")
         screen(c)
         start = len(read(c.log))
@@ -154,9 +179,27 @@ def scenario(root, args, c, dist):
         c.append("click 40 16")
         c.append("wait 3")
         c.append("press 4")  # Back to game, still on the pause menu
-        wait(lambda: "pressed 4 on GuiIngameMenu" in read(c.log)[start:], "profile isolation", c.process, 6)
-        print("WaBeta opted out of detection")
+        wait(lambda: "pressed 4 on GuiIngameMenu" in read(c.log)[start:], "disabled server assistance", c.process, 6)
+        print("Server opt-out suppressed the popup and menu button")
         leave(c, server, "WaBeta")
+
+        # Reopen the saved row without resetting its sign-in setting.
+        open_picker(c)
+        c.append("shot account_picker")
+        c.append("key 199")
+        c.append("key 28")
+        screen(c, "net.minecraft.client.gui.GuiMultiplayer")
+        c.append("mouse 215 82")
+        c.append("wait 4")
+        c.append("click 215 82")
+        c.append("press 1")
+        c.expect("WaAlpha", 0, server.identity("WaAlpha"))
+        start = len(read(c.output))
+        c.append("chat /logout")
+        wait(lambda: "Please, login" in read(c.output)[start:], "login after account change", c.process, 15)
+        screen(c)
+        print("Disabled assistance survived switching back to WaAlpha")
+        leave(c, server, "WaAlpha")
 
 
 if __name__ == "__main__":

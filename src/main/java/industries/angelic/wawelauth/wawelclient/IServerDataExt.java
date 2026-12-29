@@ -1,7 +1,6 @@
 package industries.angelic.wawelauth.wawelclient;
 
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
-import industries.angelic.wawelauth.client.picker.ServerSignIns;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 
 /**
@@ -12,10 +11,6 @@ import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
  * WawelAuth fields: {@code IServerDataExt ext = (IServerDataExt) serverData;}
  */
 public interface IServerDataExt {
-
-    ServerSignIns getWawelSignIns();
-
-    void setWawelSignIns(ServerSignIns settings);
 
     ServerLoginBinding getWawelServerLogin();
 

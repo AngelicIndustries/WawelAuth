@@ -6,6 +6,35 @@ import java.util.function.Function;
 /** An optional login step for one saved server. It carries no game account or approval state. */
 public final class ServerLoginBinding {
 
+    /** Automatic is represented by an absent binding. Legacy reminders suppress automatic prompts. */
+    public enum Assistance {
+
+        AUTO("auto"),
+        OFF("off"),
+        AUTHME("authme");
+
+        public final String id;
+
+        Assistance(String id) {
+            this.id = id;
+        }
+
+        public Assistance next() {
+            return values()[(ordinal() + 1) % values().length];
+        }
+
+        public ServerLoginBinding bind(String address) {
+            String target = normalize(address);
+            if (this == AUTO || target.isEmpty()) return null;
+            return new ServerLoginBinding("assistance", target, id, null);
+        }
+
+        public static Assistance current(ServerLoginBinding binding, String address) {
+            if (binding == null || !binding.matches(address)) return AUTO;
+            return "assistance".equals(binding.integration) && AUTHME.id.equals(binding.hint) ? AUTHME : OFF;
+        }
+    }
+
     /** Instructions only. A provider maps supported hints to local translation keys and rejects others with null. */
     public static final class Provider {
 

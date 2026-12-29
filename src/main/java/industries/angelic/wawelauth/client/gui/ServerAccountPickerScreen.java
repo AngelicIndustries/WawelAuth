@@ -314,23 +314,16 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         if (!singleplayerMode) {
             content.child(serverProxyBtn);
             if (target.canEditServerLogin) {
-                ButtonWidget<?> reminder = new ButtonWidget<>();
-                reminder.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
+                ButtonWidget<?> assistance = new ButtonWidget<>();
+                assistance.widthRel(1.0f)
                     .height(18)
-                    .margin(0, 3, 0, 0)
-                    .background(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_IDLE))
-                    .hoverBackground(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_HOVER))
-                    .overlay(
-                        IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(target.serverLoginLabel(), 180))
-                            .color(
-                                () -> reminder.isBelowMouse() ? WawelAuthStyle.TEXT_PRIMARY
-                                    : WawelAuthStyle.TEXT_BUTTON_IDLE))
-                    .addTooltipLine(target.serverLoginTooltip())
+                    .margin(0, 0, 3, 0)
+                    .addTooltipLine(GuiText.tr("wawelauth.gui.server_login.tooltip"))
                     .onMousePressed(button -> {
                         if (button == 0) target.cycleServerLogin();
                         return true;
                     });
-                content.child(reminder);
+                content.child(WawelAuthStyle.textButton(assistance, 180, target::serverLoginKey));
             }
         }
         if (joining) {

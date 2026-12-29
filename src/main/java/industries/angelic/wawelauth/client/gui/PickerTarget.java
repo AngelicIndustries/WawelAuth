@@ -17,15 +17,15 @@ import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Target;
+import industries.angelic.wawelauth.client.picker.ManualServerLogin;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
-import industries.angelic.wawelauth.client.picker.ServerSignIns;
+import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.AccountManager;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
-import industries.angelic.wawelauth.wawelclient.ServerLoginProfile;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
@@ -48,9 +48,7 @@ final class PickerTarget {
     private final String localProviderName;
     final AccountActions localActions;
     final boolean canEditServerLogin;
-    private final ServerLoginProfile loginProfile;
-    private ServerLoginBinding legacyReminder;
-    private ServerSignIns signIns;
+    private ServerLoginBinding serverLogin;
     private boolean loginSaveFailed;
     private final String worldName;
     final File worldDirectory;
@@ -75,15 +73,8 @@ final class PickerTarget {
         this.server = server;
         this.address = server != null ? server.serverIP : null;
         this.parent = parent;
-        loginProfile = ServerBindingPersistence.isSavedEntry(server)
-            ? ServerLoginProfile.selected((IServerDataExt) server)
-            : null;
-        canEditServerLogin = loginProfile != null && loginProfile.key != null;
-        if (canEditServerLogin) {
-            IServerDataExt ext = (IServerDataExt) server;
-            legacyReminder = ext.getWawelServerLogin();
-            signIns = ext.getWawelSignIns();
-        }
+        canEditServerLogin = ServerBindingPersistence.isSavedEntry(server);
+        if (canEditServerLogin) serverLogin = ((IServerDataExt) server).getWawelServerLogin();
         this.folder = folder;
         this.worldName = name == null ? folder : name;
         this.worldDirectory = folder == null ? null : WorldAuthSettings.worldDirectory(folder);
@@ -117,29 +108,23 @@ final class PickerTarget {
             : name;
     }
 
-    String serverLoginLabel() {
-        if (loginSaveFailed) return GuiText.tr("wawelauth.gui.server_login.failed");
-        return GuiText
-            .tr("wawelauth.gui.server_login." + signIns.mode(loginProfile.key, legacyReminder).id, loginProfile.name);
-    }
-
-    String serverLoginTooltip() {
-        return GuiText.tr("wawelauth.gui.server_login.tooltip", loginProfile.name);
+    String serverLoginKey() {
+        if (loginSaveFailed) return "wawelauth.gui.server_login.failed";
+        ManualServerLogin reminder = ManualServerLogin.current(serverLogin, address);
+        if (reminder != ManualServerLogin.OFF) return reminder.labelKey;
+        return "wawelauth.gui.server_login." + Assistance.current(serverLogin, address).id;
     }
 
     void cycleServerLogin() {
         if (!picker.isOpen() || !canEditServerLogin) return;
-        ServerLoginProfile current = ServerLoginProfile.selected((IServerDataExt) server);
-        ServerSignIns.Mode mode = signIns.mode(loginProfile.key, legacyReminder)
-            .next();
-        ServerSignIns next = signIns.with(address, loginProfile.key, mode);
-        loginSaveFailed = current == null || !loginProfile.key.equals(current.key)
-            || !Objects.equals(address, server.serverIP)
-            || !ServerBindingPersistence.saveSignIns(server, signIns, legacyReminder, next, null);
-        if (!loginSaveFailed) {
-            signIns = next;
-            legacyReminder = null;
-        }
+        Assistance mode = ManualServerLogin.current(serverLogin, address) == ManualServerLogin.OFF
+            ? Assistance.current(serverLogin, address)
+                .next()
+            : Assistance.AUTO;
+        ServerLoginBinding next = mode.bind(address);
+        loginSaveFailed = !Objects.equals(address, server.serverIP)
+            || !ServerBindingPersistence.saveServerLogin(server, serverLogin, next);
+        if (!loginSaveFailed) serverLogin = next;
     }
 
     boolean showLocalControls() {

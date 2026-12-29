@@ -234,10 +234,6 @@ public class SessionBridge {
         return lastActivationError;
     }
 
-    Session originalSession() {
-        return originalSession;
-    }
-
     public ClientProvider getActiveProvider() {
         return activeProvider;
     }

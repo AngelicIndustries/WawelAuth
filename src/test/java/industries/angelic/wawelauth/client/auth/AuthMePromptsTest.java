@@ -136,11 +136,36 @@ public class AuthMePromptsTest {
     }
 
     @Test
+    public void genericSuccessIsNotPluginDetection() {
+        for (String text : new String[] { "Successful login!", "Successfully registered!", "You're already logged in!",
+            "Erfolgreich eingeloggt!", "Connexion effectuée !" }) {
+            AuthMePrompts automatic = new AuthMePrompts(0);
+            automatic.receive(text, 1);
+            Assert.assertFalse(automatic.canLogOut());
+            Assert.assertNull(automatic.suggestion());
+            Assert.assertNull(automatic.take(2));
+            AuthMePrompts explicit = new AuthMePrompts(0, true);
+            explicit.receive(text, 1);
+            Assert.assertTrue(explicit.canLogOut());
+        }
+        AuthMePrompts prompts = new AuthMePrompts(0);
+        prompts.receive("Logged-in due to Session Reconnection.", 60000);
+        Assert.assertFalse(prompts.canLogOut());
+        prompts.submitted(AuthMeAction.LOGIN, 61000);
+        prompts.receive("Successfully registered!", 61100);
+        Assert.assertFalse(prompts.canLogOut());
+        prompts.receive("Successful login!", 70000);
+        Assert.assertFalse(prompts.canLogOut());
+    }
+
+    @Test
     public void logoutIsManualAndScopedToTheSession() {
         for (String message : new String[] { "Successfully registered!", "Successful login!",
             "Logged-in due to Session Reconnection." }) {
             AuthMePrompts prompts = new AuthMePrompts(0);
             Assert.assertFalse(prompts.canLogOut());
+            if (message.equals("Successful login!")) prompts.receive(LOGIN, 10);
+            if (message.equals("Successfully registered!")) prompts.receive(REGISTER, 10);
             prompts.receive(message, 100);
             Assert.assertTrue(prompts.canLogOut());
             Assert.assertNull(prompts.take(101));
@@ -156,6 +181,7 @@ public class AuthMePromptsTest {
     @Test
     public void registrationCanBeFollowedByMandatoryLogin() {
         AuthMePrompts prompts = new AuthMePrompts(0);
+        prompts.submitted(AuthMeAction.REGISTER, 49900);
         prompts.receive("Successfully registered!", 50000);
         prompts.receive(LOGIN, 50010);
         Assert.assertFalse(prompts.canLogOut());

@@ -22,13 +22,12 @@ import com.google.gson.JsonObject;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.gui.AuthMeControls;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
-import industries.angelic.wawelauth.client.picker.ServerSignIns;
+import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 import industries.angelic.wawelauth.client.skin.sync.ClientSkinSync;
 import industries.angelic.wawelauth.wawelclient.ConnectionProviderCache;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
-import industries.angelic.wawelauth.wawelclient.ServerLoginProfile;
 import industries.angelic.wawelauth.wawelclient.SessionBridge;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -63,13 +62,12 @@ public class MixinNetHandlerPlayClientJoinSync implements AuthMeControls.Connect
         if (mc.isSingleplayer() || mc.thePlayer == null || mc.getNetHandler() != (Object) this) return;
         ServerData server = mc.func_147104_D();
         if (!(server instanceof IServerDataExt ext)) return;
-        ServerSignIns.Mode mode = ServerLoginProfile.mode(ext);
-        if (mode == ServerSignIns.Mode.AUTO || mode == ServerSignIns.Mode.AUTHME)
-            wawelauth$hints = new AuthMeControls.Hints(mc, server, mode);
+        ServerLoginBinding login = ext.getWawelServerLogin();
+        Assistance mode = Assistance.current(login, server.serverIP);
+        if (mode != Assistance.OFF) wawelauth$hints = new AuthMeControls.Hints(mc, server, mode);
         if (wawelauth$reminderChecked) return;
         wawelauth$reminderChecked = true;
-        ServerLoginBinding login = mode.reminder(server.serverIP);
-        if (login != null && login.matches(server.serverIP))
+        if (login != null && login.reminderKey != null && login.matches(server.serverIP))
             mc.thePlayer.addChatMessage(new ChatComponentTranslation(login.reminderKey));
     }
 

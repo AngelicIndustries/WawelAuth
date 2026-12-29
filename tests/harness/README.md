@@ -100,9 +100,12 @@ The fixture installs no server mods. It checks that stock prompts open the right
 form with no picker setup, session restoration stays quiet, and dismissal lasts
 through repeated prompts. It checks a rejected registration and a corrected
 retry in the same form, reopening, cancelling logout from pause, confirming
-logout from chat, login on rejoin and a second profile opting out. It uses a fresh synthetic password in a
-disposable game. Crucible can log command arguments by default, so the fixture
-sets `commands.log` to `false` in its own `spigot.yml` and checks the game logs.
+logout from chat and login on rejoin. The fixture cycles **Plugin login forms**
+through all three modes, saves Disabled, then switches
+Minecraft accounts and checks that the server setting still applies. It uses a
+fresh synthetic password in a disposable game. Crucible can log command arguments
+by default, so the fixture sets `commands.log` to `false` in its own `spigot.yml`
+and checks the game logs.
 This release does not exercise the TOTP command.
 
 To use a temporary Crucible installation, add `--bootstrap-crucible` and
