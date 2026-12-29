@@ -1,11 +1,13 @@
 """Replay NEI or Galacticraft inventory persistence on dedicated Forge."""
 import argparse
+import gzip
 import hashlib
+import json
 from pathlib import Path
 import signal
 import tempfile
 
-from dedicated import prepare_probe
+from dedicated import prepare_gtnh, prepare_probe, repack_control
 from forge import FORGE_1614, read, require, terminate, wait
 
 NEI = {
@@ -22,6 +24,8 @@ NEI = {
 }
 UNLISTED_NEI = "ce2da970b4421cf9e29479a42993e14a5a910c6c5de897c72658c7847b5eac99"  # 2.9.34-GTNH
 GALACTICRAFT = {
+    "95498ff89095e492beacff1b34f05a107eec18985b6b2c5f368eca4f824dcd37": "3.0.12.454",
+    "8c8b588e9f7199342308d53ad097275aa3999154da0854b4a178a71d65629282": "3.0.12.498",
     "32489c155276596798011f15f27b5ba52fa32272b7065d9707209a10f19a4888": "3.4.41",
     "ad4daaf8e68e31c42c19f82e4108f98d83aa51068b603b98569c70d807e8c96f": "3.5.10",
 }
@@ -44,11 +48,40 @@ LIB = {
 }
 
 
+# Project Ozone distributes three matched jars. GTNH bundles these in one.
+GC_COMPANIONS = {
+    "3.0.12.454": ("5ade06014de0838761882db4ee94d10cef0631290b02f1311c6588a150e99fdd",
+                   "64c874ac6e860f6a9ea0743b6ab5c177a04251f02b85d33611b88eff1f310f8c"),
+    "3.0.12.498": ("a30fcd761b0ffa163743728e7684ea48a0835520744de0082c66253e8430119e",
+                   "131439c499e9747cf723c1a7daaaa4b2d2c612f2f25bfc9c7da4af70b44fa6c0"),
+}
+
+
+def galacticraft_mods(core):
+    version = GALACTICRAFT.get(hashlib.sha256(core.read_bytes()).hexdigest())
+    require(version, "expected a pinned Galacticraft release")
+    print("Galacticraft", version)
+    result = [core]
+    for mod, pin in zip(("Galacticraft-Planets", "MicdoodleCore"), GC_COMPANIONS.get(version, ())):
+        companion = core.with_name(f"{mod}-1.7-{version}.jar")
+        require(hashlib.sha256(companion.read_bytes()).hexdigest() == pin, f"expected {mod} {version}")
+        result.append(companion)
+    return result
+
+
+def gc_steps(args):
+    if args.reproduce:
+        return "renamed=empty/empty namesake=mask/boots control=mask/boots", "control=empty/empty"
+    return ("namesake=empty renamed=10 repeat=empty control=10 repeat=empty",) * 2
+
+
 def fixture(args):
     FORGE_1614.verify(args.runtime)
+    if args.gtnh:
+        return [], "GcInventoryProbe", "wa-gcinv", gc_steps(args), None
     digest = hashlib.sha256(args.nei.read_bytes()).hexdigest()
     version = NEI.get(digest)
-    if args.wa and args.reproduce and not args.wa_disabled:
+    if args.wa and args.reproduce and not args.wa_disabled and not args.galacticraft:
         require(digest == UNLISTED_NEI, "expected unlisted NEI 2.9.34 for the selector control")
         version = "2.9.34"
     require(version or not args.reproduce, "expected a pinned NEI release for the name-keyed control")
@@ -64,14 +97,15 @@ def fixture(args):
     else:
         require(core == "1.5.3", "supply --lib for legacy CodeChickenCore")
     if args.galacticraft:
-        gc = hashlib.sha256(args.galacticraft.read_bytes()).hexdigest()
-        require(gc in GALACTICRAFT or not args.reproduce, "expected a pinned Galacticraft release")
-        print("Galacticraft", GALACTICRAFT.get(gc, gc))
-        require(hashlib.sha256(args.unimixins.read_bytes()).hexdigest() == UNIMIXINS, "expected UniMixins 0.3.1")
-        jars.extend([args.galacticraft, args.unimixins])
+        jars.extend(galacticraft_mods(args.galacticraft))
+        mixins = args.unimixins
+        if args.wa:
+            mixins, = args.dependencies.glob("*unimixins-all*.jar")
+        require(hashlib.sha256(mixins.read_bytes()).hexdigest() == UNIMIXINS, "expected UniMixins 0.3.1")
+        if not args.wa:
+            jars.append(mixins)
         probe, prefix = "GcInventoryProbe", "wa-gcinv"
-        steps = ("renamed=empty/empty namesake=mask/boots control=mask/boots", "control=empty/empty") if args.reproduce else (
-            "renamed=mask/boots namesake=empty/empty control=mask/boots", "control=mask/boots")
+        steps = gc_steps(args)
     else:
         probe, prefix = "NeiSaveProbe", "wa-nei"
         reload = "control=388 renamed=empty namesake=264" if args.reproduce else (
@@ -80,18 +114,31 @@ def fixture(args):
     return jars, probe, prefix, steps, version
 
 
+def check_gc_review(server):
+    before = len(read(server.log))
+    server.console("wawelauth names preview")
+    wait(lambda: "server-equipment-review.json" in read(server.log)[before:],
+         "Galacticraft equipment review", server.process, 15)
+    report = json.loads((server.db.parent / "server-equipment-review.json").read_text())
+    owners = [group for group in report["legacy"] if "data/GCInv_savefile.dat#wafirst" in group["files"]]
+    require(len(owners) == 1 and owners[0]["status"] == "unmatched", "legacy equipment missing or claimed")
+    print("Legacy Galacticraft owner listed for review")
+
+
 def replay(args):
     jars, probe, prefix, steps, version = fixture(args)
     with tempfile.TemporaryDirectory(prefix=prefix + "-save-") as tmp:
         root = Path(tmp).resolve()
-        server = prepare_probe(root, args, probe, jars)
+        server = prepare_gtnh(root, args, probe) if args.gtnh else prepare_probe(root, args, probe, jars)
+        if args.repack_control:
+            repack_control(server, args.galacticraft)
         if args.wa:
             # ModularUI 2 refuses NEI 1.x. No client UI is needed on this dedicated server.
             if version and version.startswith("1."):
                 ui, = (server.root / "mods").glob("modularui2-*.jar")
                 ui.rename(root / ui.name)
             if not args.reproduce:
-                (server.root / "wa-nei-uuid").touch()
+                (server.root / (prefix + "-uuid")).touch()
         legacy = None
         result = server.root / (prefix + "-result")
         for generation, (step, wanted) in enumerate(zip(("seed", "reload"), steps), 1):
@@ -99,13 +146,28 @@ def replay(args):
             result.write_text("")
             try:
                 with server.running(generation):
-                    found = wait(lambda: read(result), prefix + " result", server.process, 10)
+                    found = wait(lambda: read(result), prefix + " result", server.process, 180 if args.gtnh else 10)
                     print(step, found)
+                    if probe == "GcInventoryProbe" and generation == 2 and not args.reproduce:
+                        check_gc_review(server)
             except Exception:
+                for crash in (server.root / "crash-reports").glob("*.txt"):
+                    print(read(crash)[:2200])
                 print(read(server.log)[-3200:])
                 raise
             require(found == wanted, "expected " + wanted + ", got " + found)
-            if not args.galacticraft and generation == 1:
+            if probe == "GcInventoryProbe" and not args.reproduce:
+                log = read(server.log)
+                require("Unclaimed Galacticraft inventory record wafirst" in log, "missing legacy warning")
+                if generation == 2:
+                    require("Keeping pending Galacticraft save" in log, "occupied login was not tested")
+                    # GTNH defers map writes. Check the final file after the server has flushed and stopped.
+                    legacy_gc = server.root / "wa-gcinv-legacy.dat"
+                    final_gc = server.root / "world/data/GCInv_savefile.dat"
+                    require(gzip.decompress(final_gc.read_bytes()) == gzip.decompress(legacy_gc.read_bytes()),
+                            "expected exactly the original unclaimed Galacticraft record after restore")
+                    print("Equipped items preserved and only the unclaimed record remains on disk")
+            if probe == "NeiSaveProbe" and generation == 1:
                 files = server.root / "world/NEI/players"
                 names = sorted(f.name for f in files.glob("*.dat") if f.stat().st_size)
                 print("Player saves", names)
@@ -122,7 +184,7 @@ def replay(args):
                 require((files / "WaFirst.dat").read_bytes() == legacy, "name-only save was changed")
                 require("Unclaimed name-only NEI save WaFirst.dat" in read(server.log), "missing legacy warning")
                 print("Name-only emerald save preserved and reported")
-        if args.galacticraft and args.reproduce:
+        if probe == "GcInventoryProbe" and args.reproduce:
             disk = read(server.root / "wa-gcinv-disk")
             print("GC inventory on disk", disk)
             require("wastable" in disk and disk.count("Slot:") == 1 and "Slot:-56b" in disk,
@@ -134,19 +196,36 @@ def replay(args):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, terminate)
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("mcharness", "runtime", "java", "nei", "core"):
+    for option in ("mcharness", "runtime", "java"):
         parser.add_argument("--" + option, required=True, type=lambda p: Path(p).resolve(strict=True))
-    for option in ("galacticraft", "unimixins", "lib", "wa", "angel", "dependencies"):
+    for option in ("nei", "core", "gtnh", "galacticraft", "unimixins", "lib", "wa", "angel", "dependencies"):
         parser.add_argument("--" + option, type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument("--reproduce", action="store_true", help="expect the pinned releases' original behavior")
     parser.add_argument("--wa-disabled", action="store_true", help="run with WA server module off")
+    parser.add_argument("--repack-control", action="store_true", help="check that WA skips modified Galacticraft")
     args = parser.parse_args()
-    if len({bool(args.wa), bool(args.angel), bool(args.dependencies)}) > 1:
+    if args.repack_control and not (args.galacticraft and args.wa and args.reproduce and not args.wa_disabled):
+        parser.error("--repack-control requires --galacticraft with active WA and --reproduce")
+    if args.gtnh:
+        if args.nei or args.core or args.lib or args.galacticraft or args.unimixins:
+            parser.error("--gtnh supplies all mod jars except WA and AngelLib")
+        if not args.wa or not args.angel or args.wa_disabled != args.reproduce:
+            parser.error("--gtnh requires WA and AngelLib. Use --wa-disabled --reproduce for the control")
+    elif not args.nei or not args.core:
+        parser.error("supply --nei and --core or --gtnh")
+    elif len({bool(args.wa), bool(args.angel), bool(args.dependencies)}) > 1:
         parser.error("supply --wa, --angel and --dependencies together")
     if args.wa_disabled and not args.wa:
         parser.error("--wa-disabled requires the WA jars")
-    if args.wa and (args.galacticraft or (args.wa_disabled and not args.reproduce)):
-        parser.error("use WA for NEI only and pair --wa-disabled with --reproduce")
-    if bool(args.galacticraft) != bool(args.unimixins):
-        parser.error("supply --galacticraft and --unimixins together")
+    if args.wa_disabled and not args.reproduce:
+        parser.error("pair --wa-disabled with --reproduce")
+    if args.galacticraft:
+        if args.wa and (args.wa_disabled or args.repack_control) != args.reproduce:
+            parser.error("use --wa-disabled --reproduce for the WA control")
+        if args.wa and args.unimixins:
+            parser.error("WA takes UniMixins from --dependencies")
+        if not args.wa and not (args.unimixins and args.reproduce):
+            parser.error("the stock Galacticraft control requires --unimixins and --reproduce")
+    elif args.unimixins:
+        parser.error("--unimixins requires --galacticraft")
     replay(args)

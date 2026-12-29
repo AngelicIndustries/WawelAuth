@@ -27,8 +27,7 @@ public enum TargetMod implements ITargetMod {
         .testModVersion("FTBU", "1.0.18.2")),
     /** Found by class, as older versions have no teams. */
     GTNHLIB_TEAMS(new TargetModBuilder().setTargetClass("com.gtnewhorizon.gtnhlib.teams.TeamCommandsUtils")),
-    GALACTICRAFT(new TargetModBuilder().setTargetClass("micdoodle8.mods.galacticraft.core.GalacticraftCore")
-        .testModVersion("GalacticraftCore", version -> "3.4.41-GTNH".equals(version) || "3.5.10-GTNH".equals(version))),
+    GALACTICRAFT(new TargetModBuilder().setTargetClass("micdoodle8.mods.galacticraft.core.GalacticraftCore")),
     HQM(new TargetModBuilder().setTargetClass("hardcorequesting.HardcoreQuesting")
         .testModVersion("HardcoreQuesting", "4.4.4")),
     INFINITE_INVO(new TargetModBuilder().setTargetClass("infiniteinvo.core.InfiniteInvo")

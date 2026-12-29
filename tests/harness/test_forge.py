@@ -13,7 +13,9 @@ import zipfile
 from unittest.mock import patch
 
 import classic_saves
+import dedicated
 import forge
+import inventory_saves
 
 
 class FixtureTest(unittest.TestCase):
@@ -24,6 +26,39 @@ class FixtureTest(unittest.TestCase):
         self.game = self.root / "game"
         forge.private_game(self.root, self.game)
         self.cfg = self.game / "config/wawelauth"
+
+    def test_repack_control_rejects_linked_jars_and_changes_only_the_copy(self):
+        jar = self.root / "example.jar"
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("payload", b"original")
+        source = jar.read_bytes()
+        target = self.game / "mods" / jar.name
+        target.parent.mkdir(exist_ok=True)
+        target.hardlink_to(jar)
+        with self.assertRaises(RuntimeError):
+            dedicated.repack_control(Namespace(root=self.game), jar)
+        target.unlink()
+        target.write_bytes(source)
+        dedicated.repack_control(Namespace(root=self.game), jar)
+        self.assertEqual(jar.read_bytes(), source)
+        self.assertNotEqual(target.read_bytes(), source)
+        with zipfile.ZipFile(target) as archive:
+            self.assertEqual(archive.read("payload"), b"original")
+
+    def test_split_galacticraft_build_rejects_mixed_companions(self):
+        core = self.root / "Core.jar"
+        core.write_bytes(b"core")
+        planets = self.root / "Galacticraft-Planets-1.7-test.jar"
+        planets.write_bytes(b"planets")
+        micdoodle = self.root / "MicdoodleCore-1.7-test.jar"
+        micdoodle.write_bytes(b"other")
+        pins = tuple(hashlib.sha256(value).hexdigest() for value in (b"planets", b"matching"))
+        with patch.dict(inventory_saves.GALACTICRAFT, {hashlib.sha256(b"core").hexdigest(): "test"}), \
+                patch.dict(inventory_saves.GC_COMPANIONS, {"test": pins}):
+            with self.assertRaisesRegex(RuntimeError, "MicdoodleCore"):
+                inventory_saves.galacticraft_mods(core)
+            micdoodle.write_bytes(b"matching")
+            self.assertEqual(inventory_saves.galacticraft_mods(core), [core, planets, micdoodle])
 
     def test_only_explicit_local_bootstrap_passes(self):
         forge.preflight(self.root, self.game)
@@ -100,10 +135,10 @@ class FixtureTest(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as pack:
             pack.writestr("mods/example.jar", "example")
         args = Namespace(gtnh=archive)
-        with patch("classic_saves.shutil.disk_usage", return_value=Namespace(free=17 * 1024**3)):
+        with patch("dedicated.shutil.disk_usage", return_value=Namespace(free=17 * 1024**3)):
             with self.assertRaisesRegex(RuntimeError, "12 GiB free"):
                 classic_saves.prepare(self.root, args)
-        with patch("classic_saves.shutil.disk_usage", return_value=Namespace(free=18 * 1024**3)):
+        with patch("dedicated.shutil.disk_usage", return_value=Namespace(free=18 * 1024**3)):
             with self.assertRaisesRegex(RuntimeError, "GTNH 2.9.3"):
                 classic_saves.prepare(self.root, args)
         self.assertFalse((self.root / "pack").exists())

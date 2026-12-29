@@ -1,20 +1,16 @@
 """Replay Baubles equipment and Thaumcraft research across a dedicated Forge restart."""
 import argparse
-from copy import copy
 import hashlib
 from pathlib import Path
-import shutil
 import signal
 import tempfile
 import uuid
-import zipfile
 
-from dedicated import prepare_probe
+from dedicated import prepare_gtnh, prepare_probe
 from forge import FORGE_1614, read, require, terminate, wait
 
 BAUBLES = "05ae8f11b8f9012ebebbf179227b010829739c6284e30da5dd3db220ee682f8a"
 THAUMCRAFT = "3dba9786966974701578a658d1bb369bf35bdf5f363079f5ac9c4910a39113be"
-GTNH_293 = "a798c99c74441e545ba9471227dcb4af5be74ddb23f4a0970b930cb4b5d9fa14"
 SUFFIXES = ("baub", "baubback", "thaum", "thaumback")
 
 
@@ -83,40 +79,7 @@ def prepare(root, args):
             require(hashlib.sha256(jar.read_bytes()).hexdigest() == pin, "unexpected jar " + jar.name)
         return prepare_probe(root, args, "ClassicSaveProbe", jars)
 
-    # Use only the release mods and configs. The harness supplies the EULA-accepted runtime,
-    # private WA state, loopback properties and the game process, never the pack's launch script.
-    require(shutil.disk_usage(root).free >= 18 * 1024**3, "GTNH replay needs 6 GiB plus 12 GiB free")
-    pack = root / "pack"
-    with args.gtnh.open("rb") as source:
-        digest = hashlib.sha256()
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-        require(digest.hexdigest() == GTNH_293, "expected the GTNH 2.9.3 Java 8 server zip")
-        with zipfile.ZipFile(source) as archive:
-            for name in archive.namelist():
-                if name.startswith(("mods/", "config/", "serverutilities/")):
-                    archive.extract(name, pack)
-    fixture = copy(args)
-    fixture.dependencies = pack / "mods"
-    if args.dependencies:
-        cache = args.dependencies.parent / "falsepattern"
-        if cache.is_dir():
-            (pack / "falsepattern").symlink_to(cache, target_is_directory=True)
-    server = prepare_probe(root, fixture, "ClassicSaveProbe", [])
-    for folder in ("mods", "config", "serverutilities"):
-        for entry in (pack / folder).iterdir():
-            dest = server.root / folder / entry.name
-            dest.parent.mkdir(exist_ok=True)
-            if dest.exists():
-                require(dest.is_file() and entry.read_bytes() == dest.read_bytes(), "unexpected duplicate " + entry.name)
-            else:
-                entry.rename(dest)
-    profiler = server.root / "config/spark/config.json"
-    profiler.parent.mkdir(exist_ok=True)
-    profiler.write_text('{"backgroundProfiler":false}')
-    server.jvm_args = ("-Xmx6G", "-XX:ActiveProcessorCount=5", "-Dfml.readTimeout=180")
-    server.start_timeout = 360
-    return server
+    return prepare_gtnh(root, args, "ClassicSaveProbe")
 
 
 def replay(args):

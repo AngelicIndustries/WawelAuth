@@ -1,5 +1,6 @@
 """Small bytecode fixtures for the offline mod scanner. No Minecraft install required."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +10,16 @@ import scan
 
 
 class ScannerTest(unittest.TestCase):
+    def test_galacticraft_pins_match_the_runtime_selector(self):
+        registry = scan.ROOT / "src/main/java/industries/angelic/wawelauth/core/Mixins.java"
+        selector = re.search(r'matchesArtifact\(\s*"GalacticraftCore",([^)]+)\)', registry.read_text())
+        self.assertIsNotNone(selector)
+        hashes = set(re.findall(r'"([0-9a-f]{64})"', selector.group(1)))
+        routes = scan.routes()
+        group, runner, pins = routes["name.key", "micdoodle8.mods.galacticraft.core.command.CommandGCInv", "doLoad"][0]
+        self.assertEqual((group, runner), ("GALACTICRAFT", "inventory_saves"))
+        self.assertEqual(hashes, pins)
+
     def test_file_factory_arguments(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)

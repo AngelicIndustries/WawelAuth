@@ -395,7 +395,7 @@ python3 -Bu tests/harness/inventory_saves.py "$@"
 python3 -Bu tests/harness/inventory_saves.py "$@" --wa-disabled --reproduce
 ```
 
-The WA replay checks the UUID cache, the real name in PlayerSave, UUID
+The NEI replay checks the UUID cache, the real name in PlayerSave, UUID
 filenames and a clean unload. Between starts it places a valid emerald save
 under the owner's old name. The namesake must receive nothing and the
 server must warn and leave that file byte-for-byte intact. The disabled
@@ -407,16 +407,70 @@ For 2.4.13-GTNH, 1.0.4.83, 1.0.4.102, 1.0.4.107, 1.0.5.120 and
 1.0.5.120-JADED_PATCHED add `--lib "$CCL"` with the pack's CodeChickenLib
 and use its CodeChickenCore. ModularUI 2.4.7 refuses NEI 1.x. The
 dedicated fixture omits its private ModularUI copy for those runs.
-Client compatibility and complete pack startup remain untested.
+These checks cover dedicated servers. NEI 1.x client compatibility remains open.
 
 The NEI probe calls the load and unload methods used by the login hooks.
 It saves a diamond and a control emerald through the server's extended
 creative slots. On reload it checks the control, the renamed owner and a
-different UUID using the original name. The Galacticraft probe invokes
-the command handler on Forge fake players. It saves an oxygen mask and
-thermal boots, checks immediate restore, then checks a second save after
-restart, including the recorded NBT slots. These runs cover server storage
-only. They skip login, command dispatch, client UI and packet delivery.
+different UUID using the original name.
+
+### Galacticraft equipment and real joins
+
+Use the same WA arguments as above with `--galacticraft "$GALACTICRAFT"`.
+For Project Ozone 1.8.0 and Ozone 2 Reloaded 2.4.0, point this option at
+GalacticraftCore 3.0.12.454 or .498. Keep the matching Galacticraft-Planets
+and MicdoodleCore jars alongside it with their release filenames.
+`--repack-control --reproduce` changes the scratch copy's archive comment
+to check that WA skips an unknown Core jar with the same version.
+
+The active probe checks all ten slots, immediate and post-restart restores,
+a second restore, a namesake, an unchanged owner, occupied slots on login
+the operator preview and an unclaimed legacy entry after final shutdown. Add
+`--wa-disabled --reproduce` for the original two-item transfer and restart loss. For the
+GTNH 2.9.3 Java 8 dedicated archive, replace the individual CodeChicken
+and Galacticraft arguments with `--gtnh "$SERVER_ZIP"`. Allow 6 GiB for
+the heap and 18 GiB free disk space.
+
+For multiplayer use CodeChickenCore 1.5.3, NEI 2.9.32, TConstruct
+1.15.0-GTNH and Mantle 0.6.0. The real client switches between two
+synthetic providers, checks the assigned suffix and offline restore, then repeats with raw
+names. It equips a mask and thermal boots in the Galacticraft tab and
+checks the server's replies to console commands and automatic restore.
+
+```sh
+set -- --mcharness ../McHarness --runtime "$FORGE_RUNTIME" --java "$JAVA8_HOME/bin/java" \
+  --wa "$WA" --angel "$ANGEL"
+python3 -Bu tests/harness/galacticraft.py "$@" --core "$CCC" --nei "$NEI" \
+  --galacticraft "$GALACTICRAFT" --tconstruct "$TCONSTRUCT" --mantle "$MANTLE"
+```
+
+### Private channels, rooms and progression
+
+Use the five arguments above with the following dedicated probes. The
+examples use GTNH CodeChickenCore 1.4.24 and EnderStorage 1.8.9, Random
+Things 2.2.4 or 2.7.15, Mariculture Deluxe 1.2.4.2a with Enchiridion
+2.0.2a, and InfiniteInvo 1.0.52. Each runner checks its mod hashes.
+
+```sh
+set -- "$@" --dependencies "$MODS"
+python3 -Bu tests/harness/ender_storage.py "$@" --ender "$ENDER" --core "$GTNH_CCC" --assigned
+python3 -Bu tests/harness/ender_storage.py "$@" --ender "$ENDER" --core "$GTNH_CCC" --unassigned
+python3 -Bu tests/harness/spectre.py "$@" --random-things "$RANDOM_THINGS" --unassigned
+python3 -Bu tests/harness/mariculture.py "$@" --mariculture "$MARICULTURE" --enchiridion "$ENCHIRIDION"
+python3 -Bu tests/harness/infinite_invo.py "$@" --infinite-invo "$INFINITE_INVO"
+```
+
+`--unassigned` moves only the relevant mod saves from a stock world,
+approves one owner, leaves the other reserved and checks both after
+restart. Older EnderStorage builds need `--lib "$CCL"` and Core 1.1.13
+also needs `--nei "$NEI"`. The 1.4.5.24 tank tile fails on Forge 1614,
+so that build checks only chests and pouches.
+
+For stock controls omit WA and AngelLib, use `--reproduce` in place
+of any mode and omit `--dependencies` except for Spectre. Mariculture
+and InfiniteInvo also accept the WA arguments with
+`--wa-disabled --reproduce`. Mariculture's `--repack-control --reproduce` checks
+that a modified jar is skipped with WA active.
 
 ## FTB Utilities, StartingInventory and HQM
 

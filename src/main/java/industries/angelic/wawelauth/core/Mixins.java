@@ -1,6 +1,7 @@
 package industries.angelic.wawelauth.core;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 import com.google.common.hash.Hashing;
 import com.google.common.io.Files;
@@ -119,6 +120,7 @@ public enum Mixins implements IMixins {
         .addServerMixins("startinginventory.MixinStartingInventory")),
     GALACTICRAFT(new MixinBuilder("Galacticraft equipment saves and deferred restores by UUID").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.GALACTICRAFT)
+        .setApplyIf(Mixins::supportsGalacticraftSaves)
         .addServerMixins(
             "galacticraft.AccessorCommandGCInv",
             "galacticraft.MixinCommandGCInv",
@@ -203,7 +205,17 @@ public enum Mixins implements IMixins {
         return matchesArtifact("FTBU", "9784de3286db91b654c1f718dad8bf8b3e5f7940cd661aa3af688b6a98e5c5fe");
     }
 
-    private static boolean matchesArtifact(String id, String hash) {
+    // Both Project Ozone jars declare 3.0.12. Pin the actual Core code that owns the ten-slot layout.
+    private static boolean supportsGalacticraftSaves() {
+        return matchesArtifact(
+            "GalacticraftCore",
+            "95498ff89095e492beacff1b34f05a107eec18985b6b2c5f368eca4f824dcd37", // 3.0.12.454
+            "8c8b588e9f7199342308d53ad097275aa3999154da0854b4a178a71d65629282", // 3.0.12.498
+            "32489c155276596798011f15f27b5ba52fa32272b7065d9707209a10f19a4888", // 3.4.41-GTNH
+            "ad4daaf8e68e31c42c19f82e4108f98d83aa51068b603b98569c70d807e8c96f"); // 3.5.10-GTNH
+    }
+
+    private static boolean matchesArtifact(String id, String... hashes) {
         ModContainer mod = Loader.instance()
             .getIndexedModList()
             .get(id);
@@ -212,10 +224,11 @@ public enum Mixins implements IMixins {
                 .isFile())
             return false;
         try {
-            return hash.equals(
-                Files.asByteSource(mod.getSource())
-                    .hash(Hashing.sha256())
-                    .toString());
+            return Arrays.asList(hashes)
+                .contains(
+                    Files.asByteSource(mod.getSource())
+                        .hash(Hashing.sha256())
+                        .toString());
         } catch (IOException e) {
             return false;
         }
