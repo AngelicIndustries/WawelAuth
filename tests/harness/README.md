@@ -319,3 +319,32 @@ stop, retires its process groups and calls McHarness scratch cleanup. A pass
 requires a client quit, clean server saves and removal of the temporary root.
 SIGKILL and machine failure cannot run Python cleanup.
 This runner is intended for local use. Keep the terminal output for failure reports.
+
+## NEI and Galacticraft player saves
+
+Run on a disposable dedicated Forge 1614 server with no WA jar or client.
+Use McHarness with `NeiSaveProbe.java` and `GcInventoryProbe.java`. Set
+`CCC` to CodeChickenCore 1.5.3 and `NEI` to NotEnoughItems 2.8.178-GTNH,
+2.9.32-GTNH or 2.9.43-GTNH. For Galacticraft, use 3.4.41-GTNH with
+NEI 2.8.178 or 3.5.10-GTNH with NEI 2.9.43 and UniMixins 0.3.1.
+
+```sh
+set -- --mcharness ../McHarness --runtime "$FORGE_RUNTIME" \
+  --java "$JAVA8_HOME/bin/java" --core "$CCC" --nei "$NEI"
+python3 -Bu tests/harness/inventory_saves.py "$@" --reproduce
+python3 -Bu tests/harness/inventory_saves.py "$@" --reproduce \
+  --galacticraft "$GALACTICRAFT" --unimixins "$UNIMIXINS"
+```
+
+`--reproduce` requires known jars and verifies their observed behavior.
+Omit it to require that inventory follows the original UUID, a namesake
+starts empty and an unchanged player keeps both items across restart.
+
+The NEI probe calls the load and unload methods used by the login hooks.
+It saves a diamond and a control emerald through the server's extended
+creative slots. On reload it checks the control, the renamed owner and a
+different UUID using the original name. The Galacticraft probe invokes
+the command handler on Forge fake players. It saves an oxygen mask and
+thermal boots, checks immediate restore, then checks a second save after
+restart, including the recorded NBT slots. These runs cover server storage
+only. They skip login, command dispatch, client UI and packet delivery.

@@ -1,0 +1,16 @@
+# Rule, caller, method(s), related Mixins group, replay, optional accepted SHA-256 constant
+command.gtnhlib com.gtnewhorizon.gtnhlib.teams.TeamCommand register GTNHLIB_TEAMS parties -
+command.gtnhlib com.gtnewhorizon.gtnhlib.teams.TeamAdminCommand register GTNHLIB_TEAMS parties -
+player.lookup openmods.utils.CommandUtils getPlayer OPENMODS command_targets -
+player.lookup org.dimdev.dimdoors.commands.CommandTeleportPlayer processCommand DIMENSIONAL_DOORS command_targets -
+player.lookup serverutils.lib.data.ForgePlayer getNullablePlayer SERVER_UTILITIES - -
+player.lookup betterquesting.network.handlers.NetPartyAction inviteUser,kickUser BETTER_QUESTING parties BQ_SHA256
+name.compare openblocks.common.tileentity.TileEntityGrave isOwner OPENBLOCKS graves BUILDS
+player.lookup baubles.common.lib.PlayerHandler baublesPrune BAUBLES_EXPANDED baubles BAUBLES
+name.key baubles.common.lib.PlayerHandler getPlayerBaubles,setPlayerBaubles,loadPlayerBaubles BAUBLES_EXPANDED baubles BAUBLES
+name.key twilightforest.TFEventListener livingDies,retrieveOrMakeKeepInventory,onPlayerRespawn,onPlayerLogout TWILIGHT_KEEPING twilight BUILDS
+name.key twilightforest.TFPlayerHandler clearPlayerMaps,getPlayerKeepInventory,setPlayerKeepInventory,loadPlayerKeepInventory TWILIGHT_KEEPING twilight BUILDS
+name.key twilightforest.integration.TFBaublesIntegration clearPlayerMap,getPlayerKeepBaubles,setPlayerKeepBaubles,loadPlayerKeepBaubles TWILIGHT_KEEPING twilight BUILDS
+name.key codechicken.nei.NEIServerConfig loadPlayer,unloadPlayer - inventory_saves NEI
+name.key micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad - inventory_saves GALACTICRAFT
+name.member micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad - inventory_saves GALACTICRAFT

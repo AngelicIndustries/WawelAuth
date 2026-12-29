@@ -1,0 +1,18 @@
+plugins {
+    id 'application'
+}
+
+repositories {
+    mavenCentral()
+}
+
+layout.buildDirectory = file('../../build/compat')
+dependencies {
+    implementation 'org.ow2.asm:asm-analysis:9.10.1'
+    implementation 'com.google.code.gson:gson:2.10.1'
+}
+
+application {
+    mainClass = 'compat.Inventory'
+    applicationDefaultJvmArgs = ['-Xmx1g']
+}
