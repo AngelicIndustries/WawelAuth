@@ -2,10 +2,7 @@ package industries.angelic.wawelauth.client.gui;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
-import net.minecraft.client.gui.GuiChat;
 import net.minecraft.client.gui.GuiIngameMenu;
-import net.minecraft.client.gui.GuiYesNo;
-import net.minecraft.client.gui.GuiYesNoCallback;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
@@ -20,6 +17,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.AuthMeAction;
 import industries.angelic.wawelauth.client.auth.AuthMePrompts;
+import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 
 /** Keep the hint on the play handler so a reconnect cannot reuse a pending form. */
@@ -75,21 +73,33 @@ public final class AuthMeControls {
 
     private static final class OpenButton extends GuiButton {
 
+        private static final int SIZE = 20;
+
         private final Hints hints;
         private final boolean logout;
 
         OpenButton(Hints hints) {
-            super(
-                456988,
-                6,
-                6,
-                78,
-                20,
-                GuiText.tr(
-                    hints.prompts.canLogOut() ? "wawelauth.gui.authme.logout_button" : "wawelauth.gui.authme.button"));
+            super(456988, 6, 6, SIZE, SIZE, "");
             this.hints = hints;
             logout = hints.prompts.canLogOut();
-            width = Math.max(width, Minecraft.getMinecraft().fontRenderer.getStringWidth(displayString) + 12);
+        }
+
+        @Override
+        public void drawButton(Minecraft mc, int mouseX, int mouseY) {
+            if (!visible) return;
+            super.drawButton(mc, mouseX, mouseY);
+            boolean hovered = func_146115_a();
+            AccountActionIcon icon = logout ? AccountActionIcon.REMOVE : AccountActionIcon.LOGIN;
+            int color = logout ? (hovered ? WawelAuthStyle.TEXT_DANGER_HOVER : WawelAuthStyle.TEXT_DANGER)
+                : (hovered ? PopupFrame.TEXT_PRIMARY : PopupFrame.TEXT_BUTTON_IDLE);
+            int inset = (SIZE - AccountActionIcon.SIZE) / 2;
+            icon.drawWithShadow(mc, xPosition + inset, yPosition + inset, color);
+            if (!hovered) return;
+            String label = GuiText.tr(logout ? "wawelauth.gui.authme.logout_button" : "wawelauth.gui.authme.button");
+            int x = xPosition + SIZE + 4;
+            int y = yPosition + (SIZE - mc.fontRenderer.FONT_HEIGHT) / 2;
+            PopupFrame.draw(x, y - 4, mc.fontRenderer.getStringWidth(label) + 10, mc.fontRenderer.FONT_HEIGHT + 8);
+            mc.fontRenderer.drawString(label, x + 5, y, PopupFrame.TEXT_PRIMARY);
         }
     }
 
@@ -120,7 +130,7 @@ public final class AuthMeControls {
 
     @SubscribeEvent
     public void onInit(GuiScreenEvent.InitGuiEvent.Post event) {
-        if (!(event.gui instanceof GuiChat || event.gui instanceof GuiIngameMenu)) return;
+        if (!(event.gui instanceof GuiIngameMenu)) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (enabled(mc)) event.buttonList.add(new OpenButton(current(mc)));
     }
@@ -134,7 +144,7 @@ public final class AuthMeControls {
         if (mc.currentScreen != event.gui || hints != button.hints || button.logout != hints.prompts.canLogOut())
             return;
         if (button.logout) {
-            confirmLogout(mc, hints);
+            mc.displayGuiScreen(new Logout(hints));
             return;
         }
         hints.prompts.take(Minecraft.getSystemTime());
@@ -142,23 +152,30 @@ public final class AuthMeControls {
         mc.displayGuiScreen(new AuthMeScreen(mc, hints.prompts, action == null ? AuthMeAction.LOGIN : action, false));
     }
 
-    private static void confirmLogout(Minecraft mc, Hints hints) {
-        GuiYesNoCallback callback = new GuiYesNoCallback() {
+    private static final class Logout extends PluginPromptScreen {
 
-            @Override
-            public void confirmClicked(boolean accepted, int id) {
-                mc.displayGuiScreen(null);
-                if (accepted && current(mc) == hints && hints.prompts.canLogOut())
-                    mc.thePlayer.sendChatMessage("/logout");
-            }
-        };
-        mc.displayGuiScreen(
-            new GuiYesNo(
-                callback,
+        private final Hints hints;
+
+        Logout(Hints hints) {
+            super(
                 GuiText.tr("wawelauth.gui.authme.logout_prompt"),
-                GuiText.tr("wawelauth.gui.authme.destination", hints.session.getUsername(), hints.address),
-                GuiText.tr("wawelauth.gui.authme.logout"),
-                GuiText.tr("gui.cancel"),
-                0));
+                GuiText.tr("wawelauth.gui.authme.destination", hints.session.getUsername(), hints.address));
+            this.hints = hints;
+        }
+
+        @Override
+        public void initGui() {
+            layout(0);
+            halfButton(1, false, buttonsY, "gui.cancel", ButtonStyle.NORMAL);
+            halfButton(0, true, buttonsY, "wawelauth.gui.authme.logout", ButtonStyle.DANGER);
+        }
+
+        @Override
+        protected void actionPerformed(GuiButton button) {
+            if (mc.currentScreen != this) return;
+            mc.displayGuiScreen(null);
+            if (button.id == 0 && current(mc) == hints && hints.prompts.canLogOut())
+                mc.thePlayer.sendChatMessage("/logout");
+        }
     }
 }

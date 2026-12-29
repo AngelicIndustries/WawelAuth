@@ -149,8 +149,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     private static final int ACCOUNT_ACTION_ROW_WIDTH = ACCOUNT_ACTION_ROW_LEADING_SPACE
         + ACCOUNT_ACTION_BUTTON_SIZE * 7
         + ACCOUNT_ACTION_BUTTON_GAP * 6;
-    private static final int ACCOUNT_ACTION_ICON_SOURCE_SIZE = 12;
-    private static final int ACCOUNT_ACTION_ICON_SHEET_WIDTH = ACCOUNT_ACTION_ICON_SOURCE_SIZE * 7;
     private static final int ACCOUNT_ACTION_BUTTON_IDLE_BACKGROUND = WawelAuthStyle.BUTTON_IDLE;
     private static final int ACCOUNT_ACTION_ICON_IDLE_COLOR = 0xFFE0E0E0;
     private static final int ACCOUNT_ACTION_ICON_HOVER_COLOR = 0xFFFFFFFF;
@@ -213,16 +211,16 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         "wawelauth:texture_action_icon_danger_hover",
         theme -> TEXTURE_ICON_DANGER_HOVER_COLOR);
     private static final IDrawable ACCOUNT_ACTION_LOGIN_ICON = centeredIcon(
-        actionIcon(0, "login", ACCOUNT_ACTION_ICON_COLOR_TYPE),
+        actionIcon(AccountActionIcon.LOGIN, "login", ACCOUNT_ACTION_ICON_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_LOGIN_ICON_HOVER = centeredIcon(
-        actionIcon(0, "login_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
+        actionIcon(AccountActionIcon.LOGIN, "login_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_REGISTER_ICON = centeredIcon(
-        actionIcon(1, "register", ACCOUNT_ACTION_ICON_COLOR_TYPE),
+        actionIcon(AccountActionIcon.REGISTER, "register", ACCOUNT_ACTION_ICON_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_REGISTER_ICON_HOVER = centeredIcon(
-        actionIcon(1, "register_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
+        actionIcon(AccountActionIcon.REGISTER, "register_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable OPEN_FOLDER_ICON = centeredIcon(
         folderIcon("open_folder", ACCOUNT_ACTION_ICON_COLOR_TYPE),
@@ -243,34 +241,34 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         configIcon("gui/gears-sodium", "config", ACCOUNT_ACTION_ICON_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_REAUTH_ICON = centeredIcon(
-        actionIcon(2, "reauth", ACCOUNT_ACTION_ICON_COLOR_TYPE),
+        actionIcon(AccountActionIcon.REAUTH, "reauth", ACCOUNT_ACTION_ICON_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_REAUTH_ICON_HOVER = centeredIcon(
-        actionIcon(2, "reauth_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
+        actionIcon(AccountActionIcon.REAUTH, "reauth_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_CREDENTIALS_ICON = centeredIcon(
-        actionIcon(3, "credentials", ACCOUNT_ACTION_ICON_COLOR_TYPE),
+        actionIcon(AccountActionIcon.CREDENTIALS, "credentials", ACCOUNT_ACTION_ICON_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_CREDENTIALS_ICON_HOVER = centeredIcon(
-        actionIcon(3, "credentials_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
+        actionIcon(AccountActionIcon.CREDENTIALS, "credentials_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_REMOVE_ICON = centeredIcon(
-        actionIcon(4, "remove", ACCOUNT_ACTION_DANGER_ICON_COLOR_TYPE),
+        actionIcon(AccountActionIcon.REMOVE, "remove", ACCOUNT_ACTION_DANGER_ICON_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_REMOVE_ICON_HOVER = centeredIcon(
-        actionIcon(4, "remove_hover", ACCOUNT_ACTION_DANGER_ICON_HOVER_COLOR_TYPE),
+        actionIcon(AccountActionIcon.REMOVE, "remove_hover", ACCOUNT_ACTION_DANGER_ICON_HOVER_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_TRUST_ICON = centeredIcon(
-        actionIcon(5, "trust", ACCOUNT_ACTION_ICON_COLOR_TYPE),
+        actionIcon(AccountActionIcon.TRUST, "trust", ACCOUNT_ACTION_ICON_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_TRUST_ICON_HOVER = centeredIcon(
-        actionIcon(5, "trust_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
+        actionIcon(AccountActionIcon.TRUST, "trust_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_FINGERPRINT_ICON = centeredIcon(
-        actionIcon(6, "fingerprint", ACCOUNT_ACTION_ICON_COLOR_TYPE),
+        actionIcon(AccountActionIcon.FINGERPRINT, "fingerprint", ACCOUNT_ACTION_ICON_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable ACCOUNT_ACTION_FINGERPRINT_ICON_HOVER = centeredIcon(
-        actionIcon(6, "fingerprint_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
+        actionIcon(AccountActionIcon.FINGERPRINT, "fingerprint_hover", ACCOUNT_ACTION_ICON_HOVER_COLOR_TYPE),
         ACCOUNT_ACTION_ICON_SIZE);
     private static final IDrawable PREVIEW_MODE_NONE_ICON = centeredIcon(
         previewModeTexture("none", ACCOUNT_ACTION_ICON_COLOR_TYPE),
@@ -1421,16 +1419,12 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         return new Widget<>().size(ACCOUNT_ACTION_BUTTON_GAP, ACCOUNT_ACTION_BUTTON_SIZE);
     }
 
-    private static IDrawable actionIcon(int index, String name, ColorType colorType) {
+    private static IDrawable actionIcon(AccountActionIcon icon, String name, ColorType colorType) {
         return UITexture.builder()
-            .location("wawelauth", "gui/account-action-icons")
-            .imageSize(ACCOUNT_ACTION_ICON_SHEET_WIDTH, ACCOUNT_ACTION_ICON_SOURCE_SIZE)
+            .location("wawelauth", AccountActionIcon.PATH)
+            .imageSize(AccountActionIcon.SHEET_WIDTH, AccountActionIcon.SIZE)
             .colorType(colorType)
-            .subAreaXYWH(
-                index * ACCOUNT_ACTION_ICON_SOURCE_SIZE,
-                0,
-                ACCOUNT_ACTION_ICON_SOURCE_SIZE,
-                ACCOUNT_ACTION_ICON_SOURCE_SIZE)
+            .subAreaXYWH(icon.u, 0, AccountActionIcon.SIZE, AccountActionIcon.SIZE)
             .nonOpaque()
             .name("wawelauth:account_action_" + name)
             .build();

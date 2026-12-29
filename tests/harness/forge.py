@@ -613,7 +613,7 @@ def control(root, args, c, dist):
 
 
 def run(args, scenario=control):
-    dist = DISTRIBUTIONS[args.server]
+    dist = getattr(args, "distribution", None) or DISTRIBUTIONS[args.server]
     if args.bootstrap_crucible:
         require(dist == CRUCIBLE, "--bootstrap-crucible requires --server crucible")
     else:
@@ -637,13 +637,16 @@ def terminate(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def arguments(description):
+def arguments(description, *, distribution=None):
     parser = argparse.ArgumentParser(description=description)
     for option in ("mcharness", "runtime", "wa", "angel", "java"):
         parser.add_argument("--" + option, required=True, type=lambda s: Path(s).resolve(strict=True))
-    parser.add_argument("--server", choices=DISTRIBUTIONS, default="forge")
-    parser.add_argument("--bootstrap-crucible", action="store_true",
-                        help="download dev-286 into scratch space, using only eula.txt from --runtime")
+    if distribution is None:
+        parser.add_argument("--server", choices=DISTRIBUTIONS, default="forge")
+        parser.add_argument("--bootstrap-crucible", action="store_true",
+                            help="download dev-286 into scratch space, using only eula.txt from --runtime")
+    else:
+        parser.set_defaults(distribution=distribution, bootstrap_crucible=False)
     signal.signal(signal.SIGTERM, terminate)
     return parser
 

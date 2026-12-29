@@ -32,12 +32,8 @@ abstract class VanillaFormScreen extends GuiScreen implements AccountForm.View {
 
     final void heading(String key) {
         drawDefaultBackground();
-        drawHeading(key, width - 16);
-    }
-
-    final void drawHeading(String key, int maxWidth) {
         String title = GuiText.tr(key, ProviderDisplayName.displayName(provider));
-        drawCenteredString(fontRendererObj, GuiText.ellipsizeToPixelWidth(title, maxWidth), width / 2, top, 0xFFFFFF);
+        drawCenteredString(fontRendererObj, GuiText.ellipsizeToPixelWidth(title, width - 16), width / 2, top, 0xFFFFFF);
     }
 
     /** Keep the full provider name visible before trust or deletion. */

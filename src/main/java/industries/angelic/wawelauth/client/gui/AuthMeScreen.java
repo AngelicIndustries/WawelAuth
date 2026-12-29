@@ -10,15 +10,13 @@ import net.minecraft.util.Session;
 import org.lwjgl.input.Keyboard;
 
 import industries.angelic.angellib.util.GuiText;
-import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.AuthMeAction;
 import industries.angelic.wawelauth.client.auth.AuthMePrompts;
+import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 
 /** Manual sign-in for an existing plugin. AuthMe owns all responses, including errors and session restoration. */
-public final class AuthMeScreen extends VanillaFormScreen {
+public final class AuthMeScreen extends PluginPromptScreen {
 
-    private static final int FORM_HEIGHT = 212;
-    private static final int PADDING = 8;
     private static final int SUBMIT = 10;
     private static final int CANCEL = 11;
     private final ServerData server;
@@ -30,12 +28,21 @@ public final class AuthMeScreen extends VanillaFormScreen {
     private final AuthMePrompts prompts;
     private boolean awaitingReply;
     private AuthMeAction action;
-    private VanillaSecretField secret;
-    private VanillaSecretField confirmation;
+    private String warning;
+    private String status = "";
+    private int warningY, statusY;
+    private PopupSecretField secret;
+    private PopupSecretField confirmation;
     private boolean closed;
 
     AuthMeScreen(Minecraft mc, AuthMePrompts prompts, AuthMeAction action, boolean automatic) {
-        super("AuthMe");
+        super(
+            GuiText.tr("wawelauth.gui.authme.button"),
+            GuiText.tr(
+                "wawelauth.gui.authme.destination",
+                mc.getSession()
+                    .getUsername(),
+                mc.func_147104_D().serverIP));
         this.prompts = prompts;
         this.action = action;
         this.automatic = automatic;
@@ -59,70 +66,49 @@ public final class AuthMeScreen extends VanillaFormScreen {
     @Override
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
-        layout(FORM_HEIGHT);
+        boolean code = action == AuthMeAction.CODE;
+        boolean register = action == AuthMeAction.REGISTER;
+        warning = GuiText
+            .tr(code ? "wawelauth.gui.authme.warning_code" : "wawelauth.gui.authme.warning", action.command);
+        int tabs = code ? 0 : ROW + GAP;
+        int fields = ROW + (register ? ROW + GAP : 0);
+        int feedback = status.isEmpty() ? 0 : GAP + fontRendererObj.splitStringWidth(status, WIDTH);
+        layout(tabs + fields + GAP + fontRendererObj.splitStringWidth(warning, WIDTH) + feedback + GAP);
+        warningY = bodyY + tabs + fields + GAP;
+        statusY = buttonsY - feedback;
         if (secret == null) {
-            secret = new VanillaSecretField(fontRendererObj);
-            confirmation = new VanillaSecretField(fontRendererObj);
+            secret = new PopupSecretField(fontRendererObj);
+            confirmation = new PopupSecretField(fontRendererObj);
             secret.setFocused(!automatic);
         }
-        position(secret, top + 76, formWidth);
-        position(confirmation, top + 113, formWidth);
-        buttonList.clear();
-        int half = (formWidth - 4) / 2;
-        if (action != AuthMeAction.CODE) {
-            tab(AuthMeAction.LOGIN, left, half);
-            tab(AuthMeAction.REGISTER, left + half + 4, half);
+        if (!code) {
+            tab(AuthMeAction.LOGIN, false);
+            tab(AuthMeAction.REGISTER, true);
         }
-        button(
+        secret.place(left, bodyY + tabs, WIDTH, code ? action.label : "wawelauth.gui.common.password", !code);
+        if (register) confirmation.place(left, bodyY + tabs + ROW + GAP, WIDTH, "wawelauth.gui.authme.confirm", true);
+        halfButton(CANCEL, false, buttonsY, "gui.cancel", ButtonStyle.NORMAL);
+        halfButton(
             SUBMIT,
-            left,
-            top + 192,
-            half,
-            GuiText.tr(
-                action == AuthMeAction.CODE ? "wawelauth.gui.authme.send_code"
-                    : action.label)).enabled = !awaitingReply;
-        button(CANCEL, left + half + 4, top + 192, half, GuiText.tr("gui.cancel"));
+            true,
+            buttonsY,
+            code ? "wawelauth.gui.authme.send_code" : action.label,
+            ButtonStyle.PRIMARY).enabled = !awaitingReply;
     }
 
-    private void tab(AuthMeAction option, int x, int size) {
-        button(option.ordinal(), x, top + 36, size, GuiText.tr(option.label)).enabled = !awaitingReply
-            && option != action;
+    private void tab(AuthMeAction option, boolean right) {
+        PopupFrame.Button button = halfButton(option.ordinal(), right, bodyY, option.label, ButtonStyle.NORMAL);
+        button.selected = option == action;
+        button.enabled = !awaitingReply && !button.selected;
     }
 
     @Override
-    public void drawScreen(int x, int y, float ticks) {
-        drawDefaultBackground();
-        PopupFrame.draw(left - PADDING, top - PADDING, formWidth + 2 * PADDING, FORM_HEIGHT + 2 * PADDING);
-        drawHeading("wawelauth.gui.authme.title", formWidth);
-        String destination = GuiText.tr("wawelauth.gui.authme.destination", session.getUsername(), address);
-        drawCenteredString(
-            fontRendererObj,
-            GuiText.ellipsizeToPixelWidth(destination, formWidth),
-            width / 2,
-            top + 16,
-            0xAAAAAA);
-        drawString(
-            fontRendererObj,
-            GuiText.tr(action == AuthMeAction.CODE ? "wawelauth.gui.authme.code" : "wawelauth.gui.common.password"),
-            left,
-            top + 64,
-            0xFFFFFF);
-        secret.drawTextBox();
-        if (action == AuthMeAction.REGISTER) {
-            drawString(fontRendererObj, GuiText.tr("wawelauth.gui.authme.confirm"), left, top + 101, 0xFFFFFF);
-            confirmation.drawTextBox();
-        }
-        String warning = GuiText.tr(
-            action == AuthMeAction.CODE ? "wawelauth.gui.authme.warning_code" : "wawelauth.gui.authme.warning",
-            action.command);
-        fontRendererObj.drawSplitString(warning, left, top + 141, formWidth, 0xFFAA00);
-        super.drawScreen(x, y, ticks);
-        drawStatus(189, 2, true, x, y);
-        if (fontRendererObj.getStringWidth(destination) > formWidth && y >= top + 14 && y < top + 28) drawHoveringText(
-            fontRendererObj.listFormattedStringToWidth(destination, width / 2 - 16),
-            x,
-            y,
-            fontRendererObj);
+    void drawBody(int x, int y) {
+        secret.draw(mc, x, y);
+        if (action == AuthMeAction.REGISTER) confirmation.draw(mc, x, y);
+        fontRendererObj.drawSplitString(warning, left, warningY, WIDTH, PopupFrame.WARNING);
+        if (!status.isEmpty()) fontRendererObj
+            .drawSplitString(status, left, statusY, WIDTH, awaitingReply ? PopupFrame.TEXT_PRIMARY : PopupFrame.DANGER);
     }
 
     @Override
@@ -148,7 +134,7 @@ public final class AuthMeScreen extends VanillaFormScreen {
             }
             prompts.clearSubmission();
             awaitingReply = false;
-            message(problem, Tone.ERROR);
+            status = GuiText.tr(problem);
             secret.setFocused(true);
             confirmation.setFocused(false);
             initGui();
@@ -204,14 +190,15 @@ public final class AuthMeScreen extends VanillaFormScreen {
             return;
         String problem = action.error(secret.value(), confirmation.value());
         if (problem != null) {
-            message(problem, Tone.ERROR);
+            status = GuiText.tr(problem);
+            initGui();
             return;
         }
         String command = action.message(secret.value(), confirmation.value());
         clear();
         awaitingReply = true;
         prompts.submitted(action, Minecraft.getSystemTime());
-        message("wawelauth.gui.authme.waiting", Tone.PROGRESS);
+        status = GuiText.tr("wawelauth.gui.authme.waiting");
         initGui();
         // Send only on explicit submission and leave the command out of local chat history.
         player.sendChatMessage(command);
@@ -228,10 +215,5 @@ public final class AuthMeScreen extends VanillaFormScreen {
         prompts.clearSubmission();
         clear();
         Keyboard.enableRepeatEvents(false);
-    }
-
-    @Override
-    public boolean doesGuiPauseGame() {
-        return false;
     }
 }

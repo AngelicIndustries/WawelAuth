@@ -23,8 +23,8 @@ import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.gui.sodiumgui.SodiumGuiTheme;
 import industries.angelic.angellib.util.GuiText;
+import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 
 /**
  * Small ModularUI facade for the Sodium settings-screen visual language.
@@ -33,68 +33,47 @@ import industries.angelic.angellib.util.GuiText;
 final class WawelAuthStyle {
 
     static final int THEME = 0xFF94E4D3;
-    static final int THEME_LIGHTER = 0xFFCCFDEE;
+    static final int THEME_LIGHTER = PopupFrame.THEME_LIGHTER;
     static final int THEME_DARKER = 0xFF7A9E9E;
-    static final int TEXT_PRIMARY = 0xFFFFFFFF;
-    static final int TEXT_BUTTON_IDLE = 0xFFE0E0E0;
-    static final int TEXT_SECONDARY = 0xFFAAAAAA;
+    static final int TEXT_PRIMARY = PopupFrame.TEXT_PRIMARY;
+    static final int TEXT_BUTTON_IDLE = PopupFrame.TEXT_BUTTON_IDLE;
+    static final int TEXT_SECONDARY = PopupFrame.TEXT_SECONDARY;
     static final int TEXT_MUTED = THEME_DARKER;
     static final int TEXT_DANGER = 0xFFD84444;
-    static final int TEXT_DANGER_HOVER = 0xFFFF5555;
+    static final int TEXT_DANGER_HOVER = PopupFrame.DANGER;
 
     static final int BACKGROUND_LIGHT = 0x30000000;
     static final int BACKGROUND_MEDIUM = 0x50000000;
     static final int BACKGROUND_HOVER = 0xE0000000;
     static final int BACKGROUND_DEFAULT = 0x78000000;
-    static final int BACKGROUND_DARKER = 0xB0000000;
+    static final int BACKGROUND_DARKER = PopupFrame.FIELD_HOVER;
     static final int BACKGROUND_HIGHLIGHT = 0x08FFFFFF;
 
     static final int PANEL = BACKGROUND_LIGHT;
     static final int PANEL_INSET = BACKGROUND_MEDIUM;
-    static final int BUTTON_IDLE = 0xFF34383B;
-    static final int BUTTON_HOVER = 0xFF42474B;
-    private static final int BUTTON_DISABLED = 0xFF282B2D;
-    private static final int TEXT_DISABLED = 0xFF969C9F;
+    static final int BUTTON_IDLE = PopupFrame.BUTTON_IDLE;
+    static final int BUTTON_HOVER = PopupFrame.BUTTON_HOVER;
+    private static final int BUTTON_DISABLED = PopupFrame.BUTTON_DISABLED;
+    private static final int TEXT_DISABLED = PopupFrame.TEXT_DISABLED;
     static final int ROW_IDLE = BACKGROUND_LIGHT;
     static final int ROW_SELECTED = BACKGROUND_DEFAULT;
     static final int ROW_HOVER = BACKGROUND_HOVER;
-    static final int FIELD = 0x90000000;
-    static final int FIELD_HOVER = BACKGROUND_DARKER;
+    static final int FIELD = PopupFrame.FIELD;
+    static final int FIELD_HOVER = PopupFrame.FIELD_HOVER;
     static final int SCROLLBAR_TRACK = 0x96323232;
     static final int SCROLLBAR_THUMB = 0x96646464;
     static final int FINGERPRINT = THEME_LIGHTER;
-    static final int WARNING = 0xFFFF8C30;
-    static final int DANGER = 0xFFFF5555;
+    static final int WARNING = PopupFrame.WARNING;
+    static final int DANGER = PopupFrame.DANGER;
     static final int SUCCESS = 0xFF55FF55;
 
     private static final int SCROLLBAR_WIDTH = 7;
     private static final int ROW_SELECTION_BAR_WIDTH = 3;
 
-    private enum ButtonStyle {
-
-        NORMAL(BUTTON_IDLE, BUTTON_HOVER, TEXT_BUTTON_IDLE, TEXT_PRIMARY),
-        PRIMARY(0xFF2B4A43, 0xFF365C53, TEXT_BUTTON_IDLE, TEXT_PRIMARY),
-        DANGER(BUTTON_IDLE, BUTTON_HOVER, 0xFFFF8989, 0xFFFFA6A6);
-
-        final int background;
-        final int hoverBackground;
-        final int label;
-        final int hoverLabel;
-
-        ButtonStyle(int background, int hoverBackground, int label, int hoverLabel) {
-            this.background = background;
-            this.hoverBackground = hoverBackground;
-            this.label = label;
-            this.hoverLabel = hoverLabel;
-        }
-    }
-
     private WawelAuthStyle() {}
 
     static int accent() {
-        return ensureAlpha(
-            SodiumGuiTheme.getDefault()
-                .getAccentColor());
+        return PopupFrame.accent();
     }
 
     static IDrawable rect(int color) {
@@ -231,8 +210,8 @@ final class WawelAuthStyle {
         return button;
     }
 
-    static final int FORM_PADDING = 10;
-    static final int FORM_GAP = 6;
+    static final int FORM_PADDING = PopupFrame.FORM_PADDING;
+    static final int FORM_GAP = PopupFrame.FORM_GAP;
 
     static Column form(ModularPanel panel, int width) {
         Column content = new Column();
@@ -255,7 +234,7 @@ final class WawelAuthStyle {
     static Row actions(ButtonWidget<?>... buttons) {
         Row row = new Row();
         row.widthRel(1.0f)
-            .height(18)
+            .height(PopupFrame.CONTROL_HEIGHT)
             .childPadding(FORM_GAP)
             .collapseDisabledChild();
         for (ButtonWidget<?> button : buttons) {
@@ -290,9 +269,5 @@ final class WawelAuthStyle {
             .showScrollShadows(false);
         list.getScrollArea()
             .setScrollBarBackgroundColor(SCROLLBAR_TRACK);
-    }
-
-    private static int ensureAlpha(int color) {
-        return (color & 0xFF000000) == 0 ? color | 0xFF000000 : color;
     }
 }

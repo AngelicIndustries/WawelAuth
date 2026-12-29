@@ -99,14 +99,30 @@ with the pinned [AuthMe 5.4.0 release](https://github.com/AuthMe/AuthMeReloaded/
 The fixture installs no server mods. It checks that stock prompts open the right
 form with no picker setup, session restoration stays quiet, and dismissal lasts
 through repeated prompts. It checks a rejected registration and a corrected
-retry in the same form, reopening, cancelling logout from pause, confirming
-logout from chat and login on rejoin. The fixture cycles **Plugin login forms**
+retry in the same form, reopening, cancelling and confirming logout through
+the pause menu button, the absence of that button in chat and login on rejoin. The fixture cycles **Plugin login forms**
 through all three modes, saves Disabled, then switches
 Minecraft accounts and checks that the server setting still applies. It uses a
 fresh synthetic password in a disposable game. Crucible can log command arguments
 by default, so the fixture sets `commands.log` to `false` in its own `spigot.yml`
 and checks the game logs.
-This release does not exercise the TOTP command.
+
+For the separate two-factor test, set `PAPER_RUNTIME` to a directory containing
+an accepted `eula.txt` and the five jars pinned in `authme_totp.py` (Paper
+1.21.11 build 133, AuthMe 6.1.0 for Paper, ViaVersion and ViaBackwards 5.13.2,
+ViaRewind 4.2.1). Use Java 21 for Paper and install Python's `cryptography`
+package. First startup needs network access for server dependencies.
+
+```sh
+python3 -Bu tests/harness/authme_totp.py --mcharness ../McHarness \
+  --runtime "$PAPER_RUNTIME" --java "$JAVA21_HOME/bin/java" \
+  --wa "$WA_JAR" --angel "$ANGEL_JAR"
+```
+
+The fixture uses chat prompts for the 1.7.10 client and disables session
+restoration. It enrolls a disposable player, reconnects, checks that the
+challenge follows Login, retries an expired code with a fresh one and cancels
+logout. Keep the temporary logs private. Enrollment details appear in chat.
 
 To use a temporary Crucible installation, add `--bootstrap-crucible` and
 point `--runtime` at the existing EULA-accepted Forge server instead.

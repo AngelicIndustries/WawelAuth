@@ -35,8 +35,9 @@ def leave(c, server, name):
     require(c.action("observe") == "absent", "client still connected")
 
 
+PLUGIN_BUTTON = "16 16"  # Center of the plugin button in the pause menu.
 FORM = "industries.angelic.wawelauth.client.gui.AuthMeScreen"
-CONFIRM = "net.minecraft.client.gui.GuiYesNo"
+CONFIRM = "industries.angelic.wawelauth.client.gui.AuthMeControls$Logout"
 
 
 def screen(c, expected="none"):
@@ -71,7 +72,7 @@ def cycle_assistance(c, modes):
 
 def focus(c):
     screen(c, FORM)
-    c.append("click 215 100")
+    c.append("key 15")
     c.action("observe")
 
 
@@ -104,7 +105,18 @@ def scenario(root, args, c, dist):
         c.append("guiscale 2")
         c.append("resize 854 480")
         enter(c, server, "WaAlpha", "Please, register")
-        focus(c)
+        screen(c, FORM)
+        c.append("shot register")
+        c.append("press 0")
+        c.append("wait 4")
+        c.append("type Example")
+        c.append("wait 4")
+        c.append("shot masked")
+        c.append("click 324 122")
+        c.append("wait 4")
+        c.append("shot visibility")
+        c.append("press 1")  # Switching back clears the example and resets visibility.
+        c.append("click 215 110")
         # Random test-only value in a private disposable instance, never an existing credential.
         register(c, secrets.token_hex(2))
         wait(lambda: "Your password is too short or too long!" in read(c.output),
@@ -120,7 +132,10 @@ def scenario(root, args, c, dist):
         c.append("gui menu")
         c.append("wait 4")
         c.append("shot signed_in")
-        c.append("click 40 16")
+        c.append("mouse " + PLUGIN_BUTTON)
+        c.append("wait 4")
+        c.append("shot logout_hover")
+        c.append("click " + PLUGIN_BUTTON)
         screen(c, CONFIRM)
         c.append("shot confirm_logout")
         c.append("press 1")
@@ -133,19 +148,30 @@ def scenario(root, args, c, dist):
         screen(c)
         c.append("screen net.minecraft.client.gui.GuiChat")
         c.append("wait 4")
-        c.append("click 40 16")
+        c.append("shot chat_menu")
+        c.append("click " + PLUGIN_BUTTON)
+        screen(c, "net.minecraft.client.gui.GuiChat")
+        c.append("key 1")
+        screen(c)
+        print("Chat has no plugin button")
+        c.append("gui menu")
+        c.append("click " + PLUGIN_BUTTON)
         screen(c, CONFIRM)
         c.append("press 0")
         wait(lambda: "Logged out successfully!" in read(c.output)[start:], "confirmed logout", c.process, 8)
         print("Confirmed logout after session restoration")
         wait(lambda: "Please, login" in read(c.output)[start:], "plugin logout", c.process, 12)
         screen(c, FORM)
+        c.append("shot login")
         c.append("key 1")
         c.append("wait 120")
         screen(c)
         print("Dismissed login stayed closed through reminders")
         c.append("gui menu")
-        c.append("click 40 16")
+        c.append("mouse 90 20")
+        c.append("wait 4")
+        c.append("shot signed_out")
+        c.append("click " + PLUGIN_BUTTON)
         screen(c, FORM)
         c.append("key 1")
         leave(c, server, "WaAlpha")
@@ -156,11 +182,13 @@ def scenario(root, args, c, dist):
         wait(lambda: "Successful login!" in read(c.output)[start:], "sign-in", c.process, 10)
         screen(c)
         print("Signed in after logout")
+        start = len(read(c.output))
         c.append("gui menu")
-        c.append("click 40 16")
+        c.append("click " + PLUGIN_BUTTON)
         screen(c, CONFIRM)
-        c.append("press 1")
+        c.append("key 1")
         screen(c)
+        require("Logged out successfully!" not in read(c.output)[start:], "escape logged out")
         for logfile in (c.output, server.log, c.game / "logs/latest.log", server.root / "logs/latest.log"):
             require(value not in read(logfile), "fixture value appeared in game output")
         print("Verified game logs")
@@ -176,7 +204,7 @@ def scenario(root, args, c, dist):
         screen(c)
         start = len(read(c.log))
         c.append("gui menu")
-        c.append("click 40 16")
+        c.append("click " + PLUGIN_BUTTON)
         c.append("wait 3")
         c.append("press 4")  # Back to game, still on the pause menu
         wait(lambda: "pressed 4 on GuiIngameMenu" in read(c.log)[start:], "disabled server assistance", c.process, 6)

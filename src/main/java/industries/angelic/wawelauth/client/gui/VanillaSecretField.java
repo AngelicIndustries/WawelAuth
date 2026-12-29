@@ -7,7 +7,7 @@ import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.util.ChatAllowedCharacters;
 
 /** Keep the vanilla cursor, selection and scroll calculations on the displayed characters. */
-final class VanillaSecretField extends GuiTextField {
+class VanillaSecretField extends GuiTextField {
 
     private String value = "";
     private boolean revealed;
