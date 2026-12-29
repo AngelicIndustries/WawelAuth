@@ -1,12 +1,13 @@
 """Compile a McHarness server probe inside an isolated Forge fixture."""
 from copy import copy
 import hashlib
+import os
 import shutil
 import socket
 import subprocess
 import zipfile
 
-from forge import FORGE, HOST, Server, prepare_server, require
+from forge import CRUCIBLE, DISTRIBUTIONS, HOST, Server, check_crucible_libraries, prepare_server, require
 
 
 def link_dependencies(root, args):
@@ -24,6 +25,10 @@ def link_dependencies(root, args):
 
 
 def prepare_probe(root, args, probe, jars):
+    dist = DISTRIBUTIONS[getattr(args, "server", "forge")]
+    dist.verify(args.runtime)
+    if dist == CRUCIBLE:
+        check_crucible_libraries(args.runtime)
     mode = "stock"
     if args.wa:
         link_dependencies(root, args)
@@ -31,8 +36,8 @@ def prepare_probe(root, args, probe, jars):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
-    server = Server(root / "primary", args.java, port, mode)
-    prepare_server(args.runtime, server.root, port, root / "mods", mode)
+    server = Server(root / "primary", args.java, port, mode, dist)
+    prepare_server(args.runtime, server.root, port, root / "mods", mode, dist)
     target = server.root / "mods"
     if mode == "stock":
         target.mkdir()
@@ -56,7 +61,10 @@ def install_probe(root, args, server, probe):
     classes = root / "classes"
     classes.mkdir()
     source = args.mcharness / "probe/server" / (probe + ".java")
-    subprocess.run(["javac", "--release", "8", "-proc:none", "-cp", args.runtime / FORGE,
+    classpath = [args.runtime / server.distribution.jar]
+    if probe == "OwnershipProbe":
+        classpath.append(args.wa)
+    subprocess.run(["javac", "--release", "8", "-proc:none", "-cp", os.pathsep.join(map(str, classpath)),
                     "-d", classes, source], check=True)
     subprocess.run(["jar", "cf", target / (probe + ".jar"), "-C", classes, "."], check=True)
 

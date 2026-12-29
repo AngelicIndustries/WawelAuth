@@ -5,14 +5,11 @@ import shutil
 import tempfile
 
 from baubles import BAUBLES
+from catalog import pins
 from dedicated import prepare_probe
-from forge import FORGE_1614, arguments, read, require, wait
+from forge import arguments, read, require, wait
 
-BUILDS = {
-    "958d07dbcb66958700eb4acd3a31b5119cccdb5dbf90850a964f51017c0c3130": "2.7.47",
-    "5e7fdba10ad0528b16f5a575c3cf57b6059da1e52b36a762f4f5542c20f7f451": "2.8.8",
-    "b7c62d06bfb20f6a91199ecdc7df5229329304712bb9efa4ad8884811c1e4b29": "2.8.10",
-}
+BUILDS = pins("TWILIGHT_KEEPING")
 UNSUPPORTED = "84eb70c61c8e73e2dc7c5e5a332789f379ed1b31bf70b51f25146affb182a818"
 
 
@@ -51,8 +48,7 @@ def saved_files(root, disabled):
 
 
 def replay(args):
-    require(args.server == "forge", "the dedicated charm probe requires Forge 1614")
-    FORGE_1614.verify(args.runtime)
+    require(not args.bootstrap_crucible, "use a provisioned --runtime for dedicated probes")
     digest = hashlib.sha256(args.twilight.read_bytes()).hexdigest()
     if args.version_control:
         require(not args.baubles and digest == UNSUPPORTED, "version control requires 2.7.45 without Baubles")

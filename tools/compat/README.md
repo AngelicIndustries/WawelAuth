@@ -44,11 +44,23 @@ Other helpers, field round trips and reflection can hide flows. A comparison
 alone does not establish ownership. Run the offline fixture with
 `python3 -B tools/compat/test_scan.py` after caching the dependencies.
 
-`routes.txt` links a rule and caller to a related group in `Mixins.java` and
-a [game replay](../../tests/harness/README.md). Either link can stand alone.
-A replay without a linked patch can document an upstream issue. When a replay pins
-that mod, `matches` and `outside` compare its accepted hashes with the input.
-A dash means no comparison. Forks sharing a caller can have separate routes
-with disjoint pins. An unknown digest then gets `outside` and no route.
-Check the version selector in `TargetMod.java` or `Mixins.java` and run the
-replay before claiming coverage. Scanning never enables a patch.
+## From a caller to a replay
+
+`routes.txt` maps a rule, caller class and method to a group in the
+[shared catalog](../../src/main/resources/wawelauth-compat.txt). The scanner
+checks the catalog against the mixin enum and the available runners. In
+`review.tsv`, `matches` and `outside` compare the jar with the replay pins.
+A dash means no comparison. Forks sharing a caller need disjoint pins.
+Unknown builds stay unassigned when multiple routes compete.
+
+`compatibility.tsv` flags duplicate mod IDs, versions outside a selector,
+digest mismatches and unverified builds. With a baseline it also flags
+previously patched methods where a caller disappeared or started using UUIDs
+in a replacement jar. Check the upstream source and repeat the original
+control before retiring a patch. A report never changes mixin selection.
+
+Run `python3 -B tests/harness/matrix.py build/reports/after/snapshot.json` to
+print the [dedicated replay plan](../../tests/harness/README.md#ownership-matrix-and-fuzzer).
+The runtime enforces hashes for `digest` and `both` selectors. Other groups
+may use an annotation, a container version or native target checks even when
+the replay requires an exact jar. A `review` group installs no mixins.

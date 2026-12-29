@@ -1,17 +1,15 @@
-"""Dedicated Forge test for OpenBlocks ownership before and after a world reload."""
+"""Dedicated Forge and Crucible test for OpenBlocks ownership before and after a world reload."""
 import hashlib
 from pathlib import Path
 import shutil
 import tempfile
 
+from catalog import pins
 from dedicated import prepare_probe
-from forge import FORGE_1614, arguments, read, require, wait
+from forge import arguments, read, require, wait
+from region_owners import hints
 
-BUILDS = {
-    "76d2b2a08a9fb4a09f8406db4a2cc712e2e6f939a5c2e92ab8a0ee55de8cdf5b": "1.12.26",
-    "bf7dc845b023e72ea6df24b70557cd42d6f3df91c5bc978d2561c711c963cb52": "1.12.22",
-    "32bb13253c45231100cb4f1f16bd95610354f230b848304b7e5b82a4d61af47a": "1.13.6",
-}
+BUILDS = pins("OPENBLOCKS")
 OPENMODS = "b9bd3adacea71cb2c4c52143d513d2570fd33e9d5ac7a071c7e94edbfb1ed283"
 
 
@@ -24,8 +22,7 @@ def expected(step, version):
 
 
 def replay(args):
-    require(args.server == "forge", "the dedicated grave probe requires Forge 1614")
-    FORGE_1614.verify(args.runtime)
+    require(not args.bootstrap_crucible, "use a provisioned --runtime for dedicated probes")
     version = BUILDS.get(hashlib.sha256(args.openblocks.read_bytes()).hexdigest())
     require(version, "expected a pinned OpenBlocks release")
     if args.upgrade_to:
@@ -49,6 +46,11 @@ def replay(args):
                 found = wait(lambda: read(result), "grave result", server.process, 10)
                 print("OpenBlocks", version, found)
                 require(found == expected(step, version), "expected " + expected(step, version))
+            if step == "place":
+                entries = [row["fields"].get("OwnerUUID") for row in hints(server.root / "world/region/r.0.0.mca")
+                           if row["kind"] == "TileEntities" and row["position"] == [0, 4, 0]]
+                require(entries == ["00000000-0000-0001-0000-000000000002"], f"wrong grave on disk {entries}")
+                print("Region grave owner verified")
     require(not root.exists(), "scratch world retained")
     print("PASS: OpenBlocks grave ownership and cleanup")
 

@@ -91,6 +91,54 @@ set -- --mcharness ../McHarness --server crucible --bootstrap-crucible \
 python3 -Bu tests/harness/server_names.py "$@" --legacy-review
 ```
 
+## Ownership matrix and fuzzer
+
+Use the [scanner](../../tools/compat/README.md) to inventory a mod directory.
+Planning reads the snapshot without starting Java. It pairs supported builds
+with dedicated replays and lists missing or ambiguous jars. Client scenarios
+and complete GTNH server archives still use the individual runners below.
+For execution use prepared server runtimes and a dependency directory with
+the GTNHLib, ModularUI 2 and UniMixins jars. The matrix runs one disposable
+server at a time. Each launch needs 4 GiB available RAM and 14 GiB free disk
+including the 12 GiB reserve.
+
+```sh
+set -- --mcharness ../McHarness --runtime "$FORGE_RUNTIME" \
+  --wa "$WA_JAR" --angel "$ANGEL_JAR" --java "$JAVA8_HOME/bin/java"
+python3 -B tests/harness/matrix.py "$SNAPSHOT"
+python3 -Bu tests/harness/matrix.py "$SNAPSHOT" "$@" --execute \
+  --mods "$MODS" --dependencies "$DEPS" --crucible-runtime "$CRUCIBLE_RUNTIME" \
+  --group SERVER_NAMES --group NEI_SAVES
+```
+
+Omit the group filters for all detected cases. Resolve blocked rows or select
+specific groups before execution. Use `--server forge` or `--server crucible`
+to narrow the plan. For individual dedicated runs on Crucible, set
+`--runtime "$CRUCIBLE_RUNTIME" --server crucible` with a provisioned runtime.
+
+```sh
+python3 -Bu tests/harness/ownership.py "$@" --seed 67 --cases 4096 --steps 64
+python3 -Bu tests/harness/ownership.py "$@" --trace "$TRACE"
+python3 -Bu tests/harness/ownership.py "$@" --live --dependencies "$DEPS" --seed 68
+python3 -B tests/harness/region_owners.py "$STOPPED_WORLD" > owner-hints.jsonl
+```
+
+The fast probe compares a Python model with the built WA directory using
+synthetic players from two providers and an in-memory store. A different answer
+or a Java exception during an action triggers deletion of irrelevant steps,
+retaining the failing action, expected result and observed symptom. The JSON
+in `build/reports/ownership/` includes both sequences. Set `TRACE` to that file.
+Add `--trace "$TRACE"` to the matrix command to replay the reduced actions on
+each server alongside the built-in name cases. Live traces allow 16 restarts.
+
+The two built-in live cases swap reservation order and check an owned dropped
+item before and after restart, including the saved Anvil chunk. The grave probe
+checks a tile at a known location. For manual audits the region reader reports
+selected direct owner fields in saved entities and tiles, including unloaded
+chunks in other dimensions. It skips nested inventories and never assigns data.
+Treat these hints as private world data. A read error returns exit code 2 and
+leaves a partial report.
+
 ## What counts as a pass
 
 Each row starts with a new ping. The probe saves the reminder through WA,

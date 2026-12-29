@@ -12,10 +12,10 @@ import industries.angelic.wawelauth.compat.scoreboard.PlayerScoreboard;
 /** Early, physical-server patches for 1.7.10. Resolving a plan must not load any target class. */
 public enum ServerPatchPlan {
 
-    FORGE("forge-1614", Hook.FORGE_LOGIN),
-    CRUCIBLE("crucible-dev-286", Hook.CRUCIBLE_LOGIN, Hook.CRUCIBLE_STATUS);
+    FORGE(PatchCatalog.build("forge"), Hook.FORGE_LOGIN),
+    CRUCIBLE(PatchCatalog.build("crucible"), Hook.CRUCIBLE_LOGIN, Hook.CRUCIBLE_STATUS);
 
-    static final String DEV_286 = "11987a29b1bd30c4443ad9681fa5aceac0d5e957bc8aae5aa9e597bab9864260";
+    static final String DEV_286 = PatchCatalog.digest("crucible");
 
     // A missing target (including a skipped @Pseudo mixin) must be distinguishable from a successful selection.
     public interface Login {

@@ -5,15 +5,13 @@ from pathlib import Path
 import shutil
 import tempfile
 
+from catalog import pins
 from collisions import LOCAL, NAME, OTHER, leave, observe, select
 from dedicated import install_probe, prepare_probe
-from forge import FORGE_1614, arguments, read, require, run, wait
+from forge import arguments, read, require, run, wait
 from server_names import paired_servers
 
-BAUBLES = {
-    "78708c2967bd89edc4135b424dd1212d2efea88c7142aad7fb9b627499b387d3": "2.2.30-GTNH",
-    "77949d2141af0c28871d6dbf3ee58ae28f4f5b1c2de545afc7f197732da428f4": "2.3.2-GTNH",
-}
+BAUBLES = pins("BAUBLES_EXPANDED")
 MARKER = {LOCAL: "diamond", OTHER: "emerald"}
 FIXED = "shared=false follows=true intact=true rebound=owner"
 NATIVE = "shared=true follows=false intact=false rebound=namesake"
@@ -26,7 +24,7 @@ def check_cache(server, disabled=False):
 
 
 def cache_only(args):
-    FORGE_1614.verify(args.runtime)
+    require(not args.bootstrap_crucible, "use a provisioned --runtime for dedicated probes")
     with tempfile.TemporaryDirectory(prefix="wa-baubles-test-") as tmp:
         root = Path(tmp).resolve()
         server = prepare_probe(root, args, "BaublesProbe", (args.baubles,))
@@ -103,9 +101,9 @@ if __name__ == "__main__":
     options = parser.parse_args()
     require(hashlib.sha256(options.baubles.read_bytes()).hexdigest() in BAUBLES, "expected BaublesExpanded 2.2.30 or 2.3.2")
     options.extra_mods = (options.baubles,)
-    require(options.server == "forge", "the Baubles probe requires Forge 1614")
     if options.dependencies:
         cache_only(options)
     else:
+        require(options.server == "forge", "the Baubles client replay requires Forge 1614")
         require(not options.wa_disabled, "--wa-disabled requires --cache-only")
         run(options, replay)

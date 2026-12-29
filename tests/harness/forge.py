@@ -17,6 +17,7 @@ import time
 import uuid
 from urllib.request import urlopen
 
+from catalog import PLATFORMS
 from server_status import check_local_status, has_local_player_sample
 
 FORGE = "forge-1.7.10-10.13.4.1614-1.7.10-universal.jar"
@@ -49,7 +50,7 @@ class Distribution:
 FORGE_1614 = Distribution("Forge", FORGE)
 CRUCIBLE = Distribution("Crucible", "Crucible-1.7.10-staging-945aae8-dev-286-server.jar",
                         ("nogui", "--nojline"),
-                        "11987a29b1bd30c4443ad9681fa5aceac0d5e957bc8aae5aa9e597bab9864260",
+                        PLATFORMS["crucible"][1],
                         "This server is running Cauldron version 1.7.10-staging-945aae80 ")
 CRUCIBLE_RELEASE = "https://github.com/CrucibleMC/Crucible/releases/download/staging-945aae8/" + CRUCIBLE.jar
 # Sorted SHA-256 sums of all 73 installed jars, including deferred Nashorn.

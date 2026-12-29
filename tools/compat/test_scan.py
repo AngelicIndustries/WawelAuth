@@ -1,6 +1,5 @@
 """Small bytecode fixtures for the offline mod scanner. No Minecraft install required."""
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import unittest
@@ -10,15 +9,36 @@ import scan
 
 
 class ScannerTest(unittest.TestCase):
-    def test_galacticraft_pins_match_the_runtime_selector(self):
-        registry = scan.ROOT / "src/main/java/industries/angelic/wawelauth/core/Mixins.java"
-        selector = re.search(r'matchesArtifact\(\s*"GalacticraftCore",([^)]+)\)', registry.read_text())
-        self.assertIsNotNone(selector)
-        hashes = set(re.findall(r'"([0-9a-f]{64})"', selector.group(1)))
+    def test_catalog_routes_and_disjoint_builds(self):
         routes = scan.routes()
-        group, runner, pins = routes["name.key", "micdoodle8.mods.galacticraft.core.command.CommandGCInv", "doLoad"][0]
-        self.assertEqual((group, runner), ("GALACTICRAFT", "inventory_saves"))
-        self.assertEqual(hashes, pins)
+        gc, = routes["name.key", "micdoodle8.mods.galacticraft.core.command.CommandGCInv", "doLoad"]
+        self.assertEqual((gc.name, gc.runner, gc.selector), ("GALACTICRAFT", "inventory_saves", "digest"))
+        self.assertEqual(len(gc.pins), 4)
+        choices = routes["name.key", "baubles.common.lib.PlayerHandler", "getPlayerBaubles"]
+        self.assertEqual(len(choices), 2)
+        self.assertFalse(choices[0].pins.keys() & choices[1].pins.keys())
+
+    def test_sibling_selectors_do_not_flag_recognized_builds(self):
+        for name in ("TWILIGHT_KEEPING", "BAUBLES_CLASSIC", "BAUBLES_EXPANDED"):
+            spec = scan.GROUPS[name]
+            for digest, version in spec.pins.items():
+                report = dict(sites=[], artifacts={"build.jar": dict(mods={spec.mod: version}, sha256=digest)})
+                self.assertEqual(list(scan.reviews(report)), [], version)
+
+    def test_replaced_caller_is_a_review_lead_only_for_the_same_mod(self):
+        digest = next(iter(scan.GROUPS["GALACTICRAFT"].pins))
+        def report(digest, mod, rule):
+            return dict(errors=[], artifacts={"mod.jar": dict(mods={mod: "3.0.12"}, sha256=digest)},
+                        sites=[dict(artifact="mod.jar", owner="micdoodle8.mods.galacticraft.core.command.CommandGCInv",
+                                    method="doLoad", rule=rule)])
+        base = report(digest, "GalacticraftCore", "name.key")
+        scan.link(base, scan.routes())
+        changed = report("0"*64, "GalacticraftCore", "uuid.key")
+        self.assertEqual({r for r, _, _ in scan.reviews(changed, base)}, {"outside-digest", "check-upstream-uuid"})
+        unrelated = report("0"*64, "Other", "uuid.key")
+        self.assertFalse(list(scan.reviews(unrelated, base)))
+        changed["artifacts"]["second.jar"] = changed["artifacts"]["mod.jar"]
+        self.assertEqual({r for r, _, _ in scan.reviews(changed, base)}, {"outside-digest", "duplicate-mod"})
 
     def test_file_factory_arguments(self):
         with tempfile.TemporaryDirectory() as scratch:

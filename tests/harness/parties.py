@@ -4,15 +4,13 @@ from pathlib import Path
 import re
 import shutil
 
+from catalog import pins
 from collisions import OTHER, leave, permission_result
 from forge import CRUCIBLE, arguments, client, read, require, run, wait
 from server_names import join_twins, paired_servers
 
 NAME = "WawelTwinWWWWW"
-BQ_SHA256 = {
-    "6a82e56ae46ff961005fd53c0741f265a95365e88afddc2f49d4c72fde49a38e": "3.8.96-GTNH",
-    "55cd922dd82b58870aee886135316ad76c485fa28555a65e00b6bda9f7d140b2": "3.10.1-GTNH",
-}
+BQ_SHA256 = pins("BETTER_QUESTING")
 
 
 def expect(c, action, wanted):

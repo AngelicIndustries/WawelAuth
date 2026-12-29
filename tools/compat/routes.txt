@@ -1,34 +1,34 @@
-# Rule, caller, method(s), related Mixins group, replay, optional accepted SHA-256 constant
-command.gtnhlib com.gtnewhorizon.gtnhlib.teams.TeamCommand register GTNHLIB_TEAMS parties -
-command.gtnhlib com.gtnewhorizon.gtnhlib.teams.TeamAdminCommand register GTNHLIB_TEAMS parties -
-player.lookup openmods.utils.CommandUtils getPlayer OPENMODS command_targets -
-player.lookup org.dimdev.dimdoors.commands.CommandTeleportPlayer processCommand DIMENSIONAL_DOORS command_targets -
-player.lookup serverutils.lib.data.ForgePlayer getNullablePlayer SERVER_UTILITIES - -
-player.lookup betterquesting.network.handlers.NetPartyAction inviteUser,kickUser BETTER_QUESTING parties BQ_SHA256
-name.compare openblocks.common.tileentity.TileEntityGrave isOwner OPENBLOCKS graves BUILDS
-name.file baubles.common.event.EventHandlerEntity playerLoadDo,playerSaveDo BAUBLES_EXPANDED baubles BAUBLES
-player.lookup baubles.common.lib.PlayerHandler baublesPrune BAUBLES_EXPANDED baubles BAUBLES
-name.key baubles.common.lib.PlayerHandler getPlayerBaubles,setPlayerBaubles,loadPlayerBaubles BAUBLES_EXPANDED baubles BAUBLES
-name.key baubles.common.lib.PlayerHandler getPlayerBaubles,setPlayerBaubles,loadPlayerBaubles,clearPlayerBaubles BAUBLES_CLASSIC classic_saves BAUBLES
-name.file baubles.common.event.EventHandlerEntity playerSave,playerLoad BAUBLES_CLASSIC classic_saves BAUBLES
-name.file thaumcraft.common.lib.events.EventHandlerEntity playerSave,playerLoad THAUMCRAFT_SAVES classic_saves THAUMCRAFT
-name.key twilightforest.TFEventListener livingDies,retrieveOrMakeKeepInventory,onPlayerRespawn,onPlayerLogout TWILIGHT_KEEPING twilight BUILDS
-name.key twilightforest.TFPlayerHandler clearPlayerMaps,getPlayerKeepInventory,setPlayerKeepInventory,loadPlayerKeepInventory TWILIGHT_KEEPING twilight BUILDS
-name.key twilightforest.integration.TFBaublesIntegration clearPlayerMap,getPlayerKeepBaubles,setPlayerKeepBaubles,loadPlayerKeepBaubles TWILIGHT_KEEPING twilight BUILDS
-name.key codechicken.nei.NEIServerConfig loadPlayer,unloadPlayer NEI_SAVES inventory_saves NEI
-name.key micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad GALACTICRAFT inventory_saves GALACTICRAFT
-name.member micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad GALACTICRAFT inventory_saves GALACTICRAFT
-name.file ftb.utils.mod.cmd.admin.CmdPlayerLM$CmdSaveInv onCommand FTB_INVENTORIES ftb_inventory FTBU
-name.file ftb.utils.mod.cmd.admin.CmdPlayerLM$CmdLoadInv onCommand FTB_INVENTORIES ftb_inventory FTBU
-name.file bspkrs.startinginventory.StartingInventory isPlayerNewToWorld,createPlayerFile STARTING_INVENTORY starting_inventory STARTING_INVENTORY
-name.access hardcorequesting.QuestingData getUserName HQM_NAMES hqm_progress HQM
-name.key hardcorequesting.QuestingData hasData HQM_NAMES hqm_progress HQM
-name.access micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad,func_71515_b GALACTICRAFT inventory_saves GALACTICRAFT
-name.access micdoodle8.mods.galacticraft.core.entities.player.GCPlayerStats loadNBTData GALACTICRAFT inventory_saves GALACTICRAFT
-name.access mariculture.magic.MirrorHelper getData MARICULTURE_MIRROR mariculture MARICULTURE
-name.key mariculture.magic.MirrorHelper getColorsForPlayer,getInventoryForPlayer,saveServer MARICULTURE_MIRROR mariculture MARICULTURE
-name.key infiniteinvo.network.InvoPacket$HandleServer onMessage INFINITE_INVO infinite_invo INFINITE_INVO
-name.key infiniteinvo.item.ItemUnlockSlot func_77659_a INFINITE_INVO infinite_invo INFINITE_INVO
-name.key lumien.randomthings.Handler.Spectre.SpectreHandler teleportPlayerToSpectreWorld,update - spectre RANDOM_THINGS
-name.access codechicken.enderstorage.common.BlockEnderStorage func_149727_a - ender_storage ENDER
-name.compare codechicken.enderstorage.storage.item.ItemEnderPouch onItemUseFirst - ender_storage ENDER
+# Rule, caller, method(s), catalog group
+command.gtnhlib com.gtnewhorizon.gtnhlib.teams.TeamCommand register GTNHLIB_TEAMS
+command.gtnhlib com.gtnewhorizon.gtnhlib.teams.TeamAdminCommand register GTNHLIB_TEAMS
+player.lookup openmods.utils.CommandUtils getPlayer OPENMODS
+player.lookup org.dimdev.dimdoors.commands.CommandTeleportPlayer processCommand DIMENSIONAL_DOORS
+player.lookup serverutils.lib.data.ForgePlayer getNullablePlayer SERVER_UTILITIES
+player.lookup betterquesting.network.handlers.NetPartyAction inviteUser,kickUser BETTER_QUESTING
+name.compare openblocks.common.tileentity.TileEntityGrave isOwner OPENBLOCKS
+name.file baubles.common.event.EventHandlerEntity playerLoadDo,playerSaveDo BAUBLES_EXPANDED
+player.lookup baubles.common.lib.PlayerHandler baublesPrune BAUBLES_EXPANDED
+name.key baubles.common.lib.PlayerHandler getPlayerBaubles,setPlayerBaubles,loadPlayerBaubles BAUBLES_EXPANDED
+name.key baubles.common.lib.PlayerHandler getPlayerBaubles,setPlayerBaubles,loadPlayerBaubles,clearPlayerBaubles BAUBLES_CLASSIC
+name.file baubles.common.event.EventHandlerEntity playerSave,playerLoad BAUBLES_CLASSIC
+name.file thaumcraft.common.lib.events.EventHandlerEntity playerSave,playerLoad THAUMCRAFT_SAVES
+name.key twilightforest.TFEventListener livingDies,retrieveOrMakeKeepInventory,onPlayerRespawn,onPlayerLogout TWILIGHT_KEEPING
+name.key twilightforest.TFPlayerHandler clearPlayerMaps,getPlayerKeepInventory,setPlayerKeepInventory,loadPlayerKeepInventory TWILIGHT_KEEPING
+name.key twilightforest.integration.TFBaublesIntegration clearPlayerMap,getPlayerKeepBaubles,setPlayerKeepBaubles,loadPlayerKeepBaubles TWILIGHT_KEEPING
+name.key codechicken.nei.NEIServerConfig loadPlayer,unloadPlayer NEI_SAVES
+name.key micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad GALACTICRAFT
+name.member micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad GALACTICRAFT
+name.file ftb.utils.mod.cmd.admin.CmdPlayerLM$CmdSaveInv onCommand FTB_INVENTORIES
+name.file ftb.utils.mod.cmd.admin.CmdPlayerLM$CmdLoadInv onCommand FTB_INVENTORIES
+name.file bspkrs.startinginventory.StartingInventory isPlayerNewToWorld,createPlayerFile STARTING_INVENTORY
+name.access hardcorequesting.QuestingData getUserName HQM_NAMES
+name.key hardcorequesting.QuestingData hasData HQM_NAMES
+name.access micdoodle8.mods.galacticraft.core.command.CommandGCInv doLoad,func_71515_b GALACTICRAFT
+name.access micdoodle8.mods.galacticraft.core.entities.player.GCPlayerStats loadNBTData GALACTICRAFT
+name.access mariculture.magic.MirrorHelper getData MARICULTURE_MIRROR
+name.key mariculture.magic.MirrorHelper getColorsForPlayer,getInventoryForPlayer,saveServer MARICULTURE_MIRROR
+name.key infiniteinvo.network.InvoPacket$HandleServer onMessage INFINITE_INVO
+name.key infiniteinvo.item.ItemUnlockSlot func_77659_a INFINITE_INVO
+name.key lumien.randomthings.Handler.Spectre.SpectreHandler teleportPlayerToSpectreWorld,update SPECTRE
+name.access codechicken.enderstorage.common.BlockEnderStorage func_149727_a ENDER_STORAGE
+name.compare codechicken.enderstorage.storage.item.ItemEnderPouch onItemUseFirst ENDER_STORAGE

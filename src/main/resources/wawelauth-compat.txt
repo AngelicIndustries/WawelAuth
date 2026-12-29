@@ -1,0 +1,79 @@
+# Dedicated builds. Key, release label and required SHA-256 if pinned.
+@ forge forge-1614 -
+@ crucible crucible-dev-286 11987a29b1bd30c4443ad9681fa5aceac0d5e957bc8aae5aa9e597bab9864260
+
+# Group, family, selector, FML id, runner, replay platforms.
+# + display version, artifact SHA-256, FML version (when different). Only digest/both enforce jar hashes in WA.
+ACCESSORS runtime native - - -
+SERVER_AUTH runtime native - forge forge,crucible
+SESSION_HANDOFF runtime native - - -
+GUI interface native - - -
+SKINS appearance native - - -
+AUTHLIB runtime native - - -
+EARS_FOAMFIX_EARLY appearance native - - -
+SERVER_UTILITIES membership native - - -
+BETTER_QUESTING membership native - parties forge,crucible
++ 3.8.96-GTNH 6a82e56ae46ff961005fd53c0741f265a95365e88afddc2f49d4c72fde49a38e
++ 3.10.1-GTNH 55cd922dd82b58870aee886135316ad76c485fa28555a65e00b6bda9f7d140b2
+GTNHLIB_TEAMS membership native - parties forge,crucible
+OPENMODS commands native - command_targets forge,crucible
+FTB_INVENTORIES equipment both FTBU ftb_inventory forge
++ 1.0.18.2 9784de3286db91b654c1f718dad8bf8b3e5f7940cd661aa3af688b6a98e5c5fe
+STARTING_INVENTORY progress annotation StartingInventory starting_inventory forge
++ 1.7.10.r03 1d021aa5310d7796b84bafdec0f1a93e927fa207feb92bd80567b08004da357a
+GALACTICRAFT equipment digest GalacticraftCore inventory_saves forge,crucible
++ 3.0.12.454 95498ff89095e492beacff1b34f05a107eec18985b6b2c5f368eca4f824dcd37
++ 3.0.12.498 8c8b588e9f7199342308d53ad097275aa3999154da0854b4a178a71d65629282
++ 3.4.41 32489c155276596798011f15f27b5ba52fa32272b7065d9707209a10f19a4888
++ 3.5.10 ad4daaf8e68e31c42c19f82e4108f98d83aa51068b603b98569c70d807e8c96f
+HQM_NAMES progress annotation HardcoreQuesting hqm_progress forge
++ 4.4.4 9be90e398ed5259bcc090c6fda8d243f9f20eef53fe807be6c1993974ed39b81
+INFINITE_INVO progress annotation infiniteinvo infinite_invo forge
++ 1.0.52 14472b0616947722d7dbe29bd82067218e4c3788b31e21822153bb2c22dde57c
+MARICULTURE_MIRROR equipment digest Mariculture mariculture forge
++ 1.2.4.2a a46e14f4e6073fb7cf1f139826bf36c93a94a459ef10c103f0b0bf68ef0013b4
+NEI_SAVES equipment container NotEnoughItems inventory_saves forge,crucible
++ 1.0.4.102 dfc653c7eec153fffa896d718b55af29fe68893bc324346951d2f79968bd3852
++ 1.0.4.107 664e4e72dd046fb87400a5f357e5d46c409b812cbb73f237cdb337fd9c13a132
++ 1.0.4.83 02132194cc650d927f0e77169005edc2e737c3b082f6855fec0572ccccbda54e
++ 1.0.5.120-JADED_PATCHED 27d0f0c8fee56045945f9527d9775b00b7d74cd3c97aa2e781050c3bb009dd3e
++ 1.0.5.120 3ebbc2f82b61812aa158375005a47da4d450bec870860fcbf015a64de74cde1c
++ 2.4.13 436ca907e170d7438545a79b2a4d7231fe4d4a85823c8f79090deddc208a4058 2.4.13-GTNH
++ 2.8.178 e46d5f5c03bbf94e34efa28c45146c9d1b7b0f16d726149681801ee99c4edf7b 2.8.178-GTNH
++ 2.9.32 3399e9db02cb0e655c35ff4e8fe305449fa73a8a8a8afc0a41aaf717ef9ecec0 2.9.32-GTNH
++ 2.9.35 f6831be7a6110aab68801066ae13e413cd6b41c2c7a258ff72281061486fad42 2.9.35-GTNH
++ 2.9.43 6ae17827c0cd1ac7c46e036900ac73cc7f42976e3747555c695f500add0d94e3 2.9.43-GTNH
+OPENBLOCKS world native - graves forge,crucible
++ 1.12.26 76d2b2a08a9fb4a09f8406db4a2cc712e2e6f939a5c2e92ab8a0ee55de8cdf5b
++ 1.12.22 bf7dc845b023e72ea6df24b70557cd42d6f3df91c5bc978d2561c711c963cb52
++ 1.13.6 32bb13253c45231100cb4f1f16bd95610354f230b848304b7e5b82a4d61af47a
+OPENBLOCKS_DEATH world native - graves forge,crucible
+BAUBLES_CLASSIC equipment annotation Baubles classic_saves forge
++ 1.0.1.10 05ae8f11b8f9012ebebbf179227b010829739c6284e30da5dd3db220ee682f8a
+BAUBLES_EXPANDED equipment annotation Baubles baubles forge,crucible
++ 2.2.30-GTNH 78708c2967bd89edc4135b424dd1212d2efea88c7142aad7fb9b627499b387d3
++ 2.3.2-GTNH 77949d2141af0c28871d6dbf3ee58ae28f4f5b1c2de545afc7f197732da428f4
+THAUMCRAFT_SAVES progress annotation Thaumcraft classic_saves forge
++ 4.2.3.5 3dba9786966974701578a658d1bb369bf35bdf5f363079f5ac9c4910a39113be
+TWILIGHT_KEEPING equipment annotation TwilightForest twilight forge,crucible
++ 2.7.47 958d07dbcb66958700eb4acd3a31b5119cccdb5dbf90850a964f51017c0c3130
++ 2.8.8 5e7fdba10ad0528b16f5a575c3cf57b6059da1e52b36a762f4f5542c20f7f451
++ 2.8.10 b7c62d06bfb20f6a91199ecdc7df5229329304712bb9efa4ad8884811c1e4b29
+TWILIGHT_KEEPING_2747 equipment annotation TwilightForest twilight forge,crucible
++ 2.7.47 -
+DIMENSIONAL_DOORS commands native - command_targets forge,crucible
+ET_FUTURUM_ELYTRA appearance native - - -
+EARS appearance native - - -
+FOAMFIX_EARS appearance native - - -
+DYNMAP appearance native - - -
+ARMORED_ARMS appearance native - - -
+CHAT_BUBBLES interface native - - -
+SERVER_NAMES directory review - ownership forge,crucible
+ENDER_STORAGE world review - ender_storage forge
++ 1.4.5.24 31a232d9b0b038c2f6f0afb23e3007c726ebe12bcefd5c2a6ad25cd6e6d232e8
++ 1.4.7.37 a8b1209284c584a539f657bafc00c2bbb6cffb3bf06630f6f01fff977ea0b846
++ 1.4.13 62727a1558e0a5c80994964616271a5a0a8e84bdceba62b5ab1978a89c5d489f
++ 1.8.9 723343fb0893c940c5962212faf03d876667a98848898d275c578d15ff73508c
+SPECTRE world review - spectre forge
++ 2.2.4 c60aa318787341b4bcebc8c4f97c340bed0285955f1183fc1749fd70235f771b
++ 2.7.15 2f25fd1126335f7140ddabe633d24c8d3fd8211d004293b798034af1e21013a2

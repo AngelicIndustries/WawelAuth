@@ -1,4 +1,4 @@
-"""Replay NEI or Galacticraft inventory persistence on dedicated Forge."""
+"""Replay NEI or Galacticraft inventory persistence on dedicated Forge and Crucible."""
 import argparse
 import gzip
 import hashlib
@@ -7,30 +7,16 @@ from pathlib import Path
 import signal
 import tempfile
 
+from catalog import pins
 from dedicated import prepare_gtnh, prepare_probe, repack_control
-from forge import FORGE_1614, read, require, terminate, wait
+from forge import DISTRIBUTIONS, read, require, terminate, wait
 
-NEI = {
-    "dfc653c7eec153fffa896d718b55af29fe68893bc324346951d2f79968bd3852": "1.0.4.102",
-    "664e4e72dd046fb87400a5f357e5d46c409b812cbb73f237cdb337fd9c13a132": "1.0.4.107",
-    "02132194cc650d927f0e77169005edc2e737c3b082f6855fec0572ccccbda54e": "1.0.4.83",
-    "27d0f0c8fee56045945f9527d9775b00b7d74cd3c97aa2e781050c3bb009dd3e": "1.0.5.120-JADED_PATCHED",
-    "3ebbc2f82b61812aa158375005a47da4d450bec870860fcbf015a64de74cde1c": "1.0.5.120",
-    "436ca907e170d7438545a79b2a4d7231fe4d4a85823c8f79090deddc208a4058": "2.4.13",
-    "e46d5f5c03bbf94e34efa28c45146c9d1b7b0f16d726149681801ee99c4edf7b": "2.8.178",
-    "3399e9db02cb0e655c35ff4e8fe305449fa73a8a8a8afc0a41aaf717ef9ecec0": "2.9.32",
-    "f6831be7a6110aab68801066ae13e413cd6b41c2c7a258ff72281061486fad42": "2.9.35",
-    "6ae17827c0cd1ac7c46e036900ac73cc7f42976e3747555c695f500add0d94e3": "2.9.43",
-}
+NEI = pins("NEI_SAVES")
 UNLISTED_NEI = "ce2da970b4421cf9e29479a42993e14a5a910c6c5de897c72658c7847b5eac99"  # 2.9.34-GTNH
-GALACTICRAFT = {
-    "95498ff89095e492beacff1b34f05a107eec18985b6b2c5f368eca4f824dcd37": "3.0.12.454",
-    "8c8b588e9f7199342308d53ad097275aa3999154da0854b4a178a71d65629282": "3.0.12.498",
-    "32489c155276596798011f15f27b5ba52fa32272b7065d9707209a10f19a4888": "3.4.41",
-    "ad4daaf8e68e31c42c19f82e4108f98d83aa51068b603b98569c70d807e8c96f": "3.5.10",
-}
+GALACTICRAFT = pins("GALACTICRAFT")
 UNIMIXINS = "ad0ea4f92daf7bf7ec5c10e16258425e47929126954aea5d80df69ce26cd7318"
 CORE = {
+    "5064be7071cb761dc677e5139bd0034a9c01dd2361aa3ecd6d65ebbb61a9771a": "1.4.24",
     "96453a8432ddf748444929054f7b60be8597c27c7396b6bedade06e0e2b214fd": "1.1.13",
     "6a009859c63103490b3741e54aeb87aba1e77253bde710140fa1585dc6f2434d": "1.0.4.29",
     "c4c83f6866e73d6988b4e3934ece899e30d80bdfd7398fc46e9b1722ba9aa270": "1.0.6.41",
@@ -76,7 +62,7 @@ def gc_steps(args):
 
 
 def fixture(args):
-    FORGE_1614.verify(args.runtime)
+    DISTRIBUTIONS[args.server].verify(args.runtime)
     if args.gtnh:
         return [], "GcInventoryProbe", "wa-gcinv", gc_steps(args), None
     digest = hashlib.sha256(args.nei.read_bytes()).hexdigest()
@@ -95,7 +81,7 @@ def fixture(args):
         print("CodeChickenLib", lib)
         jars.append(args.lib)
     else:
-        require(core == "1.5.3", "supply --lib for legacy CodeChickenCore")
+        require(core in ("1.4.24", "1.5.3"), "supply --lib for legacy CodeChickenCore")
     if args.galacticraft:
         jars.extend(galacticraft_mods(args.galacticraft))
         mixins = args.unimixins
@@ -203,7 +189,10 @@ if __name__ == "__main__":
     parser.add_argument("--reproduce", action="store_true", help="expect the pinned releases' original behavior")
     parser.add_argument("--wa-disabled", action="store_true", help="run with WA server module off")
     parser.add_argument("--repack-control", action="store_true", help="check that WA skips modified Galacticraft")
+    parser.add_argument("--server", choices=DISTRIBUTIONS, default="forge")
     args = parser.parse_args()
+    if args.gtnh and args.server != "forge":
+        parser.error("the GTNH server archive requires Forge")
     if args.repack_control and not (args.galacticraft and args.wa and args.reproduce and not args.wa_disabled):
         parser.error("--repack-control requires --galacticraft with active WA and --reproduce")
     if args.gtnh:

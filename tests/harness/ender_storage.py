@@ -9,27 +9,22 @@ import shutil
 import signal
 import tempfile
 
+from catalog import pins
 from dedicated import prepare_probe
 from forge import FORGE_1614, read, require, terminate, wait
 from inventory_saves import CORE, LIB, NEI
 from legacy_import import approve_import
 
-ENDER = {
-    "31a232d9b0b038c2f6f0afb23e3007c726ebe12bcefd5c2a6ad25cd6e6d232e8": "1.4.5.24",
-    "a8b1209284c584a539f657bafc00c2bbb6cffb3bf06630f6f01fff977ea0b846": "1.4.7.37",
-    "62727a1558e0a5c80994964616271a5a0a8e84bdceba62b5ab1978a89c5d489f": "1.4.13",
-    "723343fb0893c940c5962212faf03d876667a98848898d275c578d15ff73508c": "1.8.9",
-}
-GTNH_CORE = "5064be7071cb761dc677e5139bd0034a9c01dd2361aa3ecd6d65ebbb61a9771a"
+ENDER = pins("ENDER_STORAGE")
 
 
 def fixture(args):
     FORGE_1614.verify(args.runtime)
     version = ENDER[hashlib.sha256(args.ender.read_bytes()).hexdigest()]
-    core = {**CORE, GTNH_CORE: "1.4.24"}[hashlib.sha256(args.core.read_bytes()).hexdigest()]
+    core = CORE[hashlib.sha256(args.core.read_bytes()).hexdigest()]
     lib = LIB[hashlib.sha256(args.lib.read_bytes()).hexdigest()] if args.lib else None
     print("EnderStorage", version, "CodeChickenCore", core, "CodeChickenLib", lib)
-    require(bool(lib) == (core != "1.4.24"), "supply --lib for legacy CodeChickenCore only")
+    require(bool(lib) == (core not in ("1.4.24", "1.5.3")), "supply --lib for legacy CodeChickenCore only")
     jars = [args.ender, args.core] + ([args.lib] if args.lib else [])
     # On Blightfall CE the pack's NEI supplies the early CodeChickenLib dependency declaration.
     if core == "1.1.13":

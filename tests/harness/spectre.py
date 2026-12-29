@@ -9,14 +9,12 @@ import shutil
 import signal
 import tempfile
 
+from catalog import pins
 from dedicated import prepare_probe
 from forge import FORGE_1614, read, require, terminate, wait
 from legacy_import import approve_import
 
-RANDOM_THINGS = {
-    "c60aa318787341b4bcebc8c4f97c340bed0285955f1183fc1749fd70235f771b": "2.2.4",
-    "2f25fd1126335f7140ddabe633d24c8d3fd8211d004293b798034af1e21013a2": "2.7.15",
-}
+RANDOM_THINGS = pins("SPECTRE")
 SAVE = "world/data/SpectreHandler.dat"
 
 

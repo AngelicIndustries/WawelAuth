@@ -1,6 +1,5 @@
 """Offline mod inventory and comparison for Wawel Auth."""
 import argparse
-import ast
 from collections import Counter, defaultdict
 import csv
 import json
@@ -14,37 +13,99 @@ ROOT = HERE.parents[1]
 FORMAT = "forge-1.7.10-v1"
 
 
-def accepted_hashes(path, constant):
-    # Read the replay's literal allowlist without importing the game runner.
-    for stmt in ast.parse(path.read_text()).body:
-        if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == constant for t in stmt.targets):
-            value = ast.literal_eval(stmt.value)
-            hashes = set(value) if isinstance(value, dict) else {value}
-            if hashes and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in hashes):
-                return hashes
-    raise ValueError(f"Missing replay pin {path.name} {constant}")
+HARNESS = ROOT / "tests/harness"
+sys.path.insert(0, str(HARNESS))
+from catalog import GROUPS
 
 
 def routes():
     registry = ROOT / "src/main/java/industries/angelic/wawelauth/core/Mixins.java"
-    patches = set(re.findall(r"^\s+([A-Z_]+)\(", registry.read_text(), re.MULTILINE))
+    patches = set(re.findall(r"^    ([A-Z_0-9]+)\(", registry.read_text(), re.MULTILINE))
+    declared = {g.name for g in GROUPS.values() if g.selector != "review"}
+    if patches != declared:
+        raise ValueError(f"Catalog and mixin groups disagree: {sorted(patches ^ declared)}")
+    for group in GROUPS.values():
+        if group.runner != "-" and not (HARNESS / (group.runner + ".py")).is_file():
+            raise ValueError(f"Missing replay for {group.name}")
     result = {}
     for line in (HERE / "routes.txt").read_text().splitlines():
         if not line or line.startswith("#"):
             continue
-        rule, owner, methods, patch, runner, pin = line.split()
-        path = ROOT / "tests/harness" / (runner + ".py")
-        if (patch == "-" and runner == "-") or (patch != "-" and patch not in patches) or (
-                runner != "-" and not path.is_file()):
-            raise ValueError(f"Unknown patch or replay in {line}")
-        hashes = accepted_hashes(path, pin) if pin != "-" else None
+        rule, owner, methods, name = line.split()
+        group = GROUPS[name]
         for method in methods.split(","):
             key = (rule, owner, method)
             choices = result.setdefault(key, [])
-            if any(not hashes or not pins or hashes & pins for _, _, pins in choices):
+            if any(not group.pins or not other.pins or group.pins.keys() & other.pins.keys() for other in choices):
                 raise ValueError(f"Overlapping routes for {key}")
-            choices.append((patch, runner, hashes))
+            choices.append(group)
     return result
+
+
+def link(report, links):
+    for site in report["sites"]:
+        for key in ("family", "group", "patch", "pin", "replay"):
+            site.pop(key, None)
+        choices = links.get((site["rule"], site["owner"], site["method"]))
+        if not choices:
+            continue
+        digest = report["artifacts"][site["artifact"]]["sha256"]
+        if len(choices) > 1:
+            choices = [group for group in choices if digest in group.pins]
+            if not choices:
+                site["pin"] = "outside"
+                continue
+        group = choices[0]
+        status = "-" if not group.pins else "matches" if digest in group.pins else "outside"
+        site.update(group=group.name, family=group.family, replay=group.runner, pin=status)
+        if group.selector != "review":
+            site["patch"] = group.name
+
+
+def reviews(report, baseline=None):
+    """A disappeared caller is a lead for the stock replay, never permission to disable a patch."""
+    owners = defaultdict(set)
+    current = defaultdict(set)
+    for name, artifact in report["artifacts"].items():
+        for mod in artifact["mods"]:
+            owners[mod].add(name)
+    for mod, jars in sorted(owners.items()):
+        if len(jars) > 1:
+            yield ("duplicate-mod", mod, ", ".join(sorted(jars)))
+    for site in report["sites"]:
+        name = site["artifact"]
+        if site.get("pin") == "outside":
+            yield ("unverified-jar", site.get("group", site["owner"]), name)
+        current[name].add((site["owner"], site["method"], site["rule"]))
+    for group in GROUPS.values():
+        for jar in owners[group.mod]:
+            artifact = report["artifacts"][jar]
+            # A single FML id can have mutually exclusive releases or an extra patch for just one build.
+            if any(other.mod == group.mod and artifact["sha256"] in other.pins
+                   for other in GROUPS.values() if other is not group):
+                continue
+            if group.requires_version and artifact["mods"][group.mod] not in group.versions:
+                yield ("outside-version", group.name, jar)
+            if group.pins and artifact["sha256"] not in group.pins:
+                reason = "outside-digest" if group.selector in ("digest", "both") else "unverified-jar"
+                yield (reason, group.name, jar)
+    if not baseline or report["errors"] or baseline["errors"]:
+        return
+    for site in baseline["sites"]:
+        if not site.get("patch") or site.get("pin") == "outside":
+            continue
+        old = baseline["artifacts"][site["artifact"]]
+        for mod in old["mods"]:
+            if len(owners[mod]) != 1:
+                continue
+            jar, = owners[mod]
+            if report["artifacts"][jar]["sha256"] == old["sha256"]:
+                continue
+            caller = (site["owner"], site["method"])
+            if (*caller, site["rule"]) not in current[jar]:
+                reason = "check-upstream-uuid" if any((*caller, rule) in current[jar]
+                    for rule in ("uuid.key", "uuid.file", "uuid.compare", "uuid.nbt")) else "recheck-missing-site"
+                yield (reason, site["patch"], jar + " " + "#".join(caller))
 
 
 def inventory(root, java, offline):
@@ -60,20 +121,7 @@ def inventory(root, java, offline):
     exe = ROOT / "build/compat/install/wa-compat/bin/wa-compat"
     report = json.loads(subprocess.check_output([exe, str(java), root, *jars]))
     report.update(format=FORMAT, java=java)
-    for site in report["sites"]:
-        choices = links.get((site["rule"], site["owner"], site["method"]))
-        if choices:
-            digest = report["artifacts"][site["artifact"]]["sha256"]
-            if len(choices) > 1:
-                choices = [route for route in choices if digest in route[2]]
-                if not choices:
-                    site.update(pin="outside")
-                    continue
-            patch, runner, pins = choices[0]
-            status = "-" if pins is None else "matches" if digest in pins else "outside"
-            site.update(replay=runner, pin=status)
-            if patch != "-":
-                site["patch"] = patch
+    link(report, links)
     report["sites"].sort(key=lambda s: (s["rule"], s["owner"], s["method"], s["descriptor"], s["artifact"]))
     return report
 
@@ -125,23 +173,29 @@ def summary(report):
     yield from report["errors"]
 
 
-def write_report(out, report, delta):
+def write_report(out, report, delta, baseline=None):
     out.mkdir(parents=True, exist_ok=True)
     (out / "snapshot.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     with (out / "review.tsv").open("w", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t")
-        writer.writerow(("rule", "artifact", "caller", "descriptor", "related_patch", "replay", "pin", "evidence"))
+        writer.writerow(("rule", "artifact", "caller", "descriptor", "related_patch", "replay", "pin", "evidence", "family", "group"))
         for site in report["sites"]:
             evidence = " | ".join(f"{count}x {path}" for path, count in site["evidence"].items())
             writer.writerow((site["rule"], site["artifact"], site["owner"] + "#" + site["method"],
                              site["descriptor"], site.get("patch", "-"), site.get("replay", "-"),
-                             site.get("pin", "-"), evidence))
+                             site.get("pin", "-"), evidence, site.get("family", "-"), site.get("group", "-")))
     with (out / "changes.tsv").open("w", newline="") as stream:
         writer = csv.writer(stream, delimiter="\t")
         writer.writerow(("kind", "change", "key"))
         if delta is not None:
             writer.writerows(delta)
+    findings = sorted(set(reviews(report, baseline)))
+    with (out / "compatibility.tsv").open("w", newline="") as stream:
+        writer = csv.writer(stream, delimiter="\t")
+        writer.writerow(("finding", "group_or_mod", "evidence"))
+        writer.writerows(findings)
     lines = list(summary(report))
+    lines.append(f"{len(findings)} compatibility checks to review")
     if delta is not None:
         lines.append(f"{len(delta)} differences from baseline")
     text = "\n".join(lines)
@@ -165,9 +219,12 @@ def main():
         parser.error("Choose an output directory separate from the baseline")
     try:
         report = inventory(args.mods.resolve(), args.java, args.offline)
+        baseline = None
         if args.baseline:
-            delta = compare(json.loads(args.baseline.read_text()), report)
-        write_report(args.output, report, delta)
+            baseline = json.loads(args.baseline.read_text())
+            link(baseline, routes())
+            delta = compare(baseline, report)
+        write_report(args.output, report, delta, baseline)
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
     if report["errors"]:

@@ -6,10 +6,11 @@ import signal
 import tempfile
 import uuid
 
+from catalog import pin
 from dedicated import prepare_probe, repack_control
 from forge import FORGE_1614, read, require, terminate, wait
 
-MARICULTURE = "a46e14f4e6073fb7cf1f139826bf36c93a94a459ef10c103f0b0bf68ef0013b4"
+MARICULTURE = pin("MARICULTURE_MIRROR")
 ENCHIRIDION = "af168f67ea58a05664a43104bca81bd57ee8c7a0f292ebe14cd310c469bbfd15"
 PREFIX = "Mariculture-Mirror-"
 

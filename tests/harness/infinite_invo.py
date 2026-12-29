@@ -5,10 +5,11 @@ from pathlib import Path
 import signal
 import tempfile
 
+from catalog import pin
 from dedicated import prepare_probe
 from forge import FORGE_1614, read, require, terminate, wait
 
-INFINITE_INVO = "14472b0616947722d7dbe29bd82067218e4c3788b31e21822153bb2c22dde57c"
+INFINITE_INVO = pin("INFINITE_INVO")
 
 
 def replay(args):

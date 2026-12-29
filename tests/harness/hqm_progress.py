@@ -10,10 +10,11 @@ import sqlite3
 import tempfile
 import uuid
 
+from catalog import pin
 from dedicated import prepare_probe
 from forge import FORGE_1614, read, require, terminate, wait
 
-HQM = "9be90e398ed5259bcc090c6fda8d243f9f20eef53fe807be6c1993974ed39b81"
+HQM = pin("HQM_NAMES")
 OWNER = "owner+quest+reward+book"
 MEMBER = "member+quest"
 

@@ -6,11 +6,12 @@ import signal
 import tempfile
 import uuid
 
+from catalog import pin
 from dedicated import prepare_gtnh, prepare_probe
 from forge import FORGE_1614, read, require, terminate, wait
 
-BAUBLES = "05ae8f11b8f9012ebebbf179227b010829739c6284e30da5dd3db220ee682f8a"
-THAUMCRAFT = "3dba9786966974701578a658d1bb369bf35bdf5f363079f5ac9c4910a39113be"
+BAUBLES = pin("BAUBLES_CLASSIC")
+THAUMCRAFT = pin("THAUMCRAFT_SAVES")
 SUFFIXES = ("baub", "baubback", "thaum", "thaumback")
 
 

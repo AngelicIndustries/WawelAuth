@@ -9,11 +9,12 @@ import tempfile
 import uuid
 import zipfile
 
+from catalog import pin
 from dedicated import prepare_probe
 from forge import FORGE_1614, HOST, read, require, terminate, wait
 
 FTBLIB = "cde5ea6cac1df49a070eb4c59e36b08b4c06594d81d7f5d8c6242713d7a80649"
-FTBU = "9784de3286db91b654c1f718dad8bf8b3e5f7940cd661aa3af688b6a98e5c5fe"
+FTBU = pin("FTB_INVENTORIES")
 
 
 def replay(args):

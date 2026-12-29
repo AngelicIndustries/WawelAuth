@@ -6,10 +6,11 @@ import signal
 import tempfile
 import uuid
 
+from catalog import pin
 from dedicated import prepare_probe
 from forge import FORGE_1614, read, require, terminate, wait
 
-STARTING_INVENTORY = "1d021aa5310d7796b84bafdec0f1a93e927fa207feb92bd80567b08004da357a"
+STARTING_INVENTORY = pin("STARTING_INVENTORY")
 CORE = {
     "6d11dfe0f637b11ddf9ade03548290a0b16c3a2d12ca9747d5cbed573f3d63df": "6.15",
     "c023c00cd531887b45c8d2650559159510a192fc0f016f769b1cc492d8c47810": "6.16",
