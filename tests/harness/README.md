@@ -204,10 +204,15 @@ The runner checks its SHA-256 and requires McHarness with `WawelParties.java`.
 python3 -Bu tests/harness/parties.py "$@" --better-questing "$BQ_JAR"
 ```
 
-On Crucible dev-286, the disposable primary grants the GTNHLib Brigadier
-wrapper permission in its own `permissions.yml`. Crucible uses the same
-permission for `gtnhteam` and `gtnhteam_admin`. Keep this grant confined to
-the isolated test server. This run checks command targets and party state.
+Crucible dev-286 registers GTNHLib 0.12.20 commands under one Bukkit
+permission, including `gtnhteam_admin`. The stock control enables this
+permission only in the disposable primary. Keep it out of live configs.
+
+To test a GTNHLib build with separate permissions, add
+`--per-root-gtnhlib "$CANDIDATE_JAR"` to the Crucible run. Only the primary
+server uses that jar. The fixture grants just `gtnhlib.brigadier.gtnhteam`.
+The runner checks separate registrations for `brigadier`, `gtnhteam` and
+`gtnhteam_admin` before the players join. Neither player runs admin commands.
 
 Two clients use different issuers for the same name. The replay checks both
 clients' team IDs and roles through `/gtnhteam` invite, accept, promote,

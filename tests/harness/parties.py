@@ -1,6 +1,7 @@
 """Live Better Questing party controls and GTNHLib team commands with two colliding profiles."""
 import hashlib
 from pathlib import Path
+import re
 import shutil
 
 from collisions import OTHER, leave, permission_result
@@ -81,16 +82,38 @@ def teams(owner, member):
     print("Verified GTNHLib invite, acceptance, promotion, demotion and kick")
 
 
+SHARED_PERMISSION = "com.gtnewhorizon.gtnhlib.brigadier.BrigadierCommandWrapper"
+
+
+def configure_crucible(primary, candidate):
+    # The release uses one node for every Brigadier root. Confine this grant to the disposable primary.
+    permission = SHARED_PERMISSION
+    if candidate:
+        library, = (primary.root / "mods").glob("gtnhlib-*.jar")
+        shutil.copyfile(candidate, library)
+        permission = "gtnhlib.brigadier.gtnhteam"
+        print("GTNHLib candidate SHA-256", hashlib.sha256(candidate.read_bytes()).hexdigest())
+    with (primary.root / "permissions.yml").open("x") as permissions:
+        permissions.write(f"{permission}:\n  default: true\n")
+    print("Crucible fixture grants", permission)
+
+
+def check_permissions(log, separate):
+    for root in ("brigadier", "gtnhteam", "gtnhteam_admin"):
+        expected = "gtnhlib.brigadier." + root if separate else SHARED_PERMISSION
+        nodes = re.findall(rf"Registered command gtnhlib:{root} with permission node (\S+)", log)
+        require(nodes == [expected], f"unexpected permission registration for {root}: {nodes}")
+
+
 def replay(root, args, first, dist):
     primary, other = paired_servers(root, args, first, dist)
     shutil.copyfile(args.better_questing, primary.root / "mods/BetterQuesting-3.10.1-GTNH.jar")
     if dist == CRUCIBLE:
-        # Only in this disposable loopback world. Crucible gates all GTNHLib Brigadier commands
-        # (including gtnhteam_admin) on the same class name before dispatching to the mod.
-        with (primary.root / "permissions.yml").open("x") as permissions:
-            permissions.write("com.gtnewhorizon.gtnhlib.brigadier.BrigadierCommandWrapper:\n  default: true\n")
-        print("Enabled the shared GTNHLib command permission for the Crucible fixture")
+        configure_crucible(primary, args.per_root_gtnhlib)
     with other.running(1), primary.running(1), client(root / "second", args) as second:
+        if dist == CRUCIBLE:
+            check_permissions(read(primary.log), bool(args.per_root_gtnhlib))
+            print("Verified separate command permissions" if args.per_root_gtnhlib else "Verified shared permission")
         ids = join_twins(first, second, primary, other, NAME)
         teams(first, second)
         parties(first, second, *ids)
@@ -101,9 +124,14 @@ def replay(root, args, first, dist):
 if __name__ == "__main__":
     parser = arguments(__doc__)
     parser.add_argument("--better-questing", required=True, type=lambda value: Path(value).resolve(strict=True))
+    parser.add_argument("--per-root-gtnhlib", type=lambda value: Path(value).resolve(strict=True),
+                        help="test a Crucible server GTNHLib candidate with one Bukkit permission per command")
     parser.set_defaults(mode="parties", scores=None)
     options = parser.parse_args()
     require(hashlib.sha256(options.better_questing.read_bytes()).hexdigest() == BQ_SHA256,
             "expected Better Questing 3.10.1-GTNH")
+    if options.per_root_gtnhlib:
+        require(options.server == "crucible" and options.per_root_gtnhlib.is_file(),
+                "--per-root-gtnhlib requires a server jar and --server crucible")
     options.extra_mods = (options.better_questing,)
     run(options, replay)

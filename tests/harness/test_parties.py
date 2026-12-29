@@ -1,8 +1,40 @@
 """Checks for the narrow Better Questing party view."""
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from parties import NAME, check_rows, teams
+from parties import NAME, SHARED_PERMISSION, check_permissions, check_rows, configure_crucible, teams
+
+
+class CommandRegistrationTest(unittest.TestCase):
+    def test_distinguishes_all_three_roots_and_checks_complete_receipts(self):
+        roots = ("brigadier", "gtnhteam", "gtnhteam_admin")
+        prefix = "Registered command gtnhlib:{} with permission node "
+        shared = "\n".join(prefix.format(root) + SHARED_PERMISSION for root in roots)
+        lines = [prefix.format(root) + "gtnhlib.brigadier." + root for root in roots]
+        separate = "\n".join(lines)
+        check_permissions(shared, False)
+        check_permissions(separate, True)
+        self.assertRaises(RuntimeError, check_permissions, separate, False)
+        for invalid in (shared, "\n".join(lines[:2]), separate + "\n" + lines[2],
+                        separate.replace("brigadier.gtnhteam_admin", "brigadier.gtnhteam")):
+            self.assertRaises(RuntimeError, check_permissions, invalid, True)
+
+    def test_candidate_receives_only_the_player_command_grant(self):
+        with tempfile.TemporaryDirectory() as temp, patch("builtins.print"):
+            root = Path(temp)
+            primary = Mock(root=root / "server")
+            mods = primary.root / "mods"
+            mods.mkdir(parents=True)
+            library = mods / "gtnhlib-release.jar"
+            library.write_bytes(b"release")
+            candidate = root / "candidate.jar"
+            candidate.write_bytes(b"candidate")
+            configure_crucible(primary, candidate)
+            self.assertEqual(library.read_bytes(), candidate.read_bytes())
+            self.assertEqual((primary.root / "permissions.yml").read_text(),
+                             "gtnhlib.brigadier.gtnhteam:\n  default: true\n")
 
 
 class PartyRowsTest(unittest.TestCase):
