@@ -37,6 +37,7 @@ public enum TargetMod implements ITargetMod {
         .setTargetClass("serverutils.lib.data.Universe")),
     STARTING_INVENTORY(versioned("STARTING_INVENTORY", "bspkrs.startinginventory.fml.StartingInventoryMod")),
     THAUMCRAFT(versioned("THAUMCRAFT_SAVES", "thaumcraft.common.Thaumcraft")),
+    TWILIGHT_CLASSIC(versioned("TWILIGHT_CLASSIC", "twilightforest.TwilightForestMod")),
     TWILIGHT_KEEPING(versioned("TWILIGHT_KEEPING", "twilightforest.TwilightForestMod")),
     TWILIGHT_KEEPING_2747(versioned("TWILIGHT_KEEPING_2747", "twilightforest.TwilightForestMod"));
 

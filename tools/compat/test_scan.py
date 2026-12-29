@@ -19,7 +19,7 @@ class ScannerTest(unittest.TestCase):
         self.assertFalse(choices[0].pins.keys() & choices[1].pins.keys())
 
     def test_sibling_selectors_do_not_flag_recognized_builds(self):
-        for name in ("TWILIGHT_KEEPING", "BAUBLES_CLASSIC", "BAUBLES_EXPANDED"):
+        for name in ("TWILIGHT_CLASSIC", "TWILIGHT_KEEPING", "BAUBLES_CLASSIC", "BAUBLES_EXPANDED"):
             spec = scan.GROUPS[name]
             for digest, version in spec.pins.items():
                 report = dict(sites=[], artifacts={"build.jar": dict(mods={spec.mod: version}, sha256=digest)})

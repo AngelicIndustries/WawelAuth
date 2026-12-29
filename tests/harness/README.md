@@ -139,6 +139,33 @@ chunks in other dimensions. It skips nested inventories and never assigns data.
 Treat these hints as private world data. A read error returns exit code 2 and
 leaves a partial report.
 
+### Review region-only names
+
+The default scan is read-only. To add name-only records to the normal WA
+migration review, stop the server, back up the world and run the following
+before the first join with unique names enabled.
+
+```sh
+python3 -B tests/harness/region_owners.py "$STOPPED_WORLD" \
+  --export-review "$STOPPED_WORLD/wawelauth-region-owners.json" > owner-hints.jsonl
+```
+
+Only direct `owner` names on PortalGun turrets and ChickenChunks chunk or spot
+loaders enter this export. Other hints stay in the private JSONL report.
+The scanner refuses to overwrite the export. A failed scan publishes no new
+file. Check the exit code before starting the server. Keep the export in
+place through approval of `server-names-review.json`. Match verified owners
+manually and leave unresolved names on hold. Existing assignments stay in
+force. A malformed export pauses unique-name admission. After successful
+import the assignments and holds persist independently of the export.
+Archive it while stopped before repeating the scan.
+
+The `REGION_OWNERS` matrix case uses the pinned PortalGun beta-6 or beta-6-fix-1
+and iChunUtil 4.2.3. With ChickenChunks installed, it also checks both
+powered-off loader types. It moves a region and Forge block mappings into
+a fresh world with no name index. It checks turret targeting, fixed and
+personal server-side channels, review and a restart without the export.
+
 ## What counts as a pass
 
 Each row starts with a new ping. The probe saves the reminder through WA,
@@ -313,7 +340,10 @@ Only the temporary server changes versions.
 
 Use the same Forge arguments and `DEPS` as for graves, with McHarness
 `probe/server/KeepingProbe.java`. The runner checks the release jars for
-Twilight Forest 2.7.47, 2.8.8 or 2.8.10. For equipment tests pair 2.7.47
+Twilight Forest 2.3.7, 2.7.47, 2.8.8 or 2.8.10. Run 2.3.7 on Forge without
+`--baubles`. Its in-memory inventory uses a separate version and digest
+selector. The replay checks same-name respawn, unrelated logout and logout
+under the owner's changed name. For equipment tests pair 2.7.47
 with BaublesExpanded 2.2.30-GTNH and the newer builds with 2.3.2-GTNH.
 
 ```sh
@@ -545,7 +575,7 @@ python3 -Bu tests/harness/hqm_progress.py "$@" --hqm "$HQM" --unassigned
 - StartingInventory r03 with bspkrsCore 6.15 or 6.16. Exercise the delayed
   login grant across repeat visits and a restart. Both this runner and FTB
   accept `--wa-disabled --reproduce` as a further stock control.
-- HQM 4.4.4. Compare raw names (`--reproduce`, with or without WA), retained
+- HQM 4.2.3, 4.2.4, 4.4.4 and 4.4.5-blight. Compare raw names (`--reproduce`, with or without WA), retained
   WA assignments (`--assigned`) and an HQM-only import into a fresh directory
   (`--unassigned`). The import checks a pending review, explicit owner and
   member assignments, a reserved solo name and a roster-only member across

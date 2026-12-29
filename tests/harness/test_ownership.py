@@ -1,5 +1,7 @@
 """Offline catalog, replay planning, model and region fixtures."""
+from contextlib import redirect_stderr, redirect_stdout
 import gzip
+import io
 import json
 from pathlib import Path
 import struct
@@ -21,6 +23,38 @@ class CatalogTest(unittest.TestCase):
                      [group.replace("forge", "other")], [header], ["+ 1.0 -"]):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 catalog.parse([header, *rows])
+
+    def test_literal_annotation_and_display_versions(self):
+        hqm = catalog.GROUPS["HQM_NAMES"]
+        self.assertIn("The Journey (4.2.4)", hqm.versions)
+        self.assertNotIn("4.2.4", hqm.versions)
+        self.assertIn("4.2.4", hqm.pins.values())
+
+    def test_classic_twilight_only_plans_the_legacy_control_and_patch(self):
+        jar = dict(sha256=catalog.pin("TWILIGHT_CLASSIC"), mods={"TwilightForest": "2.3.7"})
+        snapshot = dict(artifacts={"old.jar": jar}, sites=[], errors=[])
+        jobs = [c for c in matrix.plan(snapshot, catalog.PLATFORMS) if c.group != "SERVER_NAMES"]
+        self.assertEqual([(c.group, c.server, c.options) for c in jobs],
+                         [("TWILIGHT_CLASSIC", "forge", ()), ("TWILIGHT_CLASSIC", "forge", ("--wa-disabled",))])
+
+    def test_optional_region_dependencies_are_selected_together(self):
+        archives = {name: dict(sha256=next(iter(digests)), mods={})
+                    for name, digests in matrix.REGION_JARS.items()}
+        snapshot = dict(artifacts=archives, sites=[], errors=[])
+
+        def planned():
+            case, = matrix.plan(snapshot, ["forge"], ["REGION_OWNERS"])
+            return case
+
+        self.assertFalse(planned().blocked)
+        self.assertEqual(set(planned().artifacts), {"portalgun", "ichun"})
+        archives["chunks"] = dict(sha256="0"*64, mods={"ChickenChunks": ""})
+        self.assertIn("chickenchunks has 0", planned().blocked)
+        del archives["chunks"]
+        for flag, digests in matrix.LOADER_JARS.items():
+            archives[flag] = dict(sha256=next(iter(digests)), mods={"ChickenChunks": ""} if flag == "chickenchunks" else {})
+        self.assertFalse(planned().blocked)
+        self.assertEqual(set(planned().artifacts), set(archives))
 
     def test_runners_exist(self):
         for group in catalog.GROUPS.values():
@@ -119,3 +153,49 @@ class RegionTest(unittest.TestCase):
                     region.write_bytes(invalid)
                     with self.assertRaises(ValueError):
                         list(region_owners.hints(region))
+
+    def write_region(self, world, kind, records):
+        def utf(value):
+            data = value.encode()
+            return struct.pack(">H", len(data)) + data
+        tags = b"".join(b"\x08" + utf("id") + utf(name) + b"\x08" + utf("owner") + utf(owner) + b"\0"
+                        for name, owner in records)
+        raw = (b"\x0a\0\0\x0a" + utf("Level") + b"\x09" + utf(kind) + b"\x0a" +
+               struct.pack(">I", len(records)) + tags + b"\0\0")
+        data = zlib.compress(raw)
+        region = world / "region/r.-1.0.mca"
+        region.parent.mkdir(parents=True, exist_ok=True)
+        header = struct.pack(">I", 513).ljust(8192, b'\0')
+        region.write_bytes((header + struct.pack(">IB", len(data)+1, 2) + data).ljust(12288, b'\0'))
+        return region
+
+    def test_export_filters_by_kind_and_id_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            world = Path(tmp)
+            self.write_region(world, "Entities", [("PortalGun.portal_entityturret", "Owner"),
+                                                  ("ChickenChunkLoader", "WrongKind"), ("Item", "Unrelated")])
+            self.write_region(world / "DIM-1", "TileEntities", [("ChickenChunkLoader", "Held"),
+                                                                 ("ChickenSpotLoader", "Held")])
+            export = world / region_owners.EXPORT
+            self.assertEqual(region_owners.scan(world), 0)
+            self.assertFalse(export.exists())
+            self.assertEqual(region_owners.scan(world, export), 0)
+            self.assertEqual(json.loads(export.read_text()), {"format": "wa-region-owners-v1",
+                                                             "ChickenChunks": ["Held"], "PortalGun": ["Owner"]})
+            export.write_text("existing")
+            self.assertEqual(region_owners.scan(world, export), 2)
+            self.assertEqual(export.read_text(), "existing")
+
+    def test_no_partial_export_after_a_valid_chunk(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            world = Path(tmp)
+            valid = self.write_region(world, "TileEntities", [("ChickenChunkLoader", "Held")])
+            broken = valid.with_name("r.1.0.mca")
+            broken.write_bytes(b"truncated")
+            export = world / region_owners.EXPORT
+            self.assertEqual(region_owners.scan(world, export), 2)
+            self.assertFalse(export.exists())
+            broken.unlink()
+            broken.symlink_to(valid)
+            self.assertEqual(region_owners.scan(world, export), 2)
+            self.assertFalse(export.exists())

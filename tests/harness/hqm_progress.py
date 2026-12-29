@@ -10,11 +10,11 @@ import sqlite3
 import tempfile
 import uuid
 
-from catalog import pin
+from catalog import pins
 from dedicated import prepare_probe
 from forge import FORGE_1614, read, require, terminate, wait
 
-HQM = pin("HQM_NAMES")
+HQM = pins("HQM_NAMES")
 OWNER = "owner+quest+reward+book"
 MEMBER = "member+quest"
 
@@ -91,7 +91,9 @@ def run_step(server, generation, phase, expected):
 
 def replay(args):
     FORGE_1614.verify(args.runtime)
-    require(hashlib.sha256(args.hqm.read_bytes()).hexdigest() == HQM, "expected HQM 4.4.4")
+    version = HQM.get(hashlib.sha256(args.hqm.read_bytes()).hexdigest())
+    require(version, "expected a pinned HQM build")
+    print("HQM", version)
     with tempfile.TemporaryDirectory(prefix="wa-hqm-progress-") as tmp:
         root = Path(tmp).resolve()
         seed_args = copy(args)

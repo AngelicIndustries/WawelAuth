@@ -123,7 +123,7 @@ public enum Mixins implements IMixins {
             "galacticraft.MixinCommandGCInv",
             "galacticraft.MixinGCPlayerStats",
             "galacticraft.MixinGCInvSaveData")),
-    HQM_NAMES(new MixinBuilder("Review names from HQM 4.4.4 player and team saves").setPhase(Phase.LATE)
+    HQM_NAMES(new MixinBuilder("Review names from HQM player and team saves").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.HQM)
         .addServerMixins("hqm.MixinQuestingData")),
     INFINITE_INVO(new MixinBuilder("InfiniteInvo slot unlocks by UUID").setPhase(Phase.LATE)
@@ -157,6 +157,10 @@ public enum Mixins implements IMixins {
     THAUMCRAFT_SAVES(new MixinBuilder("Thaumcraft research files by UUID").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.THAUMCRAFT)
         .addServerMixins("thaumcraft.MixinPlayerFiles")),
+    TWILIGHT_CLASSIC(
+        new MixinBuilder("Twilight Forest 2.3.7 Charm of Keeping inventory by player ID").setPhase(Phase.LATE)
+            .addRequiredMod(TargetMod.TWILIGHT_CLASSIC)
+            .addServerMixins("twilightforest.MixinClassicKeeping")),
     TWILIGHT_KEEPING(new MixinBuilder("Twilight Forest Charm of Keeping recovery by player ID").setPhase(Phase.LATE)
         .addRequiredMod(TargetMod.TWILIGHT_KEEPING)
         .addServerMixins(

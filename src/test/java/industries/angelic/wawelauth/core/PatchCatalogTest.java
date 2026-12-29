@@ -36,6 +36,19 @@ public class PatchCatalogTest {
         Assert.assertFalse(old.acceptsVersion("2.8.8"));
     }
 
+    @Test
+    public void distinguishClassicBuildsAndPreserveSpacedFmlVersions() {
+        Assert.assertTrue(PatchCatalog.acceptsVersion("HQM_NAMES", "The Journey (4.2.3)"));
+        Assert.assertFalse(PatchCatalog.acceptsVersion("HQM_NAMES", "4.2.3"));
+        Assert.assertFalse(PatchCatalog.acceptsVersion("HQM_NAMES", "The Journey (4.2.5)"));
+        Assert.assertTrue(PatchCatalog.acceptsVersion("HQM_NAMES", "4.4.5-blight"));
+        Assert.assertTrue(
+            PatchCatalog.group("TWILIGHT_CLASSIC")
+                .requiresHash());
+        Assert.assertTrue(PatchCatalog.acceptsVersion("TWILIGHT_CLASSIC", "2.3.7"));
+        Assert.assertFalse(PatchCatalog.acceptsVersion("TWILIGHT_KEEPING", "2.3.7"));
+    }
+
     @Test(expected = IllegalStateException.class)
     public void reviewTargetsCannotInstallMixins() {
         PatchCatalog.group("SERVER_NAMES");

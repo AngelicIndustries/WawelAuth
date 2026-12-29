@@ -12,6 +12,7 @@ name.key baubles.common.lib.PlayerHandler getPlayerBaubles,setPlayerBaubles,load
 name.key baubles.common.lib.PlayerHandler getPlayerBaubles,setPlayerBaubles,loadPlayerBaubles,clearPlayerBaubles BAUBLES_CLASSIC
 name.file baubles.common.event.EventHandlerEntity playerSave,playerLoad BAUBLES_CLASSIC
 name.file thaumcraft.common.lib.events.EventHandlerEntity playerSave,playerLoad THAUMCRAFT_SAVES
+name.key twilightforest.TFEventListener livingDies,retrieveOrMakeKeepInventory,onPlayerRespawn,onPlayerLogout TWILIGHT_CLASSIC
 name.key twilightforest.TFEventListener livingDies,retrieveOrMakeKeepInventory,onPlayerRespawn,onPlayerLogout TWILIGHT_KEEPING
 name.key twilightforest.TFPlayerHandler clearPlayerMaps,getPlayerKeepInventory,setPlayerKeepInventory,loadPlayerKeepInventory TWILIGHT_KEEPING
 name.key twilightforest.integration.TFBaublesIntegration clearPlayerMap,getPlayerKeepBaubles,setPlayerKeepBaubles,loadPlayerKeepBaubles TWILIGHT_KEEPING
@@ -32,3 +33,5 @@ name.key infiniteinvo.item.ItemUnlockSlot func_77659_a INFINITE_INVO
 name.key lumien.randomthings.Handler.Spectre.SpectreHandler teleportPlayerToSpectreWorld,update SPECTRE
 name.access codechicken.enderstorage.common.BlockEnderStorage func_149727_a ENDER_STORAGE
 name.compare codechicken.enderstorage.storage.item.ItemEnderPouch onItemUseFirst ENDER_STORAGE
+name.compare portalgun.common.entity.EntityTurret canAttack REGION_OWNERS
+name.access portalgun.common.PortalGun getOwnerName REGION_OWNERS

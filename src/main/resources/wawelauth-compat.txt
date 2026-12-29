@@ -28,6 +28,9 @@ GALACTICRAFT equipment digest GalacticraftCore inventory_saves forge,crucible
 + 3.5.10 ad4daaf8e68e31c42c19f82e4108f98d83aa51068b603b98569c70d807e8c96f
 HQM_NAMES progress annotation HardcoreQuesting hqm_progress forge
 + 4.4.4 9be90e398ed5259bcc090c6fda8d243f9f20eef53fe807be6c1993974ed39b81
++ 4.2.3 01cc5abc0983a03d93262e273d741a167dad96a7b3ee43b5ac6d08192f333d30 The Journey (4.2.3)
++ 4.2.4 cdda82a9047b1e20181626a7c49cca1408f837749123fb2c9552c0046a144e78 The Journey (4.2.4)
++ 4.4.5-blight 6ab88e8c57f1bd641c2a99dd3308093d9a801c3667c2971725494ceffe236eba
 INFINITE_INVO progress annotation infiniteinvo infinite_invo forge
 + 1.0.52 14472b0616947722d7dbe29bd82067218e4c3788b31e21822153bb2c22dde57c
 MARICULTURE_MIRROR equipment digest Mariculture mariculture forge
@@ -55,6 +58,8 @@ BAUBLES_EXPANDED equipment annotation Baubles baubles forge,crucible
 + 2.3.2-GTNH 77949d2141af0c28871d6dbf3ee58ae28f4f5b1c2de545afc7f197732da428f4
 THAUMCRAFT_SAVES progress annotation Thaumcraft classic_saves forge
 + 4.2.3.5 3dba9786966974701578a658d1bb369bf35bdf5f363079f5ac9c4910a39113be
+TWILIGHT_CLASSIC equipment both TwilightForest twilight forge
++ 2.3.7 a985c0712e195bef958d94fb74e3f5132398caa46a1b727faeda9baad6ab8784
 TWILIGHT_KEEPING equipment annotation TwilightForest twilight forge,crucible
 + 2.7.47 958d07dbcb66958700eb4acd3a31b5119cccdb5dbf90850a964f51017c0c3130
 + 2.8.8 5e7fdba10ad0528b16f5a575c3cf57b6059da1e52b36a762f4f5542c20f7f451
@@ -77,3 +82,6 @@ ENDER_STORAGE world review - ender_storage forge
 SPECTRE world review - spectre forge
 + 2.2.4 c60aa318787341b4bcebc8c4f97c340bed0285955f1183fc1749fd70235f771b
 + 2.7.15 2f25fd1126335f7140ddabe633d24c8d3fd8211d004293b798034af1e21013a2
+REGION_OWNERS world review - region_replay forge
++ 4.0.0-beta-6-fix-1 1374895f32445f20e8eec428e4a36a581ad2072d98d616a2d4cb13841066a891
++ 4.0.0-beta-6 456efda1ebea9302022a5fb661767847dac05a8e36d8277decc739530e9b7435

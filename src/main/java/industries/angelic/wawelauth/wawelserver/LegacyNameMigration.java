@@ -191,6 +191,7 @@ final class LegacyNameMigration {
         LegacyStorageNames.collect(world, this::recordLegacy);
         LegacyAccessNames.collect(world, this::recordLegacy);
         LegacyIndexNames.collect(world, this::recordLegacy);
+        LegacyRegionNames.collect(world, this::recordLegacy);
     }
 
     private void recordLegacy(String source, String name) {

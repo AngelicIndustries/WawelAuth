@@ -9,12 +9,17 @@ from catalog import pins
 from dedicated import prepare_probe
 from forge import arguments, read, require, wait
 
-BUILDS = pins("TWILIGHT_KEEPING")
+CLASSIC = pins("TWILIGHT_CLASSIC")
+BUILDS = pins("TWILIGHT_KEEPING") | CLASSIC
 UNSUPPORTED = "84eb70c61c8e73e2dc7c5e5a332789f379ed1b31bf70b51f25146affb182a818"
 
 
 def expected(step, disabled, version):
     # Triples cover namesake, renamed owner, repeat. Each pair is main inventory and equipment.
+    if step == "classic":
+        if disabled:
+            return "classic reuse=10/00/00 unrelated=00/00/00 logout=10/00/00"
+        return "classic reuse=00/10/00 unrelated=00/10/00 logout=00/00/00"
     if step == "bare":
         return "bare reuse=10/00/00" if disabled else "bare reuse=00/10/00"
     if step == "death":
@@ -57,6 +62,8 @@ def replay(args):
         version = BUILDS.get(digest)
         require(version, "expected a pinned Twilight Forest release")
     jars = [args.twilight]
+    if digest in CLASSIC:
+        require(not args.baubles and args.server == "forge", "2.3.7 requires Forge and the bare probe")
     if args.baubles:
         require(hashlib.sha256(args.baubles.read_bytes()).hexdigest() in BAUBLES, "expected a pinned BaublesExpanded release")
         jars.append(args.baubles)
@@ -64,7 +71,7 @@ def replay(args):
         root = Path(tmp).resolve()
         server = prepare_probe(root, args, "KeepingProbe", jars)
         legacy = {}
-        steps = ("death", "reload") if args.baubles else ("bare",)
+        steps = ("death", "reload") if args.baubles else ("classic" if digest in CLASSIC else "bare",)
         for generation, step in enumerate(steps, 1):
             (server.root / "wa-charm-step").write_text(step)
             result = server.root / "wa-charm-result"

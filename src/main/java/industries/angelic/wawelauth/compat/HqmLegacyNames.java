@@ -9,8 +9,9 @@ import java.util.function.Consumer;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.ModContainer;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.core.PatchCatalog;
 
-/** HQM 4.4.4 loads the overworld before FMLServerStarting. Keep its live views for operator previews. */
+/** HQM loads the overworld before FMLServerStarting. Keep its live views for operator previews. */
 public final class HqmLegacyNames {
 
     private static File loadedWorld;
@@ -37,8 +38,8 @@ public final class HqmLegacyNames {
             ModContainer hqm = Loader.instance()
                 .getIndexedModList()
                 .get("HardcoreQuesting");
-            if (hqm != null && "4.4.4".equals(hqm.getVersion()))
-                throw new IOException("HQM 4.4.4 did not supply the player roster for " + world);
+            if (hqm != null && PatchCatalog.acceptsVersion("HQM_NAMES", hqm.getVersion()))
+                throw new IOException("HQM did not supply the player roster for " + world);
             WawelAuth.LOG.warn(
                 "HQM progress found without a supported HQM version. Review it manually before admitting players.");
             return;

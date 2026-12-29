@@ -29,7 +29,7 @@ def parse(lines):
     for raw in lines:
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
-        key, *args = raw.split()
+        key, *args = raw.strip().split(maxsplit=3 if raw.lstrip().startswith("+") else -1)
         if key == "@":
             platform, build, digest = args
             if platform in platforms or (digest != "-" and not re.fullmatch("[0-9a-f]{64}", digest)):

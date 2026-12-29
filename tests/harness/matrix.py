@@ -17,17 +17,20 @@ from graves import OPENMODS
 from inventory_saves import CORE, GC_COMPANIONS, LIB
 from mariculture import ENCHIRIDION
 from ownership import checked_trace
+from region_replay import JARS as REGION_JARS, LOADER_JARS
 from starting_inventory import CORE as STARTER_CORE
 
 HERE = Path(__file__).resolve().parent
 # Companion jars are never inferred from filenames. Each runner also validates its own inputs.
 INPUTS = {
     "SERVER_NAMES": {},
+    "REGION_OWNERS": REGION_JARS,
     "OPENBLOCKS": {"openblocks": "OPENBLOCKS", "openmods": {OPENMODS}},
     "NEI_SAVES": {"nei": "NEI_SAVES", "core": CORE},
     "GALACTICRAFT": {"galacticraft": "GALACTICRAFT", "nei": "NEI_SAVES", "core": CORE},
     "BAUBLES_CLASSIC": {"baubles": "BAUBLES_CLASSIC", "thaumcraft": "THAUMCRAFT_SAVES"},
     "BAUBLES_EXPANDED": {"baubles": "BAUBLES_EXPANDED"},
+    "TWILIGHT_CLASSIC": {"twilight": "TWILIGHT_CLASSIC"},
     "TWILIGHT_KEEPING": {"twilight": "TWILIGHT_KEEPING"},
     "FTB_INVENTORIES": {"ftbu": "FTB_INVENTORIES", "ftblib": {FTBLIB}},
     "MARICULTURE_MIRROR": {"mariculture": "MARICULTURE_MIRROR", "enchiridion": {ENCHIRIDION}},
@@ -53,6 +56,8 @@ class Case:
 
 
 def variants(group):
+    if group == "REGION_OWNERS":
+        return [()]
     if group == "SERVER_NAMES":
         return [("--live", "--seed", str(seed)) for seed in (67, 68)]
     if group in ("HQM_NAMES", "ENDER_STORAGE"):
@@ -60,7 +65,7 @@ def variants(group):
     if group == "SPECTRE":
         return [("--unassigned",)]
     disabled = ("--wa-disabled",)
-    if group not in ("OPENBLOCKS", "TWILIGHT_KEEPING", "BAUBLES_EXPANDED"):
+    if group not in ("OPENBLOCKS", "TWILIGHT_CLASSIC", "TWILIGHT_KEEPING", "BAUBLES_EXPANDED"):
         disabled += ("--reproduce",)
     return [(), disabled]
 
@@ -100,9 +105,12 @@ def plan(snapshot, platforms, selected=None, traces=()):
             files[flag] = candidates[0]
             return archives[candidates[0]]["sha256"]
 
-        for flag, targets in INPUTS[name].items():
+        inputs = INPUTS[name]
+        if name == "REGION_OWNERS" and any("ChickenChunks" in jar["mods"] for jar in archives.values()):
+            inputs = inputs | LOADER_JARS
+        for flag, targets in inputs.items():
             key = select(flag, targets)
-            if flag == "core" and key in CORE and CORE[key] not in ("1.4.24", "1.5.3"):
+            if flag == "core" and "lib" not in inputs and key in CORE and CORE[key] not in ("1.4.24", "1.5.3"):
                 select("lib", LIB)
                 if name == "ENDER_STORAGE" and CORE[key] == "1.1.13":
                     select("nei", {k for k, v in GROUPS["NEI_SAVES"].pins.items() if v == "2.4.13"})

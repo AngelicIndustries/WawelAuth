@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** Shared with the offline scanner and game replays. No loader or target classes during early selection. */
-final class PatchCatalog {
+public final class PatchCatalog {
 
     private static final Map<String, PatchCatalog> GROUPS = new HashMap<>();
     private static final Map<String, String> BUILDS = new HashMap<>();
@@ -38,7 +38,8 @@ final class PatchCatalog {
             while ((line = input.readLine()) != null) {
                 line = line.trim();
                 if (line.isEmpty() || line.startsWith("#")) continue;
-                String[] fields = line.split("\\s+");
+                // The final release field is the literal FML version, which can contain spaces.
+                String[] fields = line.split("\\s+", line.startsWith("+") ? 4 : 0);
                 switch (fields[0]) {
                     case "@":
                         if (fields.length != 4 || !fields[3].matches("-|[0-9a-f]{64}")
@@ -90,6 +91,10 @@ final class PatchCatalog {
         if (digest == null || !digest.matches("[0-9a-f]{64}"))
             throw new IllegalStateException("Missing pin " + platform);
         return digest;
+    }
+
+    public static boolean acceptsVersion(String group, String version) {
+        return group(group).acceptsVersion(version);
     }
 
     boolean acceptsVersion(String version) {

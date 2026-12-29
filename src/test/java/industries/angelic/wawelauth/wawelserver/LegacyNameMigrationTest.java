@@ -670,6 +670,47 @@ public class LegacyNameMigrationTest {
     }
 
     @Test
+    public void regionHintsRequireReviewAndSurviveRemovalAsHolds() throws Exception {
+        File snapshot = new File(world, "wawelauth-region-owners.json");
+        Files.write(
+            snapshot.toPath(),
+            ("{\"format\":\"wa-region-owners-v1\",\"ChickenChunks\":[\"Jack\"],"
+                + "\"PortalGun\":[\"Jack\",\"Jack_2\"]}").getBytes(StandardCharsets.UTF_8));
+        pending();
+        JsonObject plan = readReview();
+        assertEquals(
+            "ChickenChunks, PortalGun",
+            legacy(plan, 0).get("source")
+                .getAsString());
+        assertEquals(
+            "",
+            legacy(plan, 0).get("uuid")
+                .getAsString());
+        plan.addProperty("approved", true);
+        approve(plan);
+        assertEquals(
+            2,
+            open().holds()
+                .size());
+        Files.delete(snapshot.toPath());
+        assertEquals("jAcK_3", open().reserve(first, ALPHA, "jAcK").entry.name);
+    }
+
+    @Test
+    public void partialRegionExportCannotPublishAReview() throws Exception {
+        File snapshot = new File(world, "wawelauth-region-owners.json");
+        for (String bad : Arrays.asList(
+            "{}",
+            "{\"format\":\"wa-region-owners-v1\",\"PortalGun\":[\"Jack\"]}",
+            "{\"format\":\"wa-region-owners-v1\",\"ChickenChunks\":[],\"PortalGun\":[42]}",
+            "{\"format\":\"wa-region-owners-v1\",\"ChickenChunks\":[],\"PortalGun\":[],\"PortalGun\":[]}")) {
+            Files.write(snapshot.toPath(), bad.getBytes(StandardCharsets.UTF_8));
+            pending();
+            assertFalse(review.exists());
+        }
+    }
+
+    @Test
     public void failedHqmLoadPausesJoinsWithoutCreatingEmptyReview() throws Exception {
         HqmLegacyNames.loaded(root.newFolder("other"), false, Collections.emptySet(), Collections.emptyList());
         pending();
