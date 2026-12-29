@@ -7,13 +7,16 @@ import net.minecraftforge.common.MinecraftForge;
 import cpw.mods.fml.client.event.ConfigChangedEvent;
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLInterModComms;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import industries.angelic.angellib.util.drop.GuiTransitionScheduler;
 import industries.angelic.wawelauth.client.WindowDropHandler;
 import industries.angelic.wawelauth.client.gui.AccountToast;
+import industries.angelic.wawelauth.client.gui.GuiFactory;
 import industries.angelic.wawelauth.client.gui.GuiSkinCustomizationHandler;
 import industries.angelic.wawelauth.client.gui.WawelAuthKeybind;
 import industries.angelic.wawelauth.client.gui.WawelAuthTooltipStyle;
@@ -44,6 +47,12 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void init(FMLInitializationEvent event) {
         super.init(event);
+        if (Loader.isModLoaded("carbonconfig") && Loader.isModLoaded("adventuraarcanacore")) {
+            FMLInterModComms.sendMessage(
+                "adventuraarcanacore",
+                "carbonPage.wawelauth.configgui.local",
+                GuiFactory.LocalSettings.class.getName());
+        }
 
         // Resolve client data directory
         File dataDir;

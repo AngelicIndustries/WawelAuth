@@ -48,7 +48,8 @@ public class GuiFactory implements IModGuiFactory {
         return null;
     }
 
-    public static class ConfigGui extends GuiConfig {
+    /** Shared by the Forge screen and optional Carbon editor. Never parse local.json as a Forge file. */
+    public static final class LocalSettings extends Configuration {
 
         private static final String LOCAL_CONFIG_FILE = "local.json";
 
@@ -57,46 +58,45 @@ public class GuiFactory implements IModGuiFactory {
         private static final String KEY_DEBUG_MODE = "debugMode";
         private static final String KEY_USE_OS_CONFIG_DIR = "useOsConfigDir";
 
-        private final Configuration uiConfig;
+        public LocalSettings() {
+            LocalConfig currentLocal = Config.local() != null ? Config.local() : new LocalConfig();
+            LocalConfig defaultsLocal = new LocalConfig();
 
-        public ConfigGui(GuiScreen parentScreen) {
-            this(parentScreen, buildUiModel());
-        }
+            Property debugMode = get(
+                CAT_LOCAL,
+                KEY_DEBUG_MODE,
+                defaultsLocal.isDebugMode(),
+                "Enable verbose WawelAuth debug logging on the client.");
+            debugMode.setLanguageKey("wawelauth.configgui.local.debug");
+            debugMode.set(currentLocal.isDebugMode());
 
-        private ConfigGui(GuiScreen parentScreen, UiModel model) {
-            super(
-                parentScreen,
-                model.rootElements,
-                WawelAuth.MODID,
-                WawelAuth.MODID,
-                false,
-                false,
-                I18n.format("wawelauth.configgui.title"));
-            this.uiConfig = model.uiConfig;
+            Property useOsConfigDir = get(
+                CAT_LOCAL,
+                KEY_USE_OS_CONFIG_DIR,
+                defaultsLocal.isUseOsConfigDir(),
+                "Store account data in an OS-specific shared config directory.");
+            useOsConfigDir.setLanguageKey("wawelauth.configgui.local.shared");
+            useOsConfigDir.set(currentLocal.isUseOsConfigDir());
+            useOsConfigDir.setRequiresMcRestart(true);
+
+            getCategory(CAT_LOCAL).setLanguageKey("wawelauth.configgui.local")
+                .setComment("Local bootstrap settings (stored in local.json).");
+            getCategory(CAT_LOCAL).setPropertyOrder(Arrays.asList(KEY_DEBUG_MODE, KEY_USE_OS_CONFIG_DIR));
         }
 
         @Override
-        public void initGui() {
-            super.initGui();
-            WawelAuth.debug("Initializing config gui");
+        public File getConfigFile() {
+            return new File(localConfigDir(), LOCAL_CONFIG_FILE);
         }
 
         @Override
-        protected void actionPerformed(GuiButton button) {
-            WawelAuth.debug("Config button id " + button.id + " pressed");
-            super.actionPerformed(button);
-            if (button.id == 2000) {
-                saveLocalConfig();
-            }
-        }
-
-        private void saveLocalConfig() {
+        public void save() {
             WawelAuth.debug("Saving local config json");
 
             LocalConfig localConfig = Config.local() != null ? Config.local() : new LocalConfig();
             localConfig.setDebugMode(bool(CAT_LOCAL, KEY_DEBUG_MODE, localConfig.isDebugMode()));
             localConfig.setUseOsConfigDir(bool(CAT_LOCAL, KEY_USE_OS_CONFIG_DIR, localConfig.isUseOsConfigDir()));
-            JsonConfigIO.save(new File(localConfigDir(), LOCAL_CONFIG_FILE), localConfig);
+            JsonConfigIO.save(getConfigFile(), localConfig);
 
             // Invalidate ClientConfig pattern caches after GTNHLib saves its configs
             ClientConfig.invalidatePatternCache();
@@ -106,50 +106,7 @@ public class GuiFactory implements IModGuiFactory {
         }
 
         private boolean bool(String category, String key, boolean defaultValue) {
-            return uiConfig.get(category, key, defaultValue)
-                .getBoolean(defaultValue);
-        }
-
-        @SuppressWarnings({ "rawtypes", "unchecked" })
-        private static UiModel buildUiModel() {
-            LocalConfig currentLocal = Config.local() != null ? Config.local() : new LocalConfig();
-            LocalConfig defaultsLocal = new LocalConfig();
-
-            File uiCacheFile = new File(localConfigDir(), "client_gui_cache.cfg");
-            Configuration uiConfig = new Configuration(uiCacheFile);
-
-            Property debugMode = uiConfig.get(
-                CAT_LOCAL,
-                KEY_DEBUG_MODE,
-                defaultsLocal.isDebugMode(),
-                "Enable verbose WawelAuth debug logging on the client.");
-            debugMode.set(currentLocal.isDebugMode());
-
-            Property useOsConfigDir = uiConfig.get(
-                CAT_LOCAL,
-                KEY_USE_OS_CONFIG_DIR,
-                defaultsLocal.isUseOsConfigDir(),
-                "Store account data in an OS-specific shared config directory.");
-            useOsConfigDir.set(currentLocal.isUseOsConfigDir());
-            useOsConfigDir.setRequiresMcRestart(true);
-
-            uiConfig.getCategory(CAT_LOCAL)
-                .setComment("Local bootstrap settings (stored in local.json).");
-            uiConfig.getCategory(CAT_LOCAL)
-                .setPropertyOrder(Arrays.asList(KEY_DEBUG_MODE, KEY_USE_OS_CONFIG_DIR));
-
-            List<IConfigElement> rootElements = new ArrayList<>();
-            rootElements.add(new ConfigElement(uiConfig.getCategory(CAT_LOCAL)));
-
-            // Add GTNHLib-managed config elements for ClientConfig and the wearer's skin parts
-            try {
-                rootElements.addAll(ConfigurationManager.getConfigElements(ClientConfig.class, true));
-                rootElements.addAll(ConfigurationManager.getConfigElements(SkinLayersConfig.class, true));
-            } catch (ConfigException e) {
-                WawelAuth.LOG.error("Failed to build GTNHLib config GUI elements", e);
-            }
-
-            return new UiModel(uiConfig, rootElements);
+            return get(category, key, defaultValue).getBoolean(defaultValue);
         }
 
         private static File localConfigDir() {
@@ -163,16 +120,57 @@ public class GuiFactory implements IModGuiFactory {
             }
             return new File("config/wawelauth");
         }
+    }
 
-        private static class UiModel {
+    public static final class ConfigGui extends GuiConfig {
 
-            private final Configuration uiConfig;
-            private final List<IConfigElement> rootElements;
+        private final LocalSettings local;
 
-            private UiModel(Configuration uiConfig, List<IConfigElement> rootElements) {
-                this.uiConfig = uiConfig;
-                this.rootElements = rootElements;
+        public ConfigGui(GuiScreen parent) {
+            this(parent, new LocalSettings());
+        }
+
+        private ConfigGui(GuiScreen parent, LocalSettings local) {
+            super(
+                parent,
+                elements(local),
+                WawelAuth.MODID,
+                WawelAuth.MODID,
+                false,
+                false,
+                I18n.format("wawelauth.configgui.title"));
+            this.local = local;
+        }
+
+        @Override
+        public void initGui() {
+            super.initGui();
+            WawelAuth.debug("Initializing config gui");
+        }
+
+        @Override
+        protected void actionPerformed(GuiButton button) {
+            WawelAuth.debug("Config button id " + button.id + " pressed");
+            super.actionPerformed(button);
+            if (button.id == 2000) {
+                local.save();
             }
+        }
+
+        @SuppressWarnings({ "rawtypes", "unchecked" })
+        private static List<IConfigElement> elements(LocalSettings settings) {
+            List<IConfigElement> rootElements = new ArrayList<>();
+            rootElements.add(new ConfigElement(settings.getCategory(LocalSettings.CAT_LOCAL)));
+
+            // Add GTNHLib-managed config elements for ClientConfig and the wearer's skin parts
+            try {
+                rootElements.addAll(ConfigurationManager.getConfigElements(ClientConfig.class, true));
+                rootElements.addAll(ConfigurationManager.getConfigElements(SkinLayersConfig.class, true));
+            } catch (ConfigException e) {
+                WawelAuth.LOG.error("Failed to build GTNHLib config GUI elements", e);
+            }
+
+            return rootElements;
         }
     }
 }
