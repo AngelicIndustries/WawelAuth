@@ -4,8 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
 
-import com.cleanroommc.modularui.factory.ClientGUI;
-
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.ProviderForms;
@@ -25,7 +23,7 @@ public final class AccountNavigator {
     }
 
     public static void openForProvider(String providerName, long accountId) {
-        ClientGUI.open(new AccountManagerScreen(providerName, accountId));
+        ModularAccountScreens.manager(providerName, accountId, null);
     }
 
     /** A null subject opens Add. Settings may belong to a row other than the selected account. */
@@ -45,11 +43,10 @@ public final class AccountNavigator {
                 .equals(selected);
             mc.displayGuiScreen(new VanillaProviderSettingsScreen(forms.edit(subject), (name, proxy) -> {
                 mc.displayGuiScreen(parent);
-                AccountManagerScreen manager = new AccountManagerScreen(
+                ModularAccountScreens.manager(
                     editingSelected ? name : selected,
-                    editingSelected && name == null ? -1L : accountId);
-                if (proxy) manager.initialProviderProxy = name;
-                ClientGUI.open(manager);
+                    editingSelected && name == null ? -1L : accountId,
+                    proxy ? name : null);
             }));
         }
         return true;
@@ -110,7 +107,7 @@ public final class AccountNavigator {
             Minecraft mc = Minecraft.getMinecraft();
             mc.displayGuiScreen(new VanillaAccountPickerScreen(mc.currentScreen, target, status));
         } else {
-            ClientGUI.open(new ServerAccountPickerScreen(target, status, null));
+            ModularAccountScreens.picker(target, status, null);
         }
     }
 
@@ -161,11 +158,11 @@ public final class AccountNavigator {
     }
 
     static void openDialog(PickerTarget target, PickerTarget.Dialog dialog) {
-        ClientGUI.open(new ServerAccountPickerScreen(target.refresh(), null, dialog));
+        ModularAccountScreens.picker(target.refresh(), null, dialog);
     }
 
     public static void confirmProviderRemoval(GuiScreen parent, String provider, String title, String subtitle,
         String hint) {
-        ClientGUI.open(new ConfirmRemoveProviderScreen(parent, provider, title, subtitle, hint));
+        ModularAccountScreens.confirmRemoval(parent, provider, title, subtitle, hint);
     }
 }
