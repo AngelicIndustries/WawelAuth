@@ -1392,7 +1392,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         };
     }
 
-    /** Opens Wawel Auth's Forge config; leaving it shows the account manager again, on the same account. */
+    /** Return to the same account after closing the registered config screen. */
     private void openConfig() {
         ClientProvider provider = state.selectedProvider;
         ClientAccount account = state.selectedAccount;
@@ -1401,7 +1401,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             provider != null ? provider.getName() : null,
             account != null ? account.getId() : -1L);
         Minecraft.getMinecraft()
-            .displayGuiScreen(new GuiFactory.ConfigGui(reopen));
+            .displayGuiScreen(GuiFactory.forAccountManager(reopen));
     }
 
     /** Where the config screen goes back to: it opens the account manager again over the screen it came from. */

@@ -17,9 +17,12 @@ import net.minecraftforge.common.config.Property;
 import com.gtnewhorizon.gtnhlib.config.ConfigException;
 import com.gtnewhorizon.gtnhlib.config.ConfigurationManager;
 
+import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.client.IModGuiFactory;
 import cpw.mods.fml.client.config.GuiConfig;
 import cpw.mods.fml.client.config.IConfigElement;
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.ModContainer;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.render.skinlayers.SkinLayersConfig;
@@ -29,6 +32,26 @@ import industries.angelic.wawelauth.wawelcore.config.LocalConfig;
 
 @SuppressWarnings("unused")
 public class GuiFactory implements IModGuiFactory {
+
+    // Follow the same factory as the Mods screen, including Carbon's optional Forge override.
+    static GuiScreen forAccountManager(GuiScreen parent) {
+        try {
+            ModContainer mod = Loader.instance()
+                .getIndexedModList()
+                .get(WawelAuth.MODID);
+            IModGuiFactory factory = mod == null ? null
+                : FMLClientHandler.instance()
+                    .getGuiFactoryFor(mod);
+            if (factory != null && !(factory instanceof GuiFactory)) {
+                Class<? extends GuiScreen> type = factory.mainConfigGuiClass();
+                if (type != null) return type.getConstructor(GuiScreen.class)
+                    .newInstance(parent);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            WawelAuth.LOG.warn("Could not open the registered config screen", error);
+        }
+        return new ConfigGui(parent);
+    }
 
     @Override
     public void initialize(Minecraft minecraftInstance) {}

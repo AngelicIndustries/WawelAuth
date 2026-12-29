@@ -12,9 +12,11 @@ import org.lwjgl.input.Mouse;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import industries.angelic.angellib.gui.sodiumgui.SodiumGui;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.PickerList;
+import industries.angelic.wawelauth.compat.ScrollAxis;
 
 /** Optional 1.7.10 renderer. The same target handles storage and connection resumption for both views. */
 @SideOnly(Side.CLIENT)
@@ -35,6 +37,8 @@ final class VanillaAccountPickerScreen extends GuiScreen {
     private final GuiScreen parent;
     private final PickerTarget target;
     private final PickerList list;
+    private final ScrollAxis wheelAxis = new ScrollAxis();
+    private float scrollPixels;
     private final String status;
     private final String automatic;
     private int left;
@@ -87,18 +91,21 @@ final class VanillaAccountPickerScreen extends GuiScreen {
         visibleRows = Math.max(1, (y - header - 8) / ROW_HEIGHT);
         top = header + (y - header - visibleRows * ROW_HEIGHT) / 2;
         list.resize(visibleRows);
-        for (int slot = 0; slot < Math.min(visibleRows, list.size()); slot++) {
-            int rowY = top + slot * ROW_HEIGHT;
-            buttonList.add(new RowButton(slot, rowY));
-            buttonList.add(new GuiButton(EDIT_BASE + slot, left + listWidth - 24, rowY + 3, 22, 20, "...") {
-
-                @Override
-                public void drawButton(Minecraft mc, int mouseX, int mouseY) {
-                    visible = list.row(list.first() + id - EDIT_BASE) != null;
-                    super.drawButton(mc, mouseX, mouseY);
-                }
-            });
+        snapToList();
+        // One extra slot for the partially visible row at the bottom.
+        for (int slot = 0; slot < Math.min(visibleRows + 1, list.size()); slot++) {
+            buttonList.add(new RowButton(slot, false));
+            buttonList.add(new RowButton(slot, true));
         }
+    }
+
+    private int maxScroll() {
+        return Math.max(0, list.size() - visibleRows) * ROW_HEIGHT;
+    }
+
+    private void snapToList() {
+        wheelAxis.stop();
+        scrollPixels = list.first() * ROW_HEIGHT;
     }
 
     private GuiButton button(int id, int x, int y, int width, String key, boolean enabled) {
@@ -132,6 +139,9 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                 0x80FF90);
         }
         int area = visibleRows * ROW_HEIGHT;
+        scrollPixels = wheelAxis.position(scrollPixels, maxScroll());
+        int offset = Math.round(scrollPixels);
+        list.scroll(offset / ROW_HEIGHT - list.first());
         drawRect(left - 2, top - 2, left + listWidth + 2, top + area + 2, 0x99000000);
         if (list.size() == 0) {
             drawCenteredString(
@@ -142,7 +152,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                 0xAAAAAA);
         } else if (visibleRows < list.size()) {
             int bar = Math.max(6, area * visibleRows / list.size());
-            int pos = top + (area - bar) * list.first() / (list.size() - visibleRows);
+            int pos = top + (area - bar) * offset / maxScroll();
             drawRect(left + listWidth + 4, pos, left + listWidth + 7, pos + bar, 0xFFA0A0A0);
         }
         super.drawScreen(mouseX, mouseY, partialTicks);
@@ -156,7 +166,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
                 fontRendererObj);
         }
         if (mouseX < left || mouseX >= left + listWidth || mouseY < top || mouseY >= top + area) return;
-        int index = list.first() + (mouseY - top) / ROW_HEIGHT;
+        int index = (offset + mouseY - top) / ROW_HEIGHT;
         if (index >= list.size()) return;
         AccountPicker.Row row = list.row(index);
         if (row == null) return;
@@ -180,15 +190,47 @@ final class VanillaAccountPickerScreen extends GuiScreen {
     private final class RowButton extends GuiButton {
 
         private final int slot;
+        private final boolean edit;
+        private int renderedIndex;
 
-        RowButton(int slot, int y) {
-            super(ROW_BASE + slot, left, y, listWidth - 26, ROW_HEIGHT - 1, "");
+        RowButton(int slot, boolean edit) {
+            super(
+                (edit ? EDIT_BASE : ROW_BASE) + slot,
+                edit ? left + listWidth - 24 : left,
+                top + slot * ROW_HEIGHT,
+                edit ? 22 : listWidth - 26,
+                edit ? 20 : ROW_HEIGHT - 1,
+                edit ? "..." : "");
             this.slot = slot;
+            this.edit = edit;
+            visible = false;
+        }
+
+        @Override
+        public boolean mousePressed(Minecraft mc, int mouseX, int mouseY) {
+            return mouseY >= top && mouseY < top + visibleRows * ROW_HEIGHT && super.mousePressed(mc, mouseX, mouseY);
         }
 
         @Override
         public void drawButton(Minecraft mc, int mouseX, int mouseY) {
             int index = list.first() + slot;
+            renderedIndex = index;
+            int area = visibleRows * ROW_HEIGHT;
+            yPosition = top + index * ROW_HEIGHT - Math.round(scrollPixels) + (edit ? 3 : 0);
+            visible = index < list.size() && yPosition < top + area
+                && yPosition + height > top
+                && (!edit || list.row(index) != null);
+            if (!visible) return;
+
+            boolean clipped = yPosition < top || yPosition + height > top + area;
+            if (clipped) SodiumGui.beginScissor(mc, left, top, listWidth, area);
+            if (mouseY < top || mouseY >= top + area) mouseX = -1;
+            if (edit) super.drawButton(mc, mouseX, mouseY);
+            else drawAccount(index, mouseX, mouseY);
+            if (clipped) SodiumGui.endScissor();
+        }
+
+        private void drawAccount(int index, int mouseX, int mouseY) {
             AccountPicker.Row row = list.row(index);
             boolean selected = row == null ? target.picker.selectedId < 0 : target.picker.selectedId == row.id;
             boolean hover = mouseX >= xPosition && mouseX < xPosition + width
@@ -230,11 +272,14 @@ final class VanillaAccountPickerScreen extends GuiScreen {
     @Override
     protected void actionPerformed(GuiButton button) {
         if (!target.picker.isOpen()) return;
-        if (button.id >= EDIT_BASE) {
-            AccountPicker.Row row = list.row(list.first() + button.id - EDIT_BASE);
-            if (row != null) leave(() -> AccountNavigator.openForProvider(row.provider, row.id));
-        } else if (button.id >= ROW_BASE) {
-            select(list.first() + button.id - ROW_BASE);
+        if (button instanceof RowButton account) {
+            // Input can arrive between changing the viewport and drawing its new rows.
+            if (account.edit) {
+                AccountPicker.Row row = list.row(account.renderedIndex);
+                if (row != null) leave(() -> AccountNavigator.openForProvider(row.provider, row.id));
+            } else {
+                select(account.renderedIndex);
+            }
         } else {
             switch (button.id) {
                 case CANCEL -> close();
@@ -300,12 +345,20 @@ final class VanillaAccountPickerScreen extends GuiScreen {
             case Keyboard.KEY_HOME -> list.move(-list.size());
             case Keyboard.KEY_END -> list.move(list.size());
             case Keyboard.KEY_RETURN, Keyboard.KEY_NUMPADENTER -> select(list.focus());
+            default -> {
+                return;
+            }
         }
+        snapToList();
     }
 
     @Override
     public void handleMouseInput() {
         super.handleMouseInput();
-        list.scroll(-Integer.signum(Mouse.getEventDWheel()));
+        int rows = -Integer.signum(Mouse.getEventDWheel());
+        if (rows != 0 && !wheelAxis.wheel(scrollPixels, rows * ROW_HEIGHT, maxScroll())) {
+            list.scroll(rows);
+            snapToList();
+        }
     }
 }

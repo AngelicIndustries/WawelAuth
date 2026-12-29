@@ -11,9 +11,11 @@ import org.lwjgl.input.Mouse;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import industries.angelic.angellib.gui.sodiumgui.SodiumGui;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.ProviderDiscovery;
+import industries.angelic.wawelauth.compat.ScrollAxis;
 
 @SideOnly(Side.CLIENT)
 final class VanillaAddProviderScreen extends VanillaFormScreen {
@@ -25,7 +27,9 @@ final class VanillaAddProviderScreen extends VanillaFormScreen {
     private GuiTextField name, url;
     private ProviderDiscovery.Review review;
     private List<String> rootLines;
-    private int firstLine;
+    private static final int LINE_HEIGHT = 10;
+    private final ScrollAxis wheelAxis = new ScrollAxis();
+    private float scrollPixels;
     private GuiButton discover, trust;
 
     VanillaAddProviderScreen(ProviderDiscovery.Service service, Consumer<String> result) {
@@ -100,15 +104,20 @@ final class VanillaAddProviderScreen extends VanillaFormScreen {
         } else {
             confirmationHeading("wawelauth.gui.add_provider.confirm_title", review.name);
             drawString(fontRendererObj, GuiText.tr("wawelauth.gui.common.api_root_label"), left, top + 23, 0xAAAAAA);
-            for (int i = 0; i < ROOT_ROWS && firstLine + i < rootLines.size(); i++) {
-                drawString(fontRendererObj, rootLines.get(firstLine + i), left, top + 37 + 10 * i, 0xFFFFFF);
+            int y = top + 37;
+            int area = ROOT_ROWS * LINE_HEIGHT;
+            scrollPixels = wheelAxis.position(scrollPixels, maxScroll());
+            int offset = Math.round(scrollPixels);
+            SodiumGui.beginScissor(mc, left, y, formWidth, area);
+            for (int i = offset / LINE_HEIGHT; i < rootLines.size() && i * LINE_HEIGHT < offset + area; i++) {
+                drawString(fontRendererObj, rootLines.get(i), left, y + LINE_HEIGHT * i - offset, 0xFFFFFF);
             }
-            if (rootLines.size() > ROOT_ROWS) {
+            SodiumGui.endScissor();
+            if (maxScroll() > 0) {
                 int x = left + formWidth - 3;
-                int y = top + 37;
-                int size = Math.max(4, 50 * ROOT_ROWS / rootLines.size());
-                int bar = y + (50 - size) * firstLine / (rootLines.size() - ROOT_ROWS);
-                drawRect(x, y, x + 3, y + 50, 0xFF333333);
+                int size = Math.max(4, area * ROOT_ROWS / rootLines.size());
+                int bar = y + (area - size) * offset / maxScroll();
+                drawRect(x, y, x + 3, y + area, 0xFF333333);
                 drawRect(x, bar, x + 3, bar + size, 0xFFBBBBBB);
             }
             drawString(fontRendererObj, GuiText.tr("wawelauth.gui.common.fingerprint"), left, top + 96, 0xAAAAAA);
@@ -120,14 +129,22 @@ final class VanillaAddProviderScreen extends VanillaFormScreen {
         drawStatus(review == null ? 114 : 156, review == null ? 3 : 2, false, mouseX, mouseY);
     }
 
+    private int maxScroll() {
+        return Math.max(0, rootLines.size() - ROOT_ROWS) * LINE_HEIGHT;
+    }
+
     private void scroll(int amount) {
-        firstLine = Math.max(0, Math.min(rootLines.size() - ROOT_ROWS, firstLine + amount));
+        wheelAxis.stop();
+        scrollPixels = Math.max(0, Math.min(maxScroll(), scrollPixels + amount * LINE_HEIGHT));
     }
 
     @Override
     public void handleMouseInput() {
         super.handleMouseInput();
-        if (review != null) scroll(-Integer.signum(Mouse.getEventDWheel()));
+        int rows = -Integer.signum(Mouse.getEventDWheel());
+        if (review != null && rows != 0 && !wheelAxis.wheel(scrollPixels, rows * LINE_HEIGHT, maxScroll())) {
+            scroll(rows);
+        }
     }
 
     @Override
