@@ -70,9 +70,7 @@ final class CapeColorPicker extends Dialog<Integer> {
     CapeColorPicker(int rgb, IntConsumer picked) {
         super("wawelauth_cape_color", color -> { if (color != null) picked.accept(color); });
         setRgb(rgb);
-        // Opaque: it opens over the cape creator, whose text would show through Wawel Auth's dialog background.
-        WawelAuthStyle.dialog(this)
-            .background(WawelAuthStyle.verticalGradient(0xFF0A0A0A, 0xFF000000));
+        WawelAuthStyle.dialog(this);
         size(WIDTH, HEIGHT);
 
         PagedWidget.Controller pages = new PagedWidget.Controller();
@@ -289,7 +287,7 @@ final class CapeColorPicker extends Dialog<Integer> {
                 return true;
             });
         ButtonWidget<?> done = new ButtonWidget<>();
-        WawelAuthStyle.textButton(done.size(BUTTON_WIDTH, BUTTON_HEIGHT), BUTTON_WIDTH - 8, "gui.done")
+        WawelAuthStyle.primaryButton(done.size(BUTTON_WIDTH, BUTTON_HEIGHT), BUTTON_WIDTH - 8, "gui.done")
             .onMousePressed(button -> {
                 closeWith(rgb);
                 return true;

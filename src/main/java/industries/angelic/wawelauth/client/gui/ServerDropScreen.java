@@ -12,11 +12,9 @@ import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.utils.Alignment;
-import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Column;
-import com.cleanroommc.modularui.widgets.layout.Row;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -158,56 +156,40 @@ public final class ServerDropScreen {
             String address = pendingAddress;
 
             ModularPanel panel = ModularPanel.defaultPanel(CONFIRM_PANEL_NAME)
-                .size(260, 110)
                 .align(Alignment.Center);
-            WawelAuthStyle.dialog(panel);
-
             ButtonWidget<?> cancelBtn = new ButtonWidget<>();
-            cancelBtn.size(60, 18)
-                .onMousePressed(mouseButton -> {
-                    panel.closeIfOpen();
-                    return true;
-                });
+            cancelBtn.onMousePressed(mouseButton -> {
+                panel.closeIfOpen();
+                return true;
+            });
             WawelAuthStyle.textButton(cancelBtn, 52, "wawelauth.gui.common.cancel");
 
             ButtonWidget<?> addBtn = new ButtonWidget<>();
-            addBtn.size(80, 18)
-                .onMousePressed(mouseButton -> {
-                    addServerAndOpen(name, address);
-                    panel.closeIfOpen();
-                    return true;
-                });
-            WawelAuthStyle.textButton(addBtn, 72, "wawelauth.gui.drop.add_server");
+            addBtn.onMousePressed(mouseButton -> {
+                addServerAndOpen(name, address);
+                panel.closeIfOpen();
+                return true;
+            });
+            WawelAuthStyle.primaryButton(addBtn, 72, "wawelauth.gui.drop.add_server");
 
-            panel.child(
-                new Column().widthRel(1.0f)
-                    .heightRel(1.0f)
-                    .padding(8)
-                    .background(IDrawable.EMPTY)
-                    .disableHoverBackground()
-                    .child(
-                        new TextWidget<>(GuiText.key("wawelauth.gui.drop.confirm_title")).widthRel(1.0f)
-                            .height(14)
-                            .color(WawelAuthStyle.THEME_LIGHTER))
-                    .child(
-                        new TextWidget<>(IKey.str(name)).color(WawelAuthStyle.TEXT_PRIMARY)
-                            .widthRel(1.0f)
-                            .height(12)
-                            .margin(0, 2))
-                    .child(
-                        new TextWidget<>(IKey.str(address)).color(WawelAuthStyle.TEXT_SECONDARY)
-                            .scale(0.85f)
-                            .widthRel(1.0f)
-                            .height(12)
-                            .margin(0, 2))
-                    .child(new Widget<>().size(1, 6))
-                    .child(
-                        new Row().widthRel(1.0f)
-                            .height(20)
-                            .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                            .child(cancelBtn)
-                            .child(new Widget<>().size(8, 18))
-                            .child(addBtn)));
+            WawelAuthStyle.form(panel, 260)
+                .child(
+                    new TextWidget<>(GuiText.key("wawelauth.gui.drop.confirm_title")).widthRel(1.0f)
+                        .height(14)
+                        .color(WawelAuthStyle.THEME_LIGHTER))
+                .child(
+                    new TextWidget<>(IKey.str(name)).color(WawelAuthStyle.TEXT_PRIMARY)
+                        .widthRel(1.0f)
+                        .height(12)
+                        .margin(0, 2))
+                .child(
+                    new TextWidget<>(IKey.str(address)).color(WawelAuthStyle.TEXT_SECONDARY)
+                        .scale(0.85f)
+                        .widthRel(1.0f)
+                        .height(12)
+                        .margin(0, 2))
+                .child(WawelAuthStyle.formGap())
+                .child(WawelAuthStyle.actions(cancelBtn, addBtn));
 
             return panel;
         }

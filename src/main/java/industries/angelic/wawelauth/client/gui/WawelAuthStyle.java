@@ -13,9 +13,12 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.cleanroommc.modularui.theme.WidgetTheme;
 import com.cleanroommc.modularui.utils.Alignment;
+import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widget.scroll.VerticalScrollData;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.ListWidget;
+import com.cleanroommc.modularui.widgets.layout.Column;
+import com.cleanroommc.modularui.widgets.layout.Row;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 
 import cpw.mods.fml.relauncher.Side;
@@ -42,19 +45,16 @@ final class WawelAuthStyle {
     static final int BACKGROUND_LIGHT = 0x30000000;
     static final int BACKGROUND_MEDIUM = 0x50000000;
     static final int BACKGROUND_HOVER = 0xE0000000;
-    static final int BACKGROUND_OVERLAY = 0xEA000000;
-    static final int BACKGROUND_DIALOG_TOP = 0xE8000000;
-    static final int BACKGROUND_DIALOG_BOTTOM = 0xF2000000;
     static final int BACKGROUND_DEFAULT = 0x78000000;
     static final int BACKGROUND_DARKER = 0xB0000000;
     static final int BACKGROUND_HIGHLIGHT = 0x08FFFFFF;
-    static final int BUTTON_BORDER = 0x8000FFEE;
 
     static final int PANEL = BACKGROUND_LIGHT;
     static final int PANEL_INSET = BACKGROUND_MEDIUM;
-    static final int BUTTON_IDLE = BACKGROUND_DEFAULT;
-    static final int BUTTON_HOVER = 0xFF000000;
-    static final int BUTTON_DISABLED = BACKGROUND_LIGHT;
+    static final int BUTTON_IDLE = 0xFF34383B;
+    static final int BUTTON_HOVER = 0xFF42474B;
+    private static final int BUTTON_DISABLED = 0xFF282B2D;
+    private static final int TEXT_DISABLED = 0xFF969C9F;
     static final int ROW_IDLE = BACKGROUND_LIGHT;
     static final int ROW_SELECTED = BACKGROUND_DEFAULT;
     static final int ROW_HOVER = BACKGROUND_HOVER;
@@ -69,6 +69,25 @@ final class WawelAuthStyle {
 
     private static final int SCROLLBAR_WIDTH = 7;
     private static final int ROW_SELECTION_BAR_WIDTH = 3;
+
+    private enum ButtonStyle {
+
+        NORMAL(BUTTON_IDLE, BUTTON_HOVER, TEXT_BUTTON_IDLE, TEXT_PRIMARY),
+        PRIMARY(0xFF2B4A43, 0xFF365C53, TEXT_BUTTON_IDLE, TEXT_PRIMARY),
+        DANGER(BUTTON_IDLE, BUTTON_HOVER, 0xFFFF8989, 0xFFFFA6A6);
+
+        final int background;
+        final int hoverBackground;
+        final int label;
+        final int hoverLabel;
+
+        ButtonStyle(int background, int hoverBackground, int label, int hoverLabel) {
+            this.background = background;
+            this.hoverBackground = hoverBackground;
+            this.label = label;
+            this.hoverLabel = hoverLabel;
+        }
+    }
 
     private WawelAuthStyle() {}
 
@@ -90,10 +109,6 @@ final class WawelAuthStyle {
         return verticalGradient(BACKGROUND_LIGHT, BACKGROUND_DEFAULT);
     }
 
-    static IDrawable dialogBackground() {
-        return verticalGradient(BACKGROUND_DIALOG_TOP, BACKGROUND_DIALOG_BOTTOM);
-    }
-
     static IDrawable listBackground() {
         return verticalGradient(BACKGROUND_LIGHT, BACKGROUND_DEFAULT);
     }
@@ -111,16 +126,9 @@ final class WawelAuthStyle {
         };
     }
 
-    static IDrawable underlined(int color) {
+    private static IDrawable underlined(int color) {
         return (context, x, y, width, height, widgetTheme) -> {
             Gui.drawRect(x, y, x + width, y + height, color);
-            Gui.drawRect(x, y + height - 1, x + width, y + height, accent());
-        };
-    }
-
-    static IDrawable underlined(IntSupplier color) {
-        return (context, x, y, width, height, widgetTheme) -> {
-            Gui.drawRect(x, y, x + width, y + height, color.getAsInt());
             Gui.drawRect(x, y + height - 1, x + width, y + height, accent());
         };
     }
@@ -151,44 +159,53 @@ final class WawelAuthStyle {
         return button;
     }
 
-    static ButtonWidget<?> textButton(ButtonWidget<?> button, int maxTextWidthPx, String translationKey) {
-        return textButton(button, maxTextWidthPx, () -> translationKey);
+    static ButtonWidget<?> textButton(ButtonWidget<?> button, int width, String key) {
+        return textButton(button, width, () -> key);
     }
 
-    static ButtonWidget<?> textButton(ButtonWidget<?> button, int maxTextWidthPx, Supplier<String> translationKey) {
-        button.background(underlined(BUTTON_IDLE))
-            .hoverBackground(underlined(BUTTON_HOVER));
-        button.overlay(
-            IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(translationKey.get()), maxTextWidthPx))
-                .color(() -> button.isBelowMouse() ? TEXT_PRIMARY : TEXT_BUTTON_IDLE));
-        return button;
+    static ButtonWidget<?> textButton(ButtonWidget<?> button, int width, Supplier<String> key) {
+        return textButton(button, width, key, () -> true);
     }
 
-    static ButtonWidget<?> textButton(ButtonWidget<?> button, int maxTextWidthPx, String translationKey,
+    static ButtonWidget<?> textButton(ButtonWidget<?> button, int width, String key, BooleanSupplier enabled) {
+        return textButton(button, width, () -> key, enabled);
+    }
+
+    static ButtonWidget<?> textButton(ButtonWidget<?> button, int width, Supplier<String> key,
         BooleanSupplier enabled) {
-        button.background(underlined(BUTTON_IDLE))
-            .hoverBackground(underlined(() -> enabled.getAsBoolean() ? BUTTON_HOVER : BUTTON_IDLE));
-        button.overlay(
-            IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(translationKey), maxTextWidthPx))
-                .color(
-                    () -> enabled.getAsBoolean() ? button.isBelowMouse() ? TEXT_PRIMARY : TEXT_BUTTON_IDLE
-                        : TEXT_SECONDARY));
-        return button;
+        return labeledButton(button, width, key, enabled, ButtonStyle.NORMAL);
     }
 
-    static ButtonWidget<?> dangerTextButton(ButtonWidget<?> button, int maxTextWidthPx, String translationKey) {
-        return dangerTextButton(button, maxTextWidthPx, translationKey, () -> true);
+    static ButtonWidget<?> primaryButton(ButtonWidget<?> button, int width, String key) {
+        return primaryButton(button, width, key, () -> true);
     }
 
-    static ButtonWidget<?> dangerTextButton(ButtonWidget<?> button, int maxTextWidthPx, String translationKey,
+    static ButtonWidget<?> primaryButton(ButtonWidget<?> button, int width, String key, BooleanSupplier enabled) {
+        return primaryButton(button, width, () -> key, enabled);
+    }
+
+    static ButtonWidget<?> primaryButton(ButtonWidget<?> button, int width, Supplier<String> key,
         BooleanSupplier enabled) {
-        button.background(underlined(BUTTON_IDLE))
-            .hoverBackground(underlined(() -> enabled.getAsBoolean() ? BUTTON_HOVER : BUTTON_IDLE));
+        return labeledButton(button, width, key, enabled, ButtonStyle.PRIMARY);
+    }
+
+    static ButtonWidget<?> dangerTextButton(ButtonWidget<?> button, int width, String key) {
+        return dangerTextButton(button, width, key, () -> true);
+    }
+
+    static ButtonWidget<?> dangerTextButton(ButtonWidget<?> button, int width, String key, BooleanSupplier enabled) {
+        return labeledButton(button, width, () -> key, enabled, ButtonStyle.DANGER);
+    }
+
+    private static ButtonWidget<?> labeledButton(ButtonWidget<?> button, int width, Supplier<String> key,
+        BooleanSupplier enabled, ButtonStyle style) {
+        button.background(dynamicRect(() -> enabled.getAsBoolean() ? style.background : BUTTON_DISABLED))
+            .hoverBackground(dynamicRect(() -> enabled.getAsBoolean() ? style.hoverBackground : BUTTON_DISABLED));
         button.overlay(
-            IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(translationKey), maxTextWidthPx))
+            IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(key.get()), width))
                 .color(
-                    () -> enabled.getAsBoolean() ? button.isBelowMouse() ? TEXT_DANGER_HOVER : TEXT_DANGER
-                        : TEXT_SECONDARY));
+                    () -> enabled.getAsBoolean() ? button.isBelowMouse() ? style.hoverLabel : style.label
+                        : TEXT_DISABLED));
         return button;
     }
 
@@ -214,8 +231,44 @@ final class WawelAuthStyle {
         return button;
     }
 
+    static final int FORM_PADDING = 10;
+    static final int FORM_GAP = 6;
+
+    static Column form(ModularPanel panel, int width) {
+        Column content = new Column();
+        content.widthRel(1.0f)
+            .coverChildrenHeight()
+            .background(IDrawable.EMPTY)
+            .disableHoverBackground();
+        dialog(panel).width(width)
+            .coverChildrenHeight()
+            .padding(FORM_PADDING)
+            .child(content);
+        return content;
+    }
+
+    static Widget<?> formGap() {
+        return new Widget<>().size(1, FORM_GAP);
+    }
+
+    /** Omit unavailable actions and share the row between visible buttons. */
+    static Row actions(ButtonWidget<?>... buttons) {
+        Row row = new Row();
+        row.widthRel(1.0f)
+            .height(18)
+            .childPadding(FORM_GAP)
+            .collapseDisabledChild();
+        for (ButtonWidget<?> button : buttons) {
+            if (button == null) continue;
+            row.child(
+                button.expanded()
+                    .heightRel(1.0f));
+        }
+        return row;
+    }
+
     static <T extends ModularPanel> T dialog(T dialog) {
-        dialog.background(dialogBackground())
+        dialog.background((context, x, y, width, height, theme) -> PopupFrame.draw(x, y, width, height))
             .disableHoverBackground();
         return dialog;
     }

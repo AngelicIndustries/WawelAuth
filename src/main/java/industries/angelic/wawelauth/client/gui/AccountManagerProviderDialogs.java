@@ -4,16 +4,13 @@ import java.util.Collections;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
-import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Column;
-import com.cleanroommc.modularui.widgets.layout.Row;
 
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
@@ -26,15 +23,10 @@ import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
 final class AccountManagerProviderDialogs {
 
-    private static final int DIALOG_WIDTH = 286;
-    private static final int PROVIDER_SETTINGS_DIALOG_HEIGHT = 164;
-    private static final int MANAGED_PROVIDER_SETTINGS_DIALOG_HEIGHT = 96;
+    private static final int DIALOG_WIDTH = 284;
     private static final int PROVIDER_DELETE_DIALOG_WIDTH = 260;
-    private static final int PROVIDER_DELETE_DIALOG_HEIGHT = 106;
-    private static final int ROOT_PADDING = 10;
     private static final int FIELD_HEIGHT = 18;
-    private static final int BUTTON_HEIGHT = 18;
-    private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - ROOT_PADDING * 2 - 4;
+    private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - WawelAuthStyle.FORM_PADDING * 2 - 4;
 
     private final AccountManagerScreenState state;
     private final Runnable clearSelectedAccountAndPreview;
@@ -81,8 +73,8 @@ final class AccountManagerProviderDialogs {
         final String[] statusText = { "" };
 
         TabTextFieldWidget nameField = new TabTextFieldWidget();
-        nameField.hintText(GuiText.tr("wawelauth.gui.account_manager.provider_name"));
-        nameField.value(new StringValue(editor.name()));
+        StringValue nameValue = new StringValue(editor.name());
+        nameField.value(nameValue);
         nameField.widthRel(1.0f)
             .height(FIELD_HEIGHT)
             .setMaxLength(32);
@@ -109,6 +101,7 @@ final class AccountManagerProviderDialogs {
 
                 rebuildProviderList.run();
                 rebuildAccountList.run();
+                nameValue.setStringValue(newName);
                 nameField.setText(newName);
                 statusText[0] = "";
             } catch (Exception e) {
@@ -118,72 +111,67 @@ final class AccountManagerProviderDialogs {
         };
 
         ButtonWidget<?> applyBtn = new ButtonWidget<>();
-        applyBtn.size(64, BUTTON_HEIGHT)
-            .onMousePressed(btn -> {
-                if (!dirty.getAsBoolean()) return false;
-                applyNameChange.run();
-                return true;
-            });
-        WawelAuthStyle.textButton(applyBtn, 56, "wawelauth.gui.account_manager.apply", dirty);
+        applyBtn.onMousePressed(btn -> {
+            if (!dirty.getAsBoolean()) return false;
+            applyNameChange.run();
+            return true;
+        });
+        WawelAuthStyle.primaryButton(applyBtn, 56, "wawelauth.gui.account_manager.apply", dirty);
 
         ButtonWidget<?> resetBtn = new ButtonWidget<>();
-        resetBtn.size(64, BUTTON_HEIGHT)
-            .onMousePressed(btn -> {
-                if (!dirty.getAsBoolean()) return false;
-                nameField.setText(editor.name());
-                statusText[0] = managedProvider ? GuiText.tr("wawelauth.gui.account_manager.provider_managed_locked")
-                    : "";
-                return true;
-            });
+        resetBtn.onMousePressed(btn -> {
+            if (!dirty.getAsBoolean()) return false;
+            nameValue.setStringValue(editor.name());
+            nameField.setText(editor.name());
+            statusText[0] = managedProvider ? GuiText.tr("wawelauth.gui.account_manager.provider_managed_locked") : "";
+            return true;
+        });
         WawelAuthStyle.textButton(resetBtn, 56, "wawelauth.gui.common.reset", dirty);
 
         ButtonWidget<?> deleteProviderBtn = new ButtonWidget<>();
-        deleteProviderBtn.size(98, BUTTON_HEIGHT)
-            .onMousePressed(btn -> {
-                if (managedProvider) {
-                    statusText[0] = GuiText.tr("wawelauth.gui.account_manager.provider_managed_remove_forbidden");
-                    return true;
-                }
-
-                state.pendingProviderDelete = editor;
-                openProviderDeleteDialog.run();
+        deleteProviderBtn.onMousePressed(btn -> {
+            if (managedProvider) {
+                statusText[0] = GuiText.tr("wawelauth.gui.account_manager.provider_managed_remove_forbidden");
                 return true;
-            });
+            }
+
+            state.pendingProviderDelete = editor;
+            openProviderDeleteDialog.run();
+            return true;
+        });
         WawelAuthStyle.dangerTextButton(
             deleteProviderBtn,
-            90,
+            92,
             "wawelauth.gui.account_manager.delete_provider",
             () -> !managedProvider);
         deleteProviderBtn.setEnabled(!managedProvider);
 
         ButtonWidget<?> proxySettingsBtn = new ButtonWidget<>();
-        proxySettingsBtn.size(98, BUTTON_HEIGHT)
-            .onMousePressed(btn -> {
-                if (BuiltinProviders.isOfflineProvider(editor.name())) {
-                    statusText[0] = GuiText.tr("wawelauth.gui.account_manager.proxy_not_supported_offline");
-                    return true;
-                }
-                ClientProvider currentProvider = client.getProviderRegistry()
-                    .getProvider(editor.name());
-                if (currentProvider == null) {
-                    statusText[0] = GuiText.tr("wawelauth.gui.account_manager.provider_gone");
-                    return true;
-                }
-                openProviderProxyDialog.accept(currentProvider);
+        proxySettingsBtn.onMousePressed(btn -> {
+            if (BuiltinProviders.isOfflineProvider(editor.name())) {
+                statusText[0] = GuiText.tr("wawelauth.gui.account_manager.proxy_not_supported_offline");
                 return true;
-            });
-        WawelAuthStyle.textButton(proxySettingsBtn, 90, "wawelauth.gui.account_manager.proxy_settings");
+            }
+            ClientProvider currentProvider = client.getProviderRegistry()
+                .getProvider(editor.name());
+            if (currentProvider == null) {
+                statusText[0] = GuiText.tr("wawelauth.gui.account_manager.provider_gone");
+                return true;
+            }
+            openProviderProxyDialog.accept(currentProvider);
+            return true;
+        });
+        WawelAuthStyle.textButton(proxySettingsBtn, 92, "wawelauth.gui.account_manager.proxy_settings");
         proxySettingsBtn.setEnabledIf(widget -> !BuiltinProviders.isOfflineProvider(editor.name()));
 
         ButtonWidget<?> doneBtn = new ButtonWidget<>();
-        doneBtn.size(64, BUTTON_HEIGHT)
-            .onMousePressed(btn -> {
-                if (dirty.getAsBoolean()) return false;
-                state.pendingProviderSettingsName = null;
-                dialog.closeIfOpen();
-                return true;
-            });
-        WawelAuthStyle.textButton(doneBtn, 56, "gui.done", () -> !dirty.getAsBoolean());
+        doneBtn.onMousePressed(btn -> {
+            if (dirty.getAsBoolean()) return false;
+            state.pendingProviderSettingsName = null;
+            dialog.closeIfOpen();
+            return true;
+        });
+        WawelAuthStyle.primaryButton(doneBtn, 56, "gui.done", () -> !dirty.getAsBoolean());
 
         nameField.onEnterPressed(() -> {
             if (dirty.getAsBoolean()) {
@@ -191,20 +179,22 @@ final class AccountManagerProviderDialogs {
             }
         });
 
-        Column root = dialogRoot();
+        Column root = WawelAuthStyle.form(dialog, DIALOG_WIDTH);
         root.child(
             new TextWidget<>(GuiText.key("wawelauth.gui.account_manager.provider_settings")).widthRel(1.0f)
                 .height(14)
                 .color(WawelAuthStyle.THEME_LIGHTER))
+            .child(new Widget<>().size(1, 4))
             .child(
                 new TextWidget<>(
-                    IKey.dynamic(
-                        () -> GuiText.tr(
+                    managedProvider
+                        ? GuiText.key(
                             "wawelauth.gui.account_manager.provider_line",
-                            ProviderDisplayName.displayName(editor.name())))).color(WawelAuthStyle.TEXT_SECONDARY)
-                                .scale(0.8f)
-                                .widthRel(1.0f)
-                                .height(10));
+                            ProviderDisplayName.displayName(editor.name()))
+                        : GuiText.key("wawelauth.gui.account_manager.provider_name"))
+                            .color(WawelAuthStyle.TEXT_SECONDARY)
+                            .widthRel(1.0f)
+                            .height(10));
         if (managedProvider) {
             root.child(new Widget<>().size(1, 3))
                 .child(
@@ -213,35 +203,16 @@ final class AccountManagerProviderDialogs {
                         .scale(0.8f)
                         .widthRel(1.0f)
                         .height(10))
-                .child(new Widget<>().size(1, 14))
-                .child(
-                    managedProviderSettingsActionRow(
-                        proxySettingsBtn,
-                        doneBtn,
-                        !BuiltinProviders.isOfflineProvider(editor.name())));
+                .child(WawelAuthStyle.formGap())
+                .child(WawelAuthStyle.actions(proxySettingsBtn, doneBtn));
         } else {
-            root.child(new Widget<>().size(1, 8))
+            root.child(new Widget<>().size(1, 2))
                 .child(nameField)
-                .child(new Widget<>().size(1, 8))
-                .child(statusText(statusText))
-                .child(new Widget<>().size(1, 10))
-                .child(
-                    new Row().widthRel(1.0f)
-                        .height(BUTTON_HEIGHT)
-                        .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                        .child(deleteProviderBtn)
-                        .child(new Widget<>().size(8, BUTTON_HEIGHT))
-                        .child(proxySettingsBtn))
-                .child(new Widget<>().size(1, 8))
-                .child(providerSettingsActionRow(applyBtn, resetBtn, doneBtn));
+                .child(statusText(statusText).margin(0, 2))
+                .child(WawelAuthStyle.actions(proxySettingsBtn, deleteProviderBtn))
+                .child(WawelAuthStyle.formGap())
+                .child(WawelAuthStyle.actions(applyBtn, resetBtn, doneBtn));
         }
-
-        WawelAuthStyle.dialog(dialog);
-        dialog
-            .size(
-                DIALOG_WIDTH,
-                managedProvider ? MANAGED_PROVIDER_SETTINGS_DIALOG_HEIGHT : PROVIDER_SETTINGS_DIALOG_HEIGHT)
-            .child(root);
 
         return dialog;
     }
@@ -269,44 +240,42 @@ final class AccountManagerProviderDialogs {
         dialog.onCloseAction(() -> state.pendingProviderDelete = null);
 
         String[] statusText = { "" };
-        int titleMaxWidthPx = PROVIDER_DELETE_DIALOG_WIDTH - ROOT_PADDING * 2 - 4;
+        int titleMaxWidthPx = PROVIDER_DELETE_DIALOG_WIDTH - WawelAuthStyle.FORM_PADDING * 2 - 4;
 
         ButtonWidget<?> cancelBtn = new ButtonWidget<>();
-        cancelBtn.size(64, BUTTON_HEIGHT)
-            .onMousePressed(btn -> {
-                state.pendingProviderDelete = null;
-                dialog.closeIfOpen();
-                return true;
-            });
+        cancelBtn.onMousePressed(btn -> {
+            state.pendingProviderDelete = null;
+            dialog.closeIfOpen();
+            return true;
+        });
         WawelAuthStyle.textButton(cancelBtn, 56, "wawelauth.gui.common.cancel");
 
         ButtonWidget<?> deleteBtn = new ButtonWidget<>();
-        deleteBtn.size(64, BUTTON_HEIGHT)
-            .onMousePressed(btn -> {
-                try {
-                    editor.remove();
+        deleteBtn.onMousePressed(btn -> {
+            try {
+                editor.remove();
 
-                    ClientProvider current = state.selectedProvider;
-                    if (current != null && providerName.equals(current.getName())) {
-                        state.selectedProvider = null;
-                        clearSelectedAccountAndPreview.run();
-                    }
-
-                    state.pendingProviderDelete = null;
-                    state.pendingProviderSettingsName = null;
-                    rebuildProviderList.run();
-                    rebuildAccountList.run();
-                    dialog.closeIfOpen();
-                    closeProviderSettingsDialog.run();
-                } catch (Exception e) {
-                    statusText[0] = e.getMessage();
-                    WawelAuth.debug("Provider deletion failed: " + e.getMessage());
+                ClientProvider current = state.selectedProvider;
+                if (current != null && providerName.equals(current.getName())) {
+                    state.selectedProvider = null;
+                    clearSelectedAccountAndPreview.run();
                 }
-                return true;
-            });
+
+                state.pendingProviderDelete = null;
+                state.pendingProviderSettingsName = null;
+                rebuildProviderList.run();
+                rebuildAccountList.run();
+                dialog.closeIfOpen();
+                closeProviderSettingsDialog.run();
+            } catch (Exception e) {
+                statusText[0] = e.getMessage();
+                WawelAuth.debug("Provider deletion failed: " + e.getMessage());
+            }
+            return true;
+        });
         WawelAuthStyle.dangerTextButton(deleteBtn, 56, "wawelauth.gui.common.delete");
 
-        Column root = dialogRoot();
+        Column root = WawelAuthStyle.form(dialog, PROVIDER_DELETE_DIALOG_WIDTH);
         root.child(
             new TextWidget<>(
                 IKey.dynamic(
@@ -327,14 +296,14 @@ final class AccountManagerProviderDialogs {
                             .widthRel(1.0f)
                             .height(14)
                             .color(WawelAuthStyle.THEME_LIGHTER))
-            .child(new Widget<>().size(1, 6))
+            .child(WawelAuthStyle.formGap())
             .child(
                 new TextWidget<>(GuiText.key("wawelauth.gui.account_manager.delete_provider_warning"))
                     .color(WawelAuthStyle.TEXT_SECONDARY)
                     .scale(0.8f)
                     .widthRel(1.0f)
                     .height(10))
-            .child(new Widget<>().size(1, 8))
+            .child(WawelAuthStyle.formGap())
             .child(
                 new TextWidget<>(
                     IKey.dynamic(
@@ -343,18 +312,8 @@ final class AccountManagerProviderDialogs {
                                 .color(WawelAuthStyle.DANGER)
                                 .widthRel(1.0f)
                                 .height(12))
-            .child(new Widget<>().size(1, 8))
-            .child(
-                new Row().widthRel(1.0f)
-                    .height(BUTTON_HEIGHT)
-                    .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                    .child(cancelBtn)
-                    .child(new Widget<>().size(8, BUTTON_HEIGHT))
-                    .child(deleteBtn));
-
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(PROVIDER_DELETE_DIALOG_WIDTH, PROVIDER_DELETE_DIALOG_HEIGHT)
-            .child(root);
+            .child(WawelAuthStyle.formGap())
+            .child(WawelAuthStyle.actions(cancelBtn, deleteBtn));
         return dialog;
     }
 
@@ -374,7 +333,6 @@ final class AccountManagerProviderDialogs {
 
         ProxySettingsDialog.Config cfg = new ProxySettingsDialog.Config();
         cfg.name = "wawelauth_provider_proxy";
-        cfg.height = 236;
         cfg.subjectLines = Collections.singletonList(
             GuiText.key(
                 "wawelauth.gui.account_manager.provider_line",
@@ -421,16 +379,6 @@ final class AccountManagerProviderDialogs {
         return ProxySettingsDialog.build(cfg);
     }
 
-    private static Column dialogRoot() {
-        Column root = new Column();
-        root.widthRel(1.0f)
-            .heightRel(1.0f)
-            .padding(ROOT_PADDING)
-            .background(IDrawable.EMPTY)
-            .disableHoverBackground();
-        return root;
-    }
-
     private static TextWidget<?> statusText(String[] statusText) {
         return new TextWidget<>(
             IKey.dynamic(
@@ -446,34 +394,6 @@ final class AccountManagerProviderDialogs {
                     .color(WawelAuthStyle.WARNING)
                     .widthRel(1.0f)
                     .height(12);
-    }
-
-    private static Row providerSettingsActionRow(ButtonWidget<?> applyBtn, ButtonWidget<?> resetBtn,
-        ButtonWidget<?> doneBtn) {
-        Row row = new Row();
-        row.widthRel(1.0f)
-            .height(BUTTON_HEIGHT)
-            .mainAxisAlignment(Alignment.MainAxis.CENTER);
-        row.child(applyBtn)
-            .child(new Widget<>().size(8, BUTTON_HEIGHT))
-            .child(resetBtn)
-            .child(new Widget<>().size(8, BUTTON_HEIGHT))
-            .child(doneBtn);
-        return row;
-    }
-
-    private static Row managedProviderSettingsActionRow(ButtonWidget<?> proxySettingsBtn, ButtonWidget<?> doneBtn,
-        boolean showProxySettings) {
-        Row row = new Row();
-        row.widthRel(1.0f)
-            .height(BUTTON_HEIGHT)
-            .mainAxisAlignment(Alignment.MainAxis.END);
-        if (showProxySettings) {
-            row.child(proxySettingsBtn)
-                .child(new Widget<>().size(8, BUTTON_HEIGHT));
-        }
-        row.child(doneBtn);
-        return row;
     }
 
     private Dialog<Boolean> unavailableDialog(String dialogName, String messageKey) {

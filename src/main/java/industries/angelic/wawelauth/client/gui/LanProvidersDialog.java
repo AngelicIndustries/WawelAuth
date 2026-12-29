@@ -16,14 +16,11 @@ import com.cleanroommc.modularui.api.layout.IViewport;
 import com.cleanroommc.modularui.api.layout.IViewportStack;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.screen.ModularPanel;
-import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.utils.HoveredWidgetList;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.cleanroommc.modularui.widgets.ListWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
-import com.cleanroommc.modularui.widgets.layout.Column;
-import com.cleanroommc.modularui.widgets.layout.Row;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -35,7 +32,6 @@ import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
 final class LanProvidersDialog {
 
     private static final int WIDTH = 200;
-    private static final int PADDING = 6;
     private static final int ROW_HEIGHT = 16;
     private static final int MAX_VISIBLE_ROWS = 8;
     private static final int BOX_SIZE = 9;
@@ -64,19 +60,13 @@ final class LanProvidersDialog {
         }
 
         ButtonWidget<?> doneButton = new ButtonWidget<>();
-        doneButton.size(70, 18)
-            .onMousePressed(mouseButton -> {
-                done.run();
-                return true;
-            });
-        WawelAuthStyle.textButton(doneButton, 62, "gui.done");
+        doneButton.onMousePressed(mouseButton -> {
+            done.run();
+            return true;
+        });
+        WawelAuthStyle.primaryButton(doneButton, 62, "gui.done");
 
-        Column root = new Column();
-        root.widthRel(1.0f)
-            .heightRel(1.0f)
-            .padding(PADDING)
-            .background(IDrawable.EMPTY)
-            .disableHoverBackground()
+        WawelAuthStyle.form(panel, WIDTH)
             .child(
                 new TextWidget<>(IKey.str(GuiText.tr("wawelauth.gui.lan_providers.title"))).widthRel(1.0f)
                     .height(14)
@@ -84,16 +74,8 @@ final class LanProvidersDialog {
                     .addTooltipLine(GuiText.tr("wawelauth.gui.lan_providers.title_tooltip")))
             .child(list)
             .child(offlinePlayersRow(worldDirectory))
-            .child(
-                new Row().widthRel(1.0f)
-                    .margin(0, 4, 0, 0)
-                    .height(18)
-                    .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                    .child(doneButton));
-
-        WawelAuthStyle.dialog(panel);
-        panel.size(WIDTH, PADDING * 2 + 14 + 8 + visibleRows * ROW_HEIGHT + ROW_HEIGHT + 4 + 18)
-            .child(root);
+            .child(WawelAuthStyle.formGap())
+            .child(WawelAuthStyle.actions(doneButton));
         return panel;
     }
 

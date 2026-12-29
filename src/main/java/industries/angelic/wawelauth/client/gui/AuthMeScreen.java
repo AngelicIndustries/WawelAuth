@@ -17,6 +17,8 @@ import industries.angelic.wawelauth.client.auth.AuthMePrompts;
 /** Manual sign-in for an existing plugin. AuthMe owns all responses, including errors and session restoration. */
 public final class AuthMeScreen extends VanillaFormScreen {
 
+    private static final int FORM_HEIGHT = 212;
+    private static final int PADDING = 8;
     private static final int SUBMIT = 10;
     private static final int CANCEL = 11;
     private final ServerData server;
@@ -57,7 +59,7 @@ public final class AuthMeScreen extends VanillaFormScreen {
     @Override
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
-        layout(212);
+        layout(FORM_HEIGHT);
         if (secret == null) {
             secret = new VanillaSecretField(fontRendererObj);
             confirmation = new VanillaSecretField(fontRendererObj);
@@ -89,13 +91,13 @@ public final class AuthMeScreen extends VanillaFormScreen {
 
     @Override
     public void drawScreen(int x, int y, float ticks) {
-        heading("wawelauth.gui.authme.title");
-        // Chat still renders behind this non-pausing form, including the server's own rejection.
-        drawRect(left - 4, top + 32, left + formWidth + 4, top + 216, 0xD0000000);
+        drawDefaultBackground();
+        PopupFrame.draw(left - PADDING, top - PADDING, formWidth + 2 * PADDING, FORM_HEIGHT + 2 * PADDING);
+        drawHeading("wawelauth.gui.authme.title", formWidth);
         String destination = GuiText.tr("wawelauth.gui.authme.destination", session.getUsername(), address);
         drawCenteredString(
             fontRendererObj,
-            GuiText.ellipsizeToPixelWidth(destination, width - 12),
+            GuiText.ellipsizeToPixelWidth(destination, formWidth),
             width / 2,
             top + 16,
             0xAAAAAA);
@@ -116,7 +118,7 @@ public final class AuthMeScreen extends VanillaFormScreen {
         fontRendererObj.drawSplitString(warning, left, top + 141, formWidth, 0xFFAA00);
         super.drawScreen(x, y, ticks);
         drawStatus(189, 2, true, x, y);
-        if (fontRendererObj.getStringWidth(destination) > width - 12 && y >= top + 14 && y < top + 28) drawHoveringText(
+        if (fontRendererObj.getStringWidth(destination) > formWidth && y >= top + 14 && y < top + 28) drawHoveringText(
             fontRendererObj.listFormattedStringToWidth(destination, width / 2 - 16),
             x,
             y,

@@ -7,7 +7,6 @@ import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.drawable.ColorType;
 import com.cleanroommc.modularui.drawable.UITexture;
 import com.cleanroommc.modularui.screen.ModularPanel;
-import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
@@ -28,16 +27,12 @@ import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 public final class RegisterDialog {
 
     private static final int DIALOG_WIDTH = 260;
-    private static final int DIALOG_HEIGHT = 198;
-    private static final int ROOT_PADDING = 10;
     private static final int FIELD_HEIGHT = 18;
-    private static final int BUTTON_HEIGHT = 18;
     private static final int BUTTON_TEXT_MAX_WIDTH = 56;
-    private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - ROOT_PADDING * 2 - 4;
+    private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - WawelAuthStyle.FORM_PADDING * 2 - 4;
     private static final int PASTE_BUTTON_SIZE = FIELD_HEIGHT;
     private static final int PASTE_ICON_SOURCE_SIZE = 24;
     private static final int PASTE_ICON_SIZE = 12;
-    private static final int INVITE_FIELD_WIDTH = DIALOG_WIDTH - ROOT_PADDING * 2 - PASTE_BUTTON_SIZE - 4;
     private static final ColorType PASTE_ICON_COLOR_TYPE = new ColorType(
         "wawelauth:clipboard_note_icon",
         theme -> WawelAuthStyle.TEXT_BUTTON_IDLE);
@@ -94,8 +89,8 @@ public final class RegisterDialog {
             ButtonWidget<?> pasteTokenBtn = new ButtonWidget<>();
             WawelAuthStyle.iconButton(pasteTokenBtn);
             pasteTokenBtn.size(PASTE_BUTTON_SIZE, PASTE_BUTTON_SIZE)
-                .background(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_IDLE))
-                .hoverBackground(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_HOVER))
+                .background(WawelAuthStyle.rect(WawelAuthStyle.BUTTON_IDLE))
+                .hoverBackground(WawelAuthStyle.rect(WawelAuthStyle.BUTTON_HOVER))
                 .overlay(PASTE_ICON)
                 .hoverOverlay(PASTE_ICON_HOVER)
                 .addTooltipLine(GuiText.tr("wawelauth.gui.common.paste_clipboard"))
@@ -105,12 +100,11 @@ public final class RegisterDialog {
                 });
 
             ButtonWidget<?> cancelBtn = new ButtonWidget<>();
-            cancelBtn.size(64, BUTTON_HEIGHT)
-                .onMousePressed(mouseButton -> {
-                    flow.close();
-                    dialog.closeWith(null);
-                    return true;
-                });
+            cancelBtn.onMousePressed(mouseButton -> {
+                flow.close();
+                dialog.closeWith(null);
+                return true;
+            });
             WawelAuthStyle.textButton(cancelBtn, BUTTON_TEXT_MAX_WIDTH, "wawelauth.gui.common.cancel");
 
             Runnable doRegister = () -> flow.submit(
@@ -125,62 +119,46 @@ public final class RegisterDialog {
             inviteTokenField.onEnterPressed(doRegister);
 
             ButtonWidget<?> registerBtn = new ButtonWidget<>();
-            registerBtn.size(72, BUTTON_HEIGHT)
-                .onMousePressed(mouseButton -> {
-                    doRegister.run();
-                    return true;
-                });
-            WawelAuthStyle.textButton(registerBtn, 64, "wawelauth.gui.common.register");
+            registerBtn.onMousePressed(mouseButton -> {
+                doRegister.run();
+                return true;
+            });
+            WawelAuthStyle.primaryButton(registerBtn, 64, "wawelauth.gui.common.register");
 
-            Column root = new Column();
-            root.widthRel(1.0f)
-                .heightRel(1.0f)
-                .padding(ROOT_PADDING)
-                .background(IDrawable.EMPTY)
-                .disableHoverBackground();
+            Column root = WawelAuthStyle.form(dialog, DIALOG_WIDTH);
             root.child(
                 new TextWidget<>(GuiText.key("wawelauth.gui.register.title", providerLabel)).widthRel(1.0f)
                     .height(14)
                     .color(WawelAuthStyle.THEME_LIGHTER))
-                .child(new Widget<>().size(1, 8))
+                .child(WawelAuthStyle.formGap())
                 .child(
                     usernameField.widthRel(1.0f)
                         .height(FIELD_HEIGHT)
                         .setMaxLength(64))
-                .child(new Widget<>().size(1, 7))
+                .child(WawelAuthStyle.formGap())
                 .child(
                     passwordField.widthRel(1.0f)
                         .height(FIELD_HEIGHT)
                         .setMaxLength(128))
-                .child(new Widget<>().size(1, 7))
+                .child(WawelAuthStyle.formGap())
                 .child(
                     confirmPasswordField.widthRel(1.0f)
                         .height(FIELD_HEIGHT)
                         .setMaxLength(128))
-                .child(new Widget<>().size(1, 7))
+                .child(WawelAuthStyle.formGap())
                 .child(
                     new Row().widthRel(1.0f)
                         .height(FIELD_HEIGHT)
                         .child(
-                            inviteTokenField.width(INVITE_FIELD_WIDTH)
+                            inviteTokenField.expanded()
                                 .height(FIELD_HEIGHT)
                                 .setMaxLength(128))
-                        .child(new Widget<>().size(4, FIELD_HEIGHT))
+                        .child(new Widget<>().size(WawelAuthStyle.FORM_GAP, FIELD_HEIGHT))
                         .child(pasteTokenBtn))
-                .child(new Widget<>().size(1, 8))
-                .child(status.widget(STATUS_MAX_WIDTH_PX))
-                .child(new Widget<>().size(1, 10))
                 .child(
-                    new Row().widthRel(1.0f)
-                        .height(BUTTON_HEIGHT)
-                        .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                        .child(cancelBtn)
-                        .child(new Widget<>().size(8, BUTTON_HEIGHT))
-                        .child(registerBtn));
-
-            WawelAuthStyle.dialog(dialog);
-            dialog.size(DIALOG_WIDTH, DIALOG_HEIGHT)
-                .child(root);
+                    status.widget(STATUS_MAX_WIDTH_PX)
+                        .margin(0, 2))
+                .child(WawelAuthStyle.actions(cancelBtn, registerBtn));
 
             return dialog;
         }, true);

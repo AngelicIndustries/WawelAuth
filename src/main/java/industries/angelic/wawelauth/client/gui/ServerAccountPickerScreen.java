@@ -68,10 +68,13 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
     private static final int ACCOUNT_LIST_TOP_MARGIN = 4;
     private static final int ACCOUNT_LIST_MAX_VISIBLE_ROWS = 8;
     private static final int CONTENT_PADDING = 6;
-    private static final int CONTENT_WIDTH_OFFSET = -CONTENT_PADDING * 2;
+    private static final int PANEL_WIDTH = 200;
+    private static final int CONTENT_WIDTH = PANEL_WIDTH - 2 * CONTENT_PADDING;
+    private static final int TITLE_HEIGHT = 12;
+    private static final int SUBTITLE_HEIGHT = 10;
     private static final int CLOSE_BUTTON_SIZE = 12;
     private static final int CLOSE_ICON_SIZE = 7;
-    private static final int TITLE_WIDTH_OFFSET = CONTENT_WIDTH_OFFSET - CLOSE_BUTTON_SIZE - 4;
+    private static final int TITLE_WIDTH = CONTENT_WIDTH - CLOSE_BUTTON_SIZE - 4;
     private static final IDrawable CLOSE_ICON = closeIcon(() -> WawelAuthStyle.TEXT_BUTTON_IDLE);
     private static final IDrawable CLOSE_ICON_HOVER = closeIcon(() -> WawelAuthStyle.TEXT_PRIMARY);
 
@@ -120,7 +123,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
     @Override
     public ModularPanel buildUI(ModularGuiContext context) {
         // Called from super(), before the request is available.
-        return ModularPanel.defaultPanel("wawelauth_server_picker", 200, 80);
+        return ModularPanel.defaultPanel("wawelauth_server_picker", PANEL_WIDTH, 80);
     }
 
     @Override
@@ -162,8 +165,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
                 .background(IDrawable.EMPTY)
                 .disableHoverBackground()
                 .child(
-                    new TextWidget<>(GuiText.key("wawelauth.gui.common.no_server_selected"))
-                        .widthRelOffset(1.0f, TITLE_WIDTH_OFFSET)
+                    new TextWidget<>(GuiText.key("wawelauth.gui.common.no_server_selected")).width(TITLE_WIDTH)
                         .height(14)
                         .color(WawelAuthStyle.THEME_LIGHTER));
             panel.child(content)
@@ -178,12 +180,13 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         int visibleRowCount = Math.max(1, Math.min(accountRowCount, ACCOUNT_LIST_MAX_VISIBLE_ROWS));
         int listHeight = visibleRowCount * ACCOUNT_ENTRY_HEIGHT;
 
-        int baseHeight = 12 + 14 + ACCOUNT_LIST_TOP_MARGIN * 2 + 18; // padding + title + list margins + manage btn
+        int headerHeight = TITLE_HEIGHT + (singleplayerMode ? 0 : SUBTITLE_HEIGHT);
+        int baseHeight = 2 * CONTENT_PADDING + headerHeight + ACCOUNT_LIST_TOP_MARGIN * 2 + 18;
         if (!singleplayerMode || worldDirectory != null) baseHeight += 21; // server proxy or LAN btn
         if (target.canEditServerLogin) baseHeight += 21;
         if (joining) baseHeight += 21; // cancel btn
         if (showLocalAuthControls) baseHeight += 21; // manage local auth btn
-        if (showLocalAuthActions) baseHeight += 23; // login/register row
+        if (showLocalAuthActions) baseHeight += 21; // login/register row
         if (statusMessage != null && !statusMessage.isEmpty()) baseHeight += 14;
 
         int panelHeight = baseHeight + listHeight;
@@ -221,7 +224,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
 
         ListWidget<IWidget, ?> accountList = new AccountListWidget();
         WawelAuthStyle.styleList(accountList);
-        accountList.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
+        accountList.widthRel(1.0f)
             .height(listHeight);
 
         if (singleplayerMode) {
@@ -234,9 +237,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         accountList.margin(0, ACCOUNT_LIST_TOP_MARGIN);
 
         ButtonWidget<?> manageLocalAuthBtn = new ButtonWidget<>();
-        manageLocalAuthBtn.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
+        manageLocalAuthBtn.widthRel(1.0f)
             .height(18)
-            .margin(0, 3, 0, 0)
+            .margin(0, 0, 3, 0)
             .onMousePressed(mouseButton -> {
                 leave(() -> AccountNavigator.openForLocalAuth(targetServerData));
                 return true;
@@ -245,9 +248,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         manageLocalAuthBtn.setEnabled(target.localAvailable);
 
         ButtonWidget<?> serverProxyBtn = new ButtonWidget<>();
-        serverProxyBtn.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
+        serverProxyBtn.widthRel(1.0f)
             .height(18)
-            .margin(0, 3, 0, 0)
+            .margin(0, 0, 3, 0)
             .onMousePressed(mouseButton -> {
                 if (serverProxyDialogHandler != null) {
                     serverProxyDialogHandler.deleteCachedPanel();
@@ -263,9 +266,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             ? IPanelHandler.simple(panel, (parent, player) -> LanProvidersDialog.build(worldDirectory), true)
             : null;
         ButtonWidget<?> lanBtn = new ButtonWidget<>();
-        lanBtn.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
+        lanBtn.widthRel(1.0f)
             .height(18)
-            .margin(0, 3, 0, 0)
+            .margin(0, 0, 3, 0)
             .onMousePressed(mouseButton -> {
                 if (lanDialogHandler != null) {
                     lanDialogHandler.deleteCachedPanel();
@@ -285,22 +288,23 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         content.widthRel(1.0f)
             .heightRel(1.0f)
             .padding(CONTENT_PADDING)
+            .crossAxisAlignment(Alignment.CrossAxis.START)
             .background(IDrawable.EMPTY)
             .disableHoverBackground();
-        content.child(
-            new TextWidget<>(IKey.str(target.title())).widthRelOffset(1.0f, TITLE_WIDTH_OFFSET)
-                .height(14)
-                .color(WawelAuthStyle.THEME_LIGHTER));
+        String title = singleplayerMode ? target.title()
+            : GuiText.tr(joining ? "wawelauth.gui.server_picker.join_heading" : "wawelauth.gui.server_picker.heading");
+        content.child(singleLine(title, TITLE_WIDTH, TITLE_HEIGHT, WawelAuthStyle.THEME_LIGHTER));
+        if (!singleplayerMode) {
+            String serverName = targetServerData.serverName;
+            if (serverName == null || serverName.isEmpty()) serverName = GuiText.tr("wawelauth.gui.common.server");
+            content.child(singleLine(serverName, CONTENT_WIDTH, SUBTITLE_HEIGHT, WawelAuthStyle.TEXT_SECONDARY));
+        }
         content.child(accountList);
         if (statusMessage != null && !statusMessage.isEmpty()) {
-            content.child(
-                new TextWidget<>(IKey.str(statusMessage)).color(WawelAuthStyle.SUCCESS)
-                    .widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
-                    .height(10)
-                    .margin(0, 2));
+            content.child(singleLine(statusMessage, CONTENT_WIDTH, 10, WawelAuthStyle.SUCCESS).margin(0, 2));
         }
         ButtonWidget<?> manageAccountsBtn = new ButtonWidget<>();
-        manageAccountsBtn.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
+        manageAccountsBtn.widthRel(1.0f)
             .height(18)
             .onMousePressed(mouseButton -> {
                 leave(AccountNavigator::openAccounts);
@@ -328,9 +332,9 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
         }
         if (joining) {
             ButtonWidget<?> cancelBtn = new ButtonWidget<>();
-            cancelBtn.widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
+            cancelBtn.widthRel(1.0f)
                 .height(18)
-                .margin(0, 3, 0, 0)
+                .margin(0, 0, 3, 0)
                 .onMousePressed(mouseButton -> {
                     target.picker.cancel();
                     panel.closeIfOpen();
@@ -345,9 +349,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
 
         if (showLocalAuthActions) {
             ButtonWidget<?> loginLocalBtn = new ButtonWidget<>();
-            loginLocalBtn.width(90)
-                .height(18);
-            WawelAuthStyle.textButton(loginLocalBtn, 82, "wawelauth.gui.common.login");
+            WawelAuthStyle.primaryButton(loginLocalBtn, 82, "wawelauth.gui.common.login");
             loginLocalBtn.setEnabled(target.localAvailable);
             loginLocalBtn.onMousePressed(mouseButton -> {
                 openLocalAuthAction(loginDialog, registerDialog, false);
@@ -355,8 +357,6 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             });
 
             ButtonWidget<?> registerLocalBtn = new ButtonWidget<>();
-            registerLocalBtn.width(90)
-                .height(18);
             WawelAuthStyle.textButton(registerLocalBtn, 82, "wawelauth.gui.common.register");
             registerLocalBtn.setEnabled(target.localActions.canRegister());
             registerLocalBtn.onMousePressed(mouseButton -> {
@@ -364,17 +364,23 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
                 return true;
             });
 
-            content.child(new Widget<>().size(1, 3))
-                .child(
-                    new Row().widthRelOffset(1.0f, CONTENT_WIDTH_OFFSET)
-                        .height(20)
-                        .child(loginLocalBtn)
-                        .child(new Widget<>().size(6, 18))
-                        .child(registerLocalBtn));
+            content.child(
+                WawelAuthStyle.actions(loginLocalBtn, registerLocalBtn)
+                    .marginTop(3));
         }
 
         panel.child(content)
             .child(closeButton(panel));
+    }
+
+    private static TextWidget<?> singleLine(String text, int width, int height, int color) {
+        String label = GuiText.ellipsizeToPixelWidth(text, width);
+        TextWidget<?> line = new TextWidget<>(IKey.str(label));
+        line.width(width)
+            .height(height)
+            .color(color);
+        if (!label.equals(text)) line.addTooltipLine(text);
+        return line;
     }
 
     private void select(AccountPicker.Row selected, boolean fromLogin) {
@@ -456,7 +462,6 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
 
         ProxySettingsDialog.Config cfg = new ProxySettingsDialog.Config();
         cfg.name = "wawelauth_server_proxy";
-        cfg.height = 236;
         cfg.subjectLines = Arrays.asList(
             GuiText.key("wawelauth.gui.server_picker.proxy_server_line", serverName),
             GuiText.key("wawelauth.gui.server_picker.proxy_target_line", targetLine));

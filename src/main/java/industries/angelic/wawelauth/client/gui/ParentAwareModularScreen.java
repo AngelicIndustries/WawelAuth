@@ -33,7 +33,15 @@ public abstract class ParentAwareModularScreen extends CustomModularScreen {
     @Override
     public void onFrameUpdate() {
         super.onFrameUpdate();
-        suppressMainPanelHoverWhenCovered();
+        // Match ModularUI's top-to-bottom input order. Its hover pass also visits blocked panels.
+        boolean blocked = false;
+        for (ModularPanel panel : getPanelManager().getOpenPanels()) {
+            if (blocked) {
+                clearHoverState(panel);
+            } else if (panel.disablePanelsBelow()) {
+                blocked = true;
+            }
+        }
     }
 
     @Override
@@ -54,26 +62,6 @@ public abstract class ParentAwareModularScreen extends CustomModularScreen {
             return;
         }
         parent.setWorldAndResolution(Minecraft.getMinecraft(), width, height);
-    }
-
-    private void suppressMainPanelHoverWhenCovered() {
-        if (!isMainPanelCoveredByBlockingPanel()) {
-            return;
-        }
-        clearHoverState(getPanelManager().getMainPanel());
-    }
-
-    private boolean isMainPanelCoveredByBlockingPanel() {
-        ModularPanel mainPanel = getPanelManager().getMainPanel();
-        for (ModularPanel panel : getPanelManager().getOpenPanels()) {
-            if (panel == mainPanel) {
-                return false;
-            }
-            if (panel.disablePanelsBelow()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void clearHoverState(IWidget widget) {

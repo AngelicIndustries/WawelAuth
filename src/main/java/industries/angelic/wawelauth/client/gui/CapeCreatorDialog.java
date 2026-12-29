@@ -197,7 +197,7 @@ final class CapeCreatorDialog {
                 return true;
             });
         ButtonWidget<?> save = new ButtonWidget<>();
-        WawelAuthStyle.textButton(save.size(84, 18), 76, "wawelauth.gui.cape_creator.save", this::canExport)
+        WawelAuthStyle.primaryButton(save.size(84, 18), 76, "wawelauth.gui.cape_creator.save", this::canExport)
             .onMousePressed(button -> {
                 if (canExport()) save();
                 return true;
@@ -205,20 +205,13 @@ final class CapeCreatorDialog {
         ButtonWidget<?> upload = new ButtonWidget<>();
         upload.size(84, 18)
             .setEnabledIf(widget -> uploadInfo != null && uploadInfo.isAllowed());
-        upload.background(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_IDLE))
-            .hoverBackground(
-                WawelAuthStyle.underlined(() -> canExport() ? WawelAuthStyle.BUTTON_HOVER : WawelAuthStyle.BUTTON_IDLE))
-            .overlay(
-                IKey.dynamic(
-                    () -> GuiText.ellipsizeToPixelWidth(
-                        GuiText.tr(
-                            uploadInfo != null && uploadInfo.isOffline() ? "wawelauth.gui.cape_creator.set"
-                                : "wawelauth.gui.cape_creator.upload"),
-                        76))
-                    .color(
-                        () -> canExport()
-                            ? upload.isBelowMouse() ? WawelAuthStyle.TEXT_PRIMARY : WawelAuthStyle.TEXT_BUTTON_IDLE
-                            : WawelAuthStyle.TEXT_SECONDARY))
+        WawelAuthStyle
+            .textButton(
+                upload,
+                76,
+                () -> uploadInfo != null && uploadInfo.isOffline() ? "wawelauth.gui.cape_creator.set"
+                    : "wawelauth.gui.cape_creator.upload",
+                this::canExport)
             .onMousePressed(button -> {
                 if (canExport()) upload();
                 return true;

@@ -1,6 +1,5 @@
 package industries.angelic.wawelauth.client.gui;
 
-import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.factory.ClientGUI;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
@@ -8,7 +7,6 @@ import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
-import com.cleanroommc.modularui.widgets.layout.Column;
 import com.cleanroommc.modularui.widgets.layout.Row;
 
 import cpw.mods.fml.relauncher.Side;
@@ -47,12 +45,11 @@ public final class LauncherImportPromptScreen extends ParentAwareModularScreen {
         LauncherAccountImport accountImport = LauncherAccountImport.instance();
 
         ModularPanel panel = ModularPanel.defaultPanel(PANEL_NAME)
-            .size(280, 116)
             .align(Alignment.Center);
-        WawelAuthStyle.dialog(panel);
 
         ButtonWidget<?> yesBtn = new ButtonWidget<>();
-        yesBtn.size(60, 18)
+        yesBtn.expanded()
+            .height(18)
             .onMousePressed(mouseButton -> {
                 if (accountImport != null) {
                     accountImport.confirmImport();
@@ -60,10 +57,11 @@ public final class LauncherImportPromptScreen extends ParentAwareModularScreen {
                 panel.closeIfOpen();
                 return true;
             });
-        WawelAuthStyle.textButton(yesBtn, 52, "wawelauth.gui.launcher_import.import");
+        WawelAuthStyle.primaryButton(yesBtn, 52, "wawelauth.gui.launcher_import.import");
 
         ButtonWidget<?> noBtn = new ButtonWidget<>();
-        noBtn.size(60, 18)
+        noBtn.expanded()
+            .height(18)
             .onMousePressed(mouseButton -> {
                 if (accountImport != null) {
                     accountImport.declineImport();
@@ -98,34 +96,27 @@ public final class LauncherImportPromptScreen extends ParentAwareModularScreen {
                 .color(WawelAuthStyle.TEXT_SECONDARY)
                 .scale(0.9f)
                 .expanded()
-                .height(48));
+                .height(24));
 
-        panel.child(
-            new Column().widthRel(1.0f)
-                .heightRel(1.0f)
-                .padding(8)
-                .background(IDrawable.EMPTY)
-                .disableHoverBackground()
-                .child(
-                    new TextWidget<>(GuiText.key("wawelauth.gui.launcher_import.title")).widthRel(1.0f)
-                        .height(14)
-                        .color(WawelAuthStyle.THEME_LIGHTER))
-                .child(detailRow)
-                .child(
-                    new TextWidget<>(GuiText.key("wawelauth.gui.launcher_import.question")).widthRel(1.0f)
-                        .height(12)
-                        .color(WawelAuthStyle.TEXT_PRIMARY)
-                        .margin(0, 2))
-                .child(new Widget<>().size(1, 6))
-                .child(
-                    new Row().widthRel(1.0f)
-                        .height(20)
-                        .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                        .child(yesBtn)
-                        .child(new Widget<>().size(8, 18))
-                        .child(noBtn)
-                        .child(new Widget<>().size(8, 18))
-                        .child(dontAskBtn)));
+        WawelAuthStyle.form(panel, 280)
+            .child(
+                new TextWidget<>(GuiText.key("wawelauth.gui.launcher_import.title")).widthRel(1.0f)
+                    .height(14)
+                    .color(WawelAuthStyle.THEME_LIGHTER))
+            .child(detailRow)
+            .child(
+                new TextWidget<>(GuiText.key("wawelauth.gui.launcher_import.question")).widthRel(1.0f)
+                    .height(12)
+                    .color(WawelAuthStyle.TEXT_PRIMARY)
+                    .margin(0, 2))
+            .child(WawelAuthStyle.formGap())
+            .child(
+                new Row().widthRel(1.0f)
+                    .height(18)
+                    .childPadding(WawelAuthStyle.FORM_GAP)
+                    .child(yesBtn)
+                    .child(noBtn)
+                    .child(dontAskBtn));
 
         return panel;
     }

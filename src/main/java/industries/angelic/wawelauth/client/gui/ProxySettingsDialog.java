@@ -3,13 +3,10 @@ package industries.angelic.wawelauth.client.gui;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 
-import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
-import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
@@ -63,7 +60,6 @@ final class ProxySettingsDialog {
     static final class Config {
 
         String name;
-        int height;
         List<IKey> subjectLines;
         ProviderProxySettings initialSettings;
         String initialSecondaryText = notTested();
@@ -93,7 +89,7 @@ final class ProxySettingsDialog {
 
         TextFieldWidget hostField = new TabTextFieldWidget()
             .hintText(GuiText.tr("wawelauth.gui.account_manager.proxy_address"));
-        hostField.width(214)
+        hostField.expanded()
             .height(18)
             .setMaxLength(255);
         WawelAuthStyle.textField(hostField);
@@ -144,35 +140,31 @@ final class ProxySettingsDialog {
             passwordField);
 
         ButtonWidget<?> enabledBtn = new ButtonWidget<>();
-        enabledBtn.size(94, 18)
-            .onMousePressed(btn -> {
-                proxyEnabled[0] = !proxyEnabled[0];
-                resetProbeStatus.run();
-                return true;
-            });
-        dynamicTextButton(
+        enabledBtn.onMousePressed(btn -> {
+            proxyEnabled[0] = !proxyEnabled[0];
+            resetProbeStatus.run();
+            return true;
+        });
+        WawelAuthStyle.textButton(
             enabledBtn,
             86,
-            () -> proxyEnabled[0] ? GuiText.tr("wawelauth.gui.account_manager.proxy_enabled")
-                : GuiText.tr("wawelauth.gui.account_manager.proxy_disabled"));
+            () -> proxyEnabled[0] ? "wawelauth.gui.account_manager.proxy_enabled"
+                : "wawelauth.gui.account_manager.proxy_disabled");
 
         ButtonWidget<?> typeBtn = new ButtonWidget<>();
-        typeBtn.size(94, 18)
-            .onMousePressed(btn -> {
-                proxyType[0] = proxyType[0] == ProviderProxyType.HTTP ? ProviderProxyType.SOCKS
-                    : ProviderProxyType.HTTP;
-                resetProbeStatus.run();
-                return true;
-            });
-        dynamicTextButton(
+        typeBtn.onMousePressed(btn -> {
+            proxyType[0] = proxyType[0] == ProviderProxyType.HTTP ? ProviderProxyType.SOCKS : ProviderProxyType.HTTP;
+            resetProbeStatus.run();
+            return true;
+        });
+        WawelAuthStyle.textButton(
             typeBtn,
             86,
-            () -> proxyType[0] == ProviderProxyType.HTTP ? GuiText.tr("wawelauth.gui.account_manager.proxy_type_http")
-                : GuiText.tr("wawelauth.gui.account_manager.proxy_type_socks"));
+            () -> proxyType[0] == ProviderProxyType.HTTP ? "wawelauth.gui.account_manager.proxy_type_http"
+                : "wawelauth.gui.account_manager.proxy_type_socks");
 
         ButtonWidget<?> testBtn = new ButtonWidget<>();
-        testBtn.size(70, 18)
-            .setEnabledIf(widget -> !busy[0])
+        testBtn.setEnabledIf(widget -> !busy[0])
             .onMousePressed(btn -> {
                 if (busy[0]) return true;
                 try {
@@ -216,49 +208,26 @@ final class ProxySettingsDialog {
                 }
                 return true;
             });
-        dynamicTextButton(
+        WawelAuthStyle.textButton(
             testBtn,
             62,
-            () -> busy[0] ? GuiText.tr("wawelauth.gui.common.working")
-                : GuiText.tr("wawelauth.gui.account_manager.proxy_test"));
+            () -> busy[0] ? "wawelauth.gui.common.working" : "wawelauth.gui.account_manager.proxy_test");
 
         ButtonWidget<?> applyBtn = new ButtonWidget<>();
-        applyBtn.size(62, 18)
-            .onMousePressed(btn -> {
-                if (!dirty.getAsBoolean() || busy[0]) return false;
-                try {
-                    ProviderProxySettings formSettings = cfg.finisher.finish(
-                        readSettingsFromForm(
-                            proxyEnabled[0],
-                            false,
-                            proxyType[0],
-                            hostField,
-                            portField,
-                            usernameField,
-                            passwordField));
-                    cfg.saver.save(formSettings);
-                    persistedSettings[0] = copySettings(formSettings);
-                    writeSettingsToForm(
-                        persistedSettings[0],
-                        proxyEnabled,
-                        proxyType,
+        applyBtn.onMousePressed(btn -> {
+            if (!dirty.getAsBoolean() || busy[0]) return false;
+            try {
+                ProviderProxySettings formSettings = cfg.finisher.finish(
+                    readSettingsFromForm(
+                        proxyEnabled[0],
+                        false,
+                        proxyType[0],
                         hostField,
                         portField,
                         usernameField,
-                        passwordField);
-                } catch (Exception e) {
-                    proxyStatusOutcome[0] = ProviderRegistry.ProbeOutcome.ERROR;
-                    proxyStatusText[0] = formatThrowableMessage(e);
-                }
-                return true;
-            });
-        WawelAuthStyle
-            .textButton(applyBtn, 54, "wawelauth.gui.account_manager.apply", () -> dirty.getAsBoolean() && !busy[0]);
-
-        ButtonWidget<?> resetBtn = new ButtonWidget<>();
-        resetBtn.size(62, 18)
-            .onMousePressed(btn -> {
-                if (!dirty.getAsBoolean() || busy[0]) return false;
+                        passwordField));
+                cfg.saver.save(formSettings);
+                persistedSettings[0] = copySettings(formSettings);
                 writeSettingsToForm(
                     persistedSettings[0],
                     proxyEnabled,
@@ -267,22 +236,41 @@ final class ProxySettingsDialog {
                     portField,
                     usernameField,
                     passwordField);
-                resetProbeStatus.run();
-                return true;
-            });
+            } catch (Exception e) {
+                proxyStatusOutcome[0] = ProviderRegistry.ProbeOutcome.ERROR;
+                proxyStatusText[0] = formatThrowableMessage(e);
+            }
+            return true;
+        });
+        WawelAuthStyle
+            .primaryButton(applyBtn, 54, "wawelauth.gui.account_manager.apply", () -> dirty.getAsBoolean() && !busy[0]);
+
+        ButtonWidget<?> resetBtn = new ButtonWidget<>();
+        resetBtn.onMousePressed(btn -> {
+            if (!dirty.getAsBoolean() || busy[0]) return false;
+            writeSettingsToForm(
+                persistedSettings[0],
+                proxyEnabled,
+                proxyType,
+                hostField,
+                portField,
+                usernameField,
+                passwordField);
+            resetProbeStatus.run();
+            return true;
+        });
         WawelAuthStyle.textButton(resetBtn, 54, "wawelauth.gui.common.reset", () -> dirty.getAsBoolean() && !busy[0]);
 
         ButtonWidget<?> doneBtn = new ButtonWidget<>();
-        doneBtn.size(62, 18)
-            .onMousePressed(btn -> {
-                if (dirty.getAsBoolean()) return false;
-                cfg.onClose.run();
-                dialog.closeIfOpen();
-                return true;
-            });
-        WawelAuthStyle.textButton(doneBtn, 54, "gui.done", () -> !dirty.getAsBoolean());
+        doneBtn.onMousePressed(btn -> {
+            if (dirty.getAsBoolean()) return false;
+            cfg.onClose.run();
+            dialog.closeIfOpen();
+            return true;
+        });
+        WawelAuthStyle.primaryButton(doneBtn, 54, "gui.done", () -> !dirty.getAsBoolean());
 
-        Column content = dialogRoot();
+        Column content = WawelAuthStyle.form(dialog, 302);
         content.child(
             new TextWidget<>(GuiText.key("wawelauth.gui.account_manager.proxy_settings")).widthRel(1.0f)
                 .height(14)
@@ -294,92 +282,63 @@ final class ProxySettingsDialog {
                     .widthRel(1.0f)
                     .height(10));
         }
-        content.child(new Widget<>().size(1, 8))
-            .child(
-                new Row().widthRel(1.0f)
-                    .height(18)
-                    .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                    .child(enabledBtn)
-                    .child(new Widget<>().size(6, 18))
-                    .child(typeBtn))
-            .child(new Widget<>().size(1, 7))
+        content.child(WawelAuthStyle.formGap())
+            .child(WawelAuthStyle.actions(enabledBtn, typeBtn))
+            .child(WawelAuthStyle.formGap())
             .child(
                 new Row().widthRel(1.0f)
                     .height(18)
                     .child(hostField)
                     .child(new Widget<>().size(6, 18))
                     .child(portField))
-            .child(new Widget<>().size(1, 7))
+            .child(WawelAuthStyle.formGap())
             .child(usernameField)
-            .child(new Widget<>().size(1, 7))
+            .child(WawelAuthStyle.formGap())
             .child(passwordField);
         if (cfg.showHttpAuthNote) {
-            content.child(new Widget<>().size(1, 6))
-                .child(
-                    new TextWidget<>(
-                        IKey.dynamic(() -> unsupportedHttpProxyAuthNote(proxyType[0], usernameField, passwordField)))
-                            .color(WawelAuthStyle.DANGER)
-                            .widthRel(1.0f)
-                            .height(10));
-        }
-        content.child(new Widget<>().size(1, 8))
-            .child(
+            content.child(
                 new TextWidget<>(
-                    IKey.dynamic(
-                        () -> GuiText.tr("wawelauth.gui.account_manager.proxy_status_proxy", proxyStatusText[0])))
-                            .color(() -> probeOutcomeColor(proxyStatusOutcome[0]))
-                            .widthRel(1.0f)
-                            .height(12))
+                    IKey.dynamic(() -> unsupportedHttpProxyAuthNote(proxyType[0], usernameField, passwordField)))
+                        .color(WawelAuthStyle.DANGER)
+                        .widthRel(1.0f)
+                        .height(12)
+                        .margin(0, 2));
+        } else {
+            content.child(WawelAuthStyle.formGap());
+        }
+        content.child(
+            new TextWidget<>(
+                IKey.dynamic(() -> GuiText.tr("wawelauth.gui.account_manager.proxy_status_proxy", proxyStatusText[0])))
+                    .color(() -> probeOutcomeColor(proxyStatusOutcome[0]))
+                    .widthRel(1.0f)
+                    .height(12))
             .child(new Widget<>().size(1, 3))
             .child(
                 new TextWidget<>(IKey.dynamic(() -> GuiText.tr(cfg.secondaryStatusKey, secondaryStatusText[0])))
                     .color(() -> probeOutcomeColor(secondaryStatusOutcome[0]))
                     .widthRel(1.0f)
                     .height(12))
-            .child(new Widget<>().size(1, 10))
-            .child(
-                new Row().widthRel(1.0f)
-                    .height(18)
-                    .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                    .child(testBtn)
-                    .child(new Widget<>().size(6, 18))
-                    .child(applyBtn)
-                    .child(new Widget<>().size(6, 18))
-                    .child(resetBtn)
-                    .child(new Widget<>().size(6, 18))
-                    .child(doneBtn));
-
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(300, cfg.height)
-            .child(content);
+            .child(WawelAuthStyle.formGap())
+            .child(WawelAuthStyle.actions(testBtn, applyBtn, resetBtn, doneBtn));
 
         return dialog;
     }
 
     static Dialog<Boolean> messageDialog(Dialog<Boolean> dialog, String messageKey) {
         ButtonWidget<?> closeBtn = new ButtonWidget<>();
-        closeBtn.size(70, 18)
-            .onMousePressed(btn -> {
-                dialog.closeIfOpen();
-                return true;
-            });
+        closeBtn.onMousePressed(btn -> {
+            dialog.closeIfOpen();
+            return true;
+        });
         WawelAuthStyle.textButton(closeBtn, 62, "wawelauth.gui.common.close");
 
-        Column root = dialogRoot();
+        Column root = WawelAuthStyle.form(dialog, 230);
         root.child(
             new TextWidget<>(GuiText.key(messageKey)).widthRel(1.0f)
                 .height(14)
                 .color(WawelAuthStyle.THEME_LIGHTER))
-            .child(new Widget<>().size(1, 14))
-            .child(
-                new Row().widthRel(1.0f)
-                    .height(18)
-                    .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                    .child(closeBtn));
-
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(230, 90)
-            .child(root);
+            .child(WawelAuthStyle.formGap())
+            .child(WawelAuthStyle.actions(closeBtn));
         return dialog;
     }
 
@@ -409,26 +368,6 @@ final class ProxySettingsDialog {
             current = current.getCause();
         }
         return fallback != null ? fallback : (throwable != null ? throwable.toString() : "");
-    }
-
-    private static Column dialogRoot() {
-        Column root = new Column();
-        root.widthRel(1.0f)
-            .heightRel(1.0f)
-            .padding(10)
-            .background(IDrawable.EMPTY)
-            .disableHoverBackground();
-        return root;
-    }
-
-    private static ButtonWidget<?> dynamicTextButton(ButtonWidget<?> button, int maxTextWidthPx,
-        Supplier<String> textSupplier) {
-        button.background(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_IDLE))
-            .hoverBackground(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_HOVER));
-        button.overlay(
-            IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(textSupplier.get(), maxTextWidthPx))
-                .color(() -> button.isBelowMouse() ? WawelAuthStyle.TEXT_PRIMARY : WawelAuthStyle.TEXT_BUTTON_IDLE));
-        return button;
     }
 
     private static ProviderProxySettings copySettings(ProviderProxySettings source) {

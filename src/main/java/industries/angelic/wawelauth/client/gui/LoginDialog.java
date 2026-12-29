@@ -3,13 +3,10 @@ package industries.angelic.wawelauth.client.gui;
 import java.util.function.Consumer;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
-import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.screen.ModularPanel;
-import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widget.ParentWidget;
-import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.cleanroommc.modularui.widgets.TextWidget;
@@ -31,14 +28,9 @@ import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 public final class LoginDialog {
 
     private static final int DIALOG_WIDTH = 260;
-    private static final int DIRECT_MICROSOFT_DIALOG_HEIGHT = 108;
-    private static final int OFFLINE_DIALOG_HEIGHT = 136;
-    private static final int PASSWORD_DIALOG_HEIGHT = 150;
-    private static final int ROOT_PADDING = 10;
     private static final int FIELD_HEIGHT = 18;
-    private static final int BUTTON_HEIGHT = 18;
     private static final int BUTTON_TEXT_MAX_WIDTH = 56;
-    private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - ROOT_PADDING * 2 - 4;
+    private static final int STATUS_MAX_WIDTH_PX = DIALOG_WIDTH - WawelAuthStyle.FORM_PADDING * 2 - 4;
 
     private static final class LoginStatus extends FormStatus implements LoginFlow.View {
 
@@ -94,7 +86,6 @@ public final class LoginDialog {
             dialog.setCloseOnOutOfBoundsClick(false);
             dialog.onCloseAction(flow::close);
 
-            boolean supportsMicrosoftLogin = flow.supports(LoginMethod.MICROSOFT);
             boolean supportsProviderOAuth = flow.supports(LoginMethod.OAUTH);
             boolean supportsPassword = flow.supports(LoginMethod.PASSWORD);
             boolean offlineAccountLogin = flow.supports(LoginMethod.OFFLINE);
@@ -117,41 +108,38 @@ public final class LoginDialog {
             ButtonWidget<?> oauthBtn = new ButtonWidget<>();
             ButtonWidget<?> copyBtn = new ButtonWidget<>();
 
-            cancelBtn.size(64, BUTTON_HEIGHT)
-                .onMousePressed(mouseButton -> {
-                    flow.close();
-                    dialog.closeWith(null);
-                    return true;
-                });
+            cancelBtn.onMousePressed(mouseButton -> {
+                flow.close();
+                dialog.closeWith(null);
+                return true;
+            });
             WawelAuthStyle.textButton(cancelBtn, BUTTON_TEXT_MAX_WIDTH, "wawelauth.gui.common.cancel");
 
             Runnable doLogin = () -> flow.submit(usernameField.getText(), passwordField.getText());
             usernameField.onEnterPressed(doLogin);
             passwordField.onEnterPressed(doLogin);
 
-            loginBtn.size(64, BUTTON_HEIGHT)
-                .setEnabledIf(widget -> flow.ready() || status.input != null)
+            loginBtn.setEnabledIf(widget -> flow.ready() || status.input != null)
                 .onMousePressed(mouseButton -> {
                     if (status.input != null) status.input.submit(status.answer.getText());
                     else doLogin.run();
                     return true;
                 });
             String submitKey = offlineAccountLogin ? "wawelauth.gui.common.add" : "wawelauth.gui.common.login";
-            WawelAuthStyle.textButton(
+            WawelAuthStyle.primaryButton(
                 loginBtn,
                 BUTTON_TEXT_MAX_WIDTH,
-                () -> status.input == null ? submitKey : "wawelauth.gui.common.continue");
+                () -> status.input == null ? submitKey : "wawelauth.gui.common.continue",
+                () -> flow.ready() || status.input != null);
 
-            oauthBtn.size(76, BUTTON_HEIGHT)
-                .setEnabledIf(widget -> flow.ready())
+            oauthBtn.setEnabledIf(widget -> flow.ready())
                 .onMousePressed(mouseButton -> {
                     flow.browser(usernameField.getText());
                     return true;
                 });
             WawelAuthStyle.textButton(oauthBtn, 68, "wawelauth.gui.common.oauth");
 
-            copyBtn.size(56, BUTTON_HEIGHT)
-                .setEnabledIf(widget -> status.deviceCode() != null)
+            copyBtn.setEnabledIf(widget -> status.deviceCode() != null)
                 .onMousePressed(mouseButton -> {
                     if (status.deviceCode() == null) {
                         return true;
@@ -169,35 +157,13 @@ public final class LoginDialog {
             });
             copyBtn.tooltipAutoUpdate(true);
 
-            Row buttonRow = new Row();
-            buttonRow.widthRel(1.0f)
-                .height(BUTTON_HEIGHT)
-                .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                .collapseDisabledChild();
-            buttonRow.child(cancelBtn);
-            if (showForm) {
-                buttonRow.child(
-                    new Widget<>().size(8, BUTTON_HEIGHT)
-                        .setEnabledIf(widget -> flow.ready() || status.input != null))
-                    .child(loginBtn);
-            }
-            if (supportsProviderOAuth) {
-                buttonRow.child(
-                    new Widget<>().size(8, BUTTON_HEIGHT)
-                        .setEnabledIf(widget -> flow.ready()))
-                    .child(oauthBtn);
-                buttonRow.child(
-                    new Widget<>().size(8, BUTTON_HEIGHT)
-                        .setEnabledIf(widget -> status.deviceCode() != null))
-                    .child(copyBtn);
-            }
+            Row buttonRow = WawelAuthStyle.actions(
+                cancelBtn,
+                showForm ? loginBtn : null,
+                supportsProviderOAuth ? oauthBtn : null,
+                supportsProviderOAuth ? copyBtn : null);
 
-            Column root = new Column();
-            root.widthRel(1.0f)
-                .heightRel(1.0f)
-                .padding(ROOT_PADDING)
-                .background(IDrawable.EMPTY)
-                .disableHoverBackground();
+            Column root = WawelAuthStyle.form(dialog, DIALOG_WIDTH);
             root.child(
                 new TextWidget<>(
                     offlineAccountLogin ? GuiText.key("wawelauth.gui.login.offline_title")
@@ -206,7 +172,7 @@ public final class LoginDialog {
                             .color(WawelAuthStyle.THEME_LIGHTER));
 
             if (showForm) {
-                root.child(new Widget<>().size(1, 8));
+                root.child(WawelAuthStyle.formGap());
                 if (offlineAccountLogin) {
                     root.child(
                         new TextWidget<>(GuiText.key("wawelauth.gui.login.offline_notice"))
@@ -214,7 +180,7 @@ public final class LoginDialog {
                             .scale(0.8f)
                             .widthRel(1.0f)
                             .height(18));
-                    root.child(new Widget<>().size(1, 6));
+                    root.child(WawelAuthStyle.formGap());
                 }
                 usernameField.widthRel(1.0f)
                     .height(FIELD_HEIGHT)
@@ -222,7 +188,7 @@ public final class LoginDialog {
                 if (supportsPassword) {
                     root.child(
                         new ParentWidget<>().widthRel(1.0f)
-                            .height(2 * FIELD_HEIGHT + 7)
+                            .height(2 * FIELD_HEIGHT + WawelAuthStyle.FORM_GAP)
                             .child(usernameField.setEnabledIf(widget -> status.input == null))
                             .child(
                                 passwordField.setMaxLength(128)
@@ -248,7 +214,7 @@ public final class LoginDialog {
                     root.child(usernameField);
                 }
             } else {
-                root.child(new Widget<>().size(1, 10));
+                root.child(WawelAuthStyle.formGap());
                 root.child(
                     new TextWidget<>(GuiText.key("wawelauth.gui.login.status.microsoft_starting"))
                         .color(WawelAuthStyle.TEXT_SECONDARY)
@@ -256,20 +222,12 @@ public final class LoginDialog {
                         .height(12));
             }
 
-            root.child(new Widget<>().size(1, 8));
+            // Reserve one feedback line so validation never moves the action row.
             root.child(
                 status.widget(STATUS_MAX_WIDTH_PX)
+                    .margin(0, 2)
                     .setEnabledIf(widget -> status.input == null))
-                .child(new Widget<>().size(1, 10))
                 .child(buttonRow);
-
-            WawelAuthStyle.dialog(dialog);
-            dialog
-                .size(
-                    DIALOG_WIDTH,
-                    supportsMicrosoftLogin ? DIRECT_MICROSOFT_DIALOG_HEIGHT
-                        : (offlineAccountLogin ? OFFLINE_DIALOG_HEIGHT : PASSWORD_DIALOG_HEIGHT))
-                .child(root);
 
             FormStatus.dispatch(flow::opened);
             return dialog;

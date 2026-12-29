@@ -138,12 +138,10 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     private static final int PROVIDER_LABEL_HEIGHT = 12;
     private static final int PROVIDER_LIST_FRAME_VERTICAL_MARGIN = 1;
     private static final int ADD_PROVIDER_BUTTON_HEIGHT = 16;
-    private static final int PREVIEW_PANEL_TOP_MARGIN = 2;
-    private static final int PREVIEW_PANEL_HEIGHT = PROVIDER_LABEL_HEIGHT
-        + AccountManagerProviderListPanel.PROVIDER_ROW_HEIGHT * VISIBLE_PROVIDER_ROWS
-        + PROVIDER_LIST_FRAME_VERTICAL_MARGIN * 2
-        + ADD_PROVIDER_BUTTON_HEIGHT
-        - PREVIEW_PANEL_TOP_MARGIN;
+    private static final int PROVIDER_LIST_HEIGHT = AccountManagerProviderListPanel.PROVIDER_ROW_HEIGHT
+        * VISIBLE_PROVIDER_ROWS;
+    private static final int PREVIEW_PANEL_HEIGHT = PROVIDER_LIST_HEIGHT + PROVIDER_LIST_FRAME_VERTICAL_MARGIN
+        + ADD_PROVIDER_BUTTON_HEIGHT;
     private static final int ACCOUNT_ACTION_BUTTON_SIZE = 16;
     private static final int ACCOUNT_ACTION_ICON_SIZE = 12;
     private static final int ACCOUNT_ACTION_ROW_LEADING_SPACE = 0;
@@ -178,7 +176,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     private static final int TEXTURE_MODEL_ICON_OFFSET_X = 0;
     private static final int TEXTURE_MODEL_ICON_OFFSET_Y = -1;
     private static final int TEXTURE_ACTION_BUTTON_GAP = 5;
-    private static final int ACCOUNT_DETAIL_TOP_OFFSET = 2;
     private static final int TEXTURE_DIALOG_PREVIEW_HEIGHT = 92;
     private static final int TEXTURE_DIALOG_ENTITY_VERTICAL_OFFSET = 8;
     private static final int TEXTURE_DIALOG_ENTITY_WIDTH = 64;
@@ -564,8 +561,19 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         mainPanel = getMainPanel();
         // Narrow screens, down to the narrowest Minecraft picks, take the width from the account details; the sidebar
         // keeps its own. Read on every layout, so it follows the window as it's resized.
+        // Tint the whole backdrop, including the space outside the centered controls.
+        IDrawable backdrop = WawelAuthStyle.panelBackground();
         mainPanel.width(AccountManagerScreen::panelWidth, Unit.Measure.PIXEL)
-            .background(WawelAuthStyle.panelBackground())
+            .background(
+                (context, x, y, width, height, theme) -> backdrop.draw(
+                    context,
+                    x - mainPanel.getArea()
+                        .x(),
+                    y - mainPanel.getArea()
+                        .y(),
+                    getScreenArea().w(),
+                    getScreenArea().h(),
+                    theme))
             .disableHoverThemeBackground(true);
 
         state.resetForBuild();
@@ -652,7 +660,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
         Column providerListFrame = new Column();
         providerListFrame.widthRel(1.0f)
-            .height(AccountManagerProviderListPanel.PROVIDER_ROW_HEIGHT * VISIBLE_PROVIDER_ROWS)
+            .height(PROVIDER_LIST_HEIGHT)
             .margin(0, PROVIDER_LIST_FRAME_VERTICAL_MARGIN)
             .background(WawelAuthStyle.listBackground())
             .disableHoverThemeBackground(true)
@@ -677,7 +685,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         rightPanel.child(
             new ParentWidget<>().widthRel(1.0f)
                 .height(PREVIEW_PANEL_HEIGHT)
-                .margin(0, PREVIEW_PANEL_TOP_MARGIN)
+                .marginTop(PROVIDER_LABEL_HEIGHT + PROVIDER_LIST_FRAME_VERTICAL_MARGIN)
                 .child(
                     new Column().widthRel(1.0f)
                         .heightRel(1.0f)
@@ -713,7 +721,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                         .bottom(PREVIEW_MODE_BUTTON_EDGE_MARGIN)
                         .background(previewSpinner()))
                 .child(previewLogo()))
-            .child(new Widget<>().size(1, ACCOUNT_DETAIL_TOP_OFFSET))
+            .child(new Widget<>().size(1, ACCOUNT_SECTION_TOP_SPACE))
             .child(new TextWidget<>(IKey.dynamic(() -> {
                 if (state.selectedAccount == null) return GuiText.tr("wawelauth.gui.common.no_account_selected");
                 String name = state.selectedAccount.getProfileName();
@@ -721,7 +729,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             })).color(DETAIL_PRIMARY_TEXT_COLOR)
                 .widthRel(1.0f)
                 .height(12)
-                .margin(0, 1))
+                .marginBottom(1))
             .child(profileUuidTextWidget())
             .child(new TextWidget<>(IKey.dynamic(() -> {
                 if (state.selectedAccount == null) return "";
@@ -824,7 +832,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                             .height(1))
                     .mainAxisAlignment(Alignment.MainAxis.END)
                     .child(
-                        textButton(new ButtonWidget<>().size(52, ACCOUNT_ACTION_BUTTON_SIZE), 44, "gui.done")
+                        WawelAuthStyle
+                            .primaryButton(new ButtonWidget<>().size(52, ACCOUNT_ACTION_BUTTON_SIZE), 44, "gui.done")
                             .onMousePressed(mouseButton -> {
                                 mainPanel.closeIfOpen();
                                 return true;
@@ -869,11 +878,12 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                 .color(WawelAuthStyle.THEME_LIGHTER))
             .child(providerListFrame)
             .child(
-                textButton(
+                WawelAuthStyle.textButton(
                     new ButtonWidget<>().widthRel(1.0f)
                         .height(ADD_PROVIDER_BUTTON_HEIGHT),
                     104,
-                    "wawelauth.gui.add_provider.title").onMousePressed(mouseButton -> {
+                    "wawelauth.gui.add_provider.title")
+                    .onMousePressed(mouseButton -> {
                         openAddProviderDialog();
                         return true;
                     }));
@@ -1072,14 +1082,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
     private static Widget<?> textureActionGap() {
         return new Widget<>().size(TEXTURE_ACTION_BUTTON_GAP, TEXTURE_ACTION_BUTTON_HEIGHT);
-    }
-
-    private static ButtonWidget<?> textButton(ButtonWidget<?> button, int maxTextWidthPx, String translationKey) {
-        WawelAuthStyle.button(button);
-        button.overlay(
-            IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(translationKey), maxTextWidthPx))
-                .color(() -> button.isBelowMouse() ? ACCOUNT_ACTION_ICON_HOVER_COLOR : ACCOUNT_ACTION_ICON_IDLE_COLOR));
-        return button;
     }
 
     private Row previewButtonRow() {
@@ -1806,43 +1808,33 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
         int dialogWidth = 260;
         boolean offlineAccount = state.pendingRemoveAccountOffline;
-        int dialogHeight = offlineAccount ? 78 : 94;
-        int rootPadding = 10;
-        int buttonHeight = 18;
-        int titleMaxWidthPx = dialogWidth - rootPadding * 2 - 4;
+        int titleMaxWidthPx = dialogWidth - WawelAuthStyle.FORM_PADDING * 2 - 4;
         String name = state.pendingRemoveAccountName != null ? state.pendingRemoveAccountName
             : GuiText.tr("wawelauth.gui.account_manager.this_account");
         long accountId = state.pendingRemoveAccountId;
 
         ButtonWidget<?> cancelBtn = new ButtonWidget<>();
-        cancelBtn.size(64, buttonHeight)
-            .onMousePressed(btn -> {
-                state.pendingRemoveAccountId = -1L;
-                state.pendingRemoveAccountName = null;
-                state.pendingRemoveAccountOffline = false;
-                dialog.closeIfOpen();
-                return true;
-            });
+        cancelBtn.onMousePressed(btn -> {
+            state.pendingRemoveAccountId = -1L;
+            state.pendingRemoveAccountName = null;
+            state.pendingRemoveAccountOffline = false;
+            dialog.closeIfOpen();
+            return true;
+        });
         WawelAuthStyle.textButton(cancelBtn, 56, "wawelauth.gui.common.cancel");
 
         ButtonWidget<?> removeBtn = new ButtonWidget<>();
-        removeBtn.size(64, buttonHeight)
-            .onMousePressed(btn -> {
-                state.pendingRemoveAccountId = -1L;
-                state.pendingRemoveAccountName = null;
-                state.pendingRemoveAccountOffline = false;
-                dialog.closeIfOpen();
-                doRemoveAccount(accountId);
-                return true;
-            });
+        removeBtn.onMousePressed(btn -> {
+            state.pendingRemoveAccountId = -1L;
+            state.pendingRemoveAccountName = null;
+            state.pendingRemoveAccountOffline = false;
+            dialog.closeIfOpen();
+            doRemoveAccount(accountId);
+            return true;
+        });
         WawelAuthStyle.dangerTextButton(removeBtn, 56, "wawelauth.gui.common.remove");
 
-        Column root = new Column();
-        root.widthRel(1.0f)
-            .heightRel(1.0f)
-            .padding(rootPadding)
-            .background(IDrawable.EMPTY)
-            .disableHoverBackground();
+        Column root = WawelAuthStyle.form(dialog, dialogWidth);
         root.child(
             new TextWidget<>(
                 IKey.dynamic(
@@ -1859,7 +1851,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                             .widthRel(1.0f)
                             .height(14)
                             .color(WawelAuthStyle.THEME_LIGHTER))
-            .child(new Widget<>().size(1, offlineAccount ? 16 : 6));
+            .child(WawelAuthStyle.formGap());
         if (!offlineAccount) {
             root.child(
                 new TextWidget<>(GuiText.key("wawelauth.gui.account_manager.remove_warning"))
@@ -1867,19 +1859,9 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                     .scale(0.8f)
                     .widthRel(1.0f)
                     .height(10))
-                .child(new Widget<>().size(1, 10));
+                .child(WawelAuthStyle.formGap());
         }
-        root.child(
-            new Row().widthRel(1.0f)
-                .height(buttonHeight)
-                .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                .child(cancelBtn)
-                .child(new Widget<>().size(8, buttonHeight))
-                .child(removeBtn));
-
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(dialogWidth, dialogHeight)
-            .child(root);
+        root.child(WawelAuthStyle.actions(cancelBtn, removeBtn));
         return dialog;
     }
 
@@ -2344,12 +2326,10 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         warmTexturePreviewTextures(state.selectedAccount);
 
         int dialogWidth = 260;
-        int dialogHeight = skin ? 220 : 176;
-        int rootPadding = 8;
-        int maxTextWidthPx = dialogWidth - rootPadding * 2 - 4;
+        int maxTextWidthPx = dialogWidth - WawelAuthStyle.FORM_PADDING * 2 - 4;
 
         ButtonWidget<?> cancelBtn = new ButtonWidget<>();
-        WawelAuthStyle.textButton(cancelBtn.size(64, 18), 56, "wawelauth.gui.common.cancel")
+        WawelAuthStyle.textButton(cancelBtn, 56, "wawelauth.gui.common.cancel")
             .onMousePressed(btn -> {
                 state.pendingTextureUploadFile = null;
                 dialog.closeIfOpen();
@@ -2357,30 +2337,25 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             });
 
         ButtonWidget<?> uploadBtn = new ButtonWidget<>();
-        WawelAuthStyle.textButton(uploadBtn.size(64, 18), 56, textureUploadConfirmKey())
+        WawelAuthStyle.primaryButton(uploadBtn, 56, textureUploadConfirmKey())
             .onMousePressed(btn -> {
                 attemptPendingTextureUpload(dialog, statusText);
                 return true;
             });
 
-        Column root = new Column();
-        root.widthRel(1.0f)
-            .heightRel(1.0f)
-            .padding(rootPadding)
-            .background(IDrawable.EMPTY)
-            .disableHoverBackground()
-            .child(
-                new TextWidget<>(GuiText.key(titleKey)).widthRel(1.0f)
-                    .height(14)
-                    .color(WawelAuthStyle.THEME_LIGHTER))
-            .child(new Widget<>().size(1, 5))
+        Column root = WawelAuthStyle.form(dialog, dialogWidth);
+        root.child(
+            new TextWidget<>(GuiText.key(titleKey)).widthRel(1.0f)
+                .height(14)
+                .color(WawelAuthStyle.THEME_LIGHTER))
+            .child(WawelAuthStyle.formGap())
             .child(
                 textureUploadPreviewPanel(
                     frontEntity,
                     backEntity,
                     dialogPreviewMode,
                     dialogPreview != null ? dialogPreview::tick : null))
-            .child(new Widget<>().size(1, 8))
+            .child(WawelAuthStyle.formGap())
             .child(
                 new TextWidget<>(IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(statusText[0], maxTextWidthPx)))
                     .tooltipDynamic(tooltip -> {
@@ -2398,7 +2373,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                     .color(DETAIL_SECONDARY_TEXT_COLOR));
 
         if (skin) {
-            root.child(new Widget<>().size(1, 6))
+            root.child(WawelAuthStyle.formGap())
                 .child(
                     new Row().widthRel(1.0f)
                         .height(TEXTURE_ACTION_BUTTON_HEIGHT)
@@ -2417,20 +2392,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                         .child(textureModelButton(false, frontEntity, backEntity)));
         }
 
-        root.child(
-            new Widget<>().widthRel(1.0f)
-                .expanded())
-            .child(
-                new Row().widthRel(1.0f)
-                    .height(18)
-                    .mainAxisAlignment(Alignment.MainAxis.END)
-                    .child(cancelBtn)
-                    .child(new Widget<>().size(8, 18))
-                    .child(uploadBtn));
-
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(dialogWidth, dialogHeight)
-            .child(root);
+        root.child(WawelAuthStyle.formGap())
+            .child(WawelAuthStyle.actions(cancelBtn, uploadBtn));
         return dialog;
     }
 
@@ -2485,8 +2448,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         WawelAuthStyle.iconButton(button);
         button.size(PREVIEW_MODE_BUTTON_SIZE, PREVIEW_MODE_BUTTON_SIZE)
             .margin(PREVIEW_MODE_BUTTON_EDGE_MARGIN, 0)
-            .background(WawelAuthStyle.underlined(ACCOUNT_ACTION_BUTTON_IDLE_BACKGROUND))
-            .hoverBackground(WawelAuthStyle.underlined(WawelAuthStyle.BUTTON_HOVER))
+            .background(WawelAuthStyle.rect(ACCOUNT_ACTION_BUTTON_IDLE_BACKGROUND))
+            .hoverBackground(WawelAuthStyle.rect(WawelAuthStyle.BUTTON_HOVER))
             .overlay(
                 (context, x, y, width, height,
                     widgetTheme) -> previewModeIcon(normalizeCapePreviewMode(previewMode[0]), false)
@@ -2698,40 +2661,27 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         dialog.setCloseOnOutOfBoundsClick(false);
 
         ButtonWidget<?> closeBtn = new ButtonWidget<>();
-        closeBtn.size(70, 18)
-            .onMousePressed(btn -> {
-                dialog.closeIfOpen();
-                return true;
-            });
+        closeBtn.onMousePressed(btn -> {
+            dialog.closeIfOpen();
+            return true;
+        });
         WawelAuthStyle.textButton(closeBtn, 62, "wawelauth.gui.common.close");
 
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(320, 92)
+        WawelAuthStyle.form(dialog, 320)
             .child(
-                new Column().widthRel(1.0f)
-                    .heightRel(1.0f)
-                    .padding(8)
-                    .background(IDrawable.EMPTY)
-                    .disableHoverBackground()
-                    .child(
-                        new TextWidget<>(GuiText.key("wawelauth.gui.account_manager.texture_picker_android_title"))
-                            .widthRel(1.0f)
-                            .height(14)
-                            .color(WawelAuthStyle.THEME_LIGHTER))
-                    .child(new Widget<>().size(1, 6))
-                    .child(
-                        new TextWidget<>(
-                            GuiText.key("wawelauth.gui.account_manager.texture_picker_android_unsupported"))
-                                .color(WawelAuthStyle.TEXT_SECONDARY)
-                                .scale(0.8f)
-                                .widthRel(1.0f)
-                                .height(12))
-                    .child(new Widget<>().size(1, 8))
-                    .child(
-                        new Row().widthRel(1.0f)
-                            .height(20)
-                            .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                            .child(closeBtn)));
+                new TextWidget<>(GuiText.key("wawelauth.gui.account_manager.texture_picker_android_title"))
+                    .widthRel(1.0f)
+                    .height(14)
+                    .color(WawelAuthStyle.THEME_LIGHTER))
+            .child(WawelAuthStyle.formGap())
+            .child(
+                new TextWidget<>(GuiText.key("wawelauth.gui.account_manager.texture_picker_android_unsupported"))
+                    .color(WawelAuthStyle.TEXT_SECONDARY)
+                    .scale(0.8f)
+                    .widthRel(1.0f)
+                    .height(12))
+            .child(WawelAuthStyle.formGap())
+            .child(WawelAuthStyle.actions(closeBtn));
 
         return dialog;
     }
@@ -2855,12 +2805,10 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             : "wawelauth.gui.common.reset";
 
         int dialogWidth = 230;
-        int dialogHeight = 86;
-        int rootPadding = 8;
-        int titleMaxWidthPx = dialogWidth - rootPadding * 2 - 4;
+        int titleMaxWidthPx = dialogWidth - WawelAuthStyle.FORM_PADDING * 2 - 4;
 
         ButtonWidget<?> cancelBtn = new ButtonWidget<>();
-        WawelAuthStyle.textButton(cancelBtn.size(60, 18), 52, "wawelauth.gui.common.cancel")
+        WawelAuthStyle.textButton(cancelBtn, 52, "wawelauth.gui.common.cancel")
             .onMousePressed(btn -> {
                 state.pendingTextureResetType = null;
                 dialog.closeIfOpen();
@@ -2868,7 +2816,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             });
 
         ButtonWidget<?> resetBtn = new ButtonWidget<>();
-        WawelAuthStyle.dangerTextButton(resetBtn.size(60, 18), 52, actionKey)
+        WawelAuthStyle.dangerTextButton(resetBtn, 52, actionKey)
             .onMousePressed(btn -> {
                 state.pendingTextureResetType = null;
                 dialog.closeIfOpen();
@@ -2876,42 +2824,28 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                 return true;
             });
 
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(dialogWidth, dialogHeight)
+        WawelAuthStyle.form(dialog, dialogWidth)
             .child(
-                new Column().widthRel(1.0f)
-                    .heightRel(1.0f)
-                    .padding(rootPadding)
-                    .background(IDrawable.EMPTY)
-                    .disableHoverBackground()
-                    .child(
-                        new TextWidget<>(
-                            IKey.dynamic(
-                                () -> GuiText.ellipsizeToPixelWidth(GuiText.tr(titleKey, name), titleMaxWidthPx)))
-                                    .tooltipDynamic(tooltip -> {
-                                        String title = GuiText.tr(titleKey, name);
-                                        if (!GuiText.ellipsizeToPixelWidth(title, titleMaxWidthPx)
-                                            .equals(title)) {
-                                            tooltip.addLine(IKey.str(title));
-                                        }
-                                    })
-                                    .tooltipAutoUpdate(true)
-                                    .widthRel(1.0f)
-                                    .height(14)
-                                    .color(WawelAuthStyle.THEME_LIGHTER))
-                    .child(
-                        new TextWidget<>(GuiText.key(warningKey)).color(WawelAuthStyle.TEXT_SECONDARY)
-                            .scale(0.8f)
-                            .widthRel(1.0f)
-                            .height(10)
-                            .margin(0, 6))
-                    .child(
-                        new Row().widthRel(1.0f)
-                            .height(18)
-                            .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                            .child(cancelBtn)
-                            .child(new Widget<>().size(8, 18))
-                            .child(resetBtn)));
+                new TextWidget<>(
+                    IKey.dynamic(() -> GuiText.ellipsizeToPixelWidth(GuiText.tr(titleKey, name), titleMaxWidthPx)))
+                        .tooltipDynamic(tooltip -> {
+                            String title = GuiText.tr(titleKey, name);
+                            if (!GuiText.ellipsizeToPixelWidth(title, titleMaxWidthPx)
+                                .equals(title)) {
+                                tooltip.addLine(IKey.str(title));
+                            }
+                        })
+                        .tooltipAutoUpdate(true)
+                        .widthRel(1.0f)
+                        .height(14)
+                        .color(WawelAuthStyle.THEME_LIGHTER))
+            .child(
+                new TextWidget<>(GuiText.key(warningKey)).color(WawelAuthStyle.TEXT_SECONDARY)
+                    .scale(0.8f)
+                    .widthRel(1.0f)
+                    .height(10)
+                    .margin(0, 6))
+            .child(WawelAuthStyle.actions(cancelBtn, resetBtn));
         return dialog;
     }
 

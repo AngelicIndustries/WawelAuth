@@ -3,16 +3,11 @@ package industries.angelic.wawelauth.client.gui;
 import java.util.function.Consumer;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
-import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.screen.ModularPanel;
-import com.cleanroommc.modularui.utils.Alignment;
-import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.cleanroommc.modularui.widgets.TextWidget;
-import com.cleanroommc.modularui.widgets.layout.Column;
-import com.cleanroommc.modularui.widgets.layout.Row;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -81,57 +76,42 @@ public final class AddProviderDialog {
         ButtonWidget<?> discoverBtn = new ButtonWidget<>();
         ButtonWidget<?> cancelBtn = new ButtonWidget<>();
 
-        cancelBtn.size(60, 18)
-            .onMousePressed(mouseButton -> {
-                discovery.close();
-                dialog.closeWith(null);
-                return true;
-            });
+        cancelBtn.onMousePressed(mouseButton -> {
+            discovery.close();
+            dialog.closeWith(null);
+            return true;
+        });
         WawelAuthStyle.textButton(cancelBtn, 52, "wawelauth.gui.common.cancel");
 
         Runnable doDiscover = () -> discovery.submit(nameField.getText(), urlField.getText());
         nameField.onEnterPressed(doDiscover);
         urlField.onEnterPressed(doDiscover);
 
-        discoverBtn.size(70, 18)
-            .onMousePressed(mouseButton -> {
-                doDiscover.run();
-                return true;
-            });
-        WawelAuthStyle.textButton(discoverBtn, 62, "wawelauth.gui.add_provider.discover");
+        discoverBtn.onMousePressed(mouseButton -> {
+            doDiscover.run();
+            return true;
+        });
+        WawelAuthStyle.primaryButton(discoverBtn, 62, "wawelauth.gui.add_provider.discover");
 
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(240, 155)
+        WawelAuthStyle.form(dialog, 240)
             .child(
-                new Column().widthRel(1.0f)
-                    .heightRel(1.0f)
-                    .padding(8)
-                    .background(IDrawable.EMPTY)
-                    .disableHoverBackground()
-                    .child(
-                        new TextWidget<>(GuiText.key("wawelauth.gui.add_provider.title")).widthRel(1.0f)
-                            .height(12)
-                            .color(WawelAuthStyle.THEME_LIGHTER))
-                    .child(
-                        nameField.widthRel(1.0f)
-                            .height(18)
-                            .setMaxLength(32)
-                            .margin(0, 3))
-                    .child(
-                        urlField.widthRel(1.0f)
-                            .height(18)
-                            .setMaxLength(256)
-                            .margin(0, 3))
-                    .child(
-                        status.widget(220)
-                            .margin(0, 2))
-                    .child(
-                        new Row().widthRel(1.0f)
-                            .height(20)
-                            .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                            .child(cancelBtn)
-                            .child(new Widget<>().size(6, 18))
-                            .child(discoverBtn)));
+                new TextWidget<>(GuiText.key("wawelauth.gui.add_provider.title")).widthRel(1.0f)
+                    .height(14)
+                    .color(WawelAuthStyle.THEME_LIGHTER))
+            .child(WawelAuthStyle.formGap())
+            .child(
+                nameField.widthRel(1.0f)
+                    .height(18)
+                    .setMaxLength(32))
+            .child(WawelAuthStyle.formGap())
+            .child(
+                urlField.widthRel(1.0f)
+                    .height(18)
+                    .setMaxLength(256))
+            .child(
+                status.widget(220)
+                    .margin(0, 2))
+            .child(WawelAuthStyle.actions(cancelBtn, discoverBtn));
 
         return dialog;
     }
@@ -144,30 +124,18 @@ public final class AddProviderDialog {
 
         if (provider == null) {
             ButtonWidget<?> closeBtn = new ButtonWidget<>();
-            closeBtn.size(60, 18)
-                .onMousePressed(mouseButton -> {
-                    dialog.closeWith(null);
-                    return true;
-                });
+            closeBtn.onMousePressed(mouseButton -> {
+                dialog.closeWith(null);
+                return true;
+            });
             WawelAuthStyle.textButton(closeBtn, 52, "wawelauth.gui.common.close");
-            WawelAuthStyle.dialog(dialog);
-            dialog.size(220, 80)
+            WawelAuthStyle.form(dialog, 220)
                 .child(
-                    new Column().widthRel(1.0f)
-                        .heightRel(1.0f)
-                        .padding(8)
-                        .background(IDrawable.EMPTY)
-                        .disableHoverBackground()
-                        .child(
-                            new TextWidget<>(GuiText.key("wawelauth.gui.add_provider.no_pending")).widthRel(1.0f)
-                                .height(12)
-                                .color(WawelAuthStyle.THEME_LIGHTER))
-                        .child(
-                            new Row().widthRel(1.0f)
-                                .height(20)
-                                .margin(0, 4)
-                                .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                                .child(closeBtn)));
+                    new TextWidget<>(GuiText.key("wawelauth.gui.add_provider.no_pending")).widthRel(1.0f)
+                        .height(14)
+                        .color(WawelAuthStyle.THEME_LIGHTER))
+                .child(WawelAuthStyle.formGap())
+                .child(WawelAuthStyle.actions(closeBtn));
             return dialog;
         }
 
@@ -176,70 +144,54 @@ public final class AddProviderDialog {
         String displayFp = fingerprint != null ? fingerprint : GuiText.tr("wawelauth.gui.add_provider.no_public_key");
 
         ButtonWidget<?> rejectBtn = new ButtonWidget<>();
-        rejectBtn.size(60, 18)
-            .onMousePressed(mouseButton -> {
-                provider.reject();
-                dialog.closeWith(null);
-                return true;
-            });
+        rejectBtn.onMousePressed(mouseButton -> {
+            provider.reject();
+            dialog.closeWith(null);
+            return true;
+        });
         WawelAuthStyle.textButton(rejectBtn, 52, "wawelauth.gui.add_provider.reject");
 
         ButtonWidget<?> trustBtn = new ButtonWidget<>();
-        trustBtn.size(60, 18)
-            .onMousePressed(mouseButton -> {
-                try {
-                    provider.trust();
-                    dialog.closeWith(
-                        WawelClient.instance()
-                            .getProviderRegistry()
-                            .getProvider(provider.name));
-                } catch (Exception e) {
-                    WawelAuth.LOG.warn("Failed to persist provider: {}", e.getMessage());
-                    dialog.closeWith(null);
-                }
-                return true;
-            });
-        WawelAuthStyle.textButton(trustBtn, 52, "wawelauth.gui.add_provider.trust");
+        trustBtn.onMousePressed(mouseButton -> {
+            try {
+                provider.trust();
+                dialog.closeWith(
+                    WawelClient.instance()
+                        .getProviderRegistry()
+                        .getProvider(provider.name));
+            } catch (Exception e) {
+                WawelAuth.LOG.warn("Failed to persist provider: {}", e.getMessage());
+                dialog.closeWith(null);
+            }
+            return true;
+        });
+        WawelAuthStyle.primaryButton(trustBtn, 52, "wawelauth.gui.add_provider.trust");
 
-        WawelAuthStyle.dialog(dialog);
-        dialog.size(280, 130)
+        WawelAuthStyle.form(dialog, 280)
             .child(
-                new Column().widthRel(1.0f)
-                    .heightRel(1.0f)
-                    .padding(8)
-                    .background(IDrawable.EMPTY)
-                    .disableHoverBackground()
-                    .child(
-                        new TextWidget<>(GuiText.key("wawelauth.gui.add_provider.confirm_title", provider.name))
-                            .widthRel(1.0f)
-                            .height(12)
-                            .color(WawelAuthStyle.THEME_LIGHTER))
-                    .child(
-                        new TextWidget<>(GuiText.key("wawelauth.gui.common.api_root", provider.root))
-                            .color(WawelAuthStyle.TEXT_SECONDARY)
-                            .scale(0.8f)
-                            .widthRel(1.0f)
-                            .height(10)
-                            .margin(0, 2))
-                    .child(
-                        new TextWidget<>(GuiText.key("wawelauth.gui.common.fingerprint")).widthRel(1.0f)
-                            .height(10)
-                            .color(WawelAuthStyle.TEXT_SECONDARY)
-                            .margin(0, 2))
-                    .child(
-                        new TextWidget<>(IKey.str(displayFp)).color(WawelAuthStyle.FINGERPRINT)
-                            .scale(0.7f)
-                            .widthRel(1.0f)
-                            .height(10)
-                            .margin(0, 2))
-                    .child(
-                        new Row().widthRel(1.0f)
-                            .height(20)
-                            .margin(0, 4)
-                            .mainAxisAlignment(Alignment.MainAxis.CENTER)
-                            .child(rejectBtn)
-                            .child(new Widget<>().size(6, 18))
-                            .child(trustBtn)));
+                new TextWidget<>(GuiText.key("wawelauth.gui.add_provider.confirm_title", provider.name)).widthRel(1.0f)
+                    .height(14)
+                    .color(WawelAuthStyle.THEME_LIGHTER))
+            .child(
+                new TextWidget<>(GuiText.key("wawelauth.gui.common.api_root", provider.root))
+                    .color(WawelAuthStyle.TEXT_SECONDARY)
+                    .scale(0.8f)
+                    .widthRel(1.0f)
+                    .height(10)
+                    .margin(0, 2))
+            .child(
+                new TextWidget<>(GuiText.key("wawelauth.gui.common.fingerprint")).widthRel(1.0f)
+                    .height(10)
+                    .color(WawelAuthStyle.TEXT_SECONDARY)
+                    .margin(0, 2))
+            .child(
+                new TextWidget<>(IKey.str(displayFp)).color(WawelAuthStyle.FINGERPRINT)
+                    .scale(0.7f)
+                    .widthRel(1.0f)
+                    .height(10)
+                    .margin(0, 2))
+            .child(WawelAuthStyle.formGap())
+            .child(WawelAuthStyle.actions(rejectBtn, trustBtn));
         return dialog;
     }
 }

@@ -15,7 +15,6 @@ import cpw.mods.fml.relauncher.SideOnly;
 public final class WawelAuthTooltipStyle {
 
     private static final WawelAuthTooltipStyle INSTANCE = new WawelAuthTooltipStyle();
-    private static final int BACKGROUND_COLOR = WawelAuthStyle.BACKGROUND_OVERLAY;
     private static volatile boolean registered;
 
     private WawelAuthTooltipStyle() {}
@@ -32,9 +31,9 @@ public final class WawelAuthTooltipStyle {
             return;
         }
 
-        event.setBackground(BACKGROUND_COLOR);
-        event.setBorderStart(BACKGROUND_COLOR);
-        event.setBorderEnd(BACKGROUND_COLOR);
+        event.setBackground(PopupFrame.SURFACE);
+        event.setBorderStart(PopupFrame.BORDER);
+        event.setBorderEnd(PopupFrame.BORDER);
     }
 
     private static boolean isWawelAuthScreen() {
