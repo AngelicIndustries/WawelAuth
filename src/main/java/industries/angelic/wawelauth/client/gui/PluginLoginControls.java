@@ -2,7 +2,11 @@ package industries.angelic.wawelauth.client.gui;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiDisconnected;
 import net.minecraft.client.gui.GuiIngameMenu;
+import net.minecraft.client.gui.GuiMainMenu;
+import net.minecraft.client.gui.GuiMultiplayer;
+import net.minecraft.client.multiplayer.GuiConnecting;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatComponentTranslation;
@@ -10,8 +14,10 @@ import net.minecraft.util.ChatStyle;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.Session;
+import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.GuiScreenEvent;
 
+import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import industries.angelic.angellib.util.GuiText;
@@ -185,15 +191,49 @@ public final class PluginLoginControls {
         return hints != null && (hints.manual || hints.prompts.canLogOut() || hints.prompts.suggestion() != null);
     }
 
+    // Only the explicit reconnect button may carry a matching draft across one connection attempt.
+    private RegistrationReconnect retry;
+
+    void reconnect(Minecraft mc, RegistrationReconnect registration, String password) {
+        retry = registration;
+        try {
+            FMLClientHandler.instance()
+                .connectToServer(new GuiMultiplayer(new GuiMainMenu()), registration.begin(password));
+        } finally {
+            if (!(mc.currentScreen instanceof GuiConnecting)) retry = null;
+        }
+    }
+
+    @SubscribeEvent
+    public void onOpen(GuiOpenEvent event) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (retry != null && !retry.advance(mc, event.gui)) retry = null;
+        if (event.gui instanceof GuiDisconnected reason && mc.currentScreen instanceof PluginLoginScreen form
+            && form.detach(this, reason)) event.gui = form;
+    }
+
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
+        long now = Minecraft.getSystemTime();
+        if (retry != null && !retry.current(mc, now)) retry = null;
         if (mc.currentScreen != null) return;
         Hints hints = current(mc);
-        if (hints == null) return;
-        PluginAction action = hints.prompts.take(Minecraft.getSystemTime());
-        if (action != null) mc.displayGuiScreen(new PluginLoginScreen(mc, hints.prompts, action, true));
+        if (hints == null) {
+            retry = null;
+            return;
+        }
+        PluginAction action = hints.prompts.take(now);
+        if (action == null) {
+            if (hints.prompts.canLogOut() || hints.prompts.completedLimboLogin()) retry = null;
+            return;
+        }
+        String restore = retry == null ? null : retry.take(hints.prompts, action);
+        retry = null;
+        PluginLoginScreen form = new PluginLoginScreen(mc, hints.prompts, action, true);
+        mc.displayGuiScreen(form);
+        if (restore != null && mc.currentScreen == form) form.restoreRegistration(restore);
     }
 
     @SubscribeEvent

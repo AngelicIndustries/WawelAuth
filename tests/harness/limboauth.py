@@ -37,9 +37,10 @@ def proxy(root, args, first, second):
     # Generate all stock messages first. Partial configs leave {PRFX} unexpanded.
     with server.running(0):
         pass
+    timeout = "15000" if args.registration_timeout else "120000"
     data = config.read_text()
     for key, value in (("force-offline-mode", "true"), ("force-offline-uuid", "true"),
-                       ("auth-time", "120000"), ("qr-generator-url", '"http://127.0.0.1/"'),
+                       ("auth-time", timeout), ("qr-generator-url", '"http://127.0.0.1/"'),
                        ("destroy-session", "TRUE"), ("totp", "TRUE")):
         data, count = re.subn(r"^( +"+key+r": )[^\n]+", r"\g<1>"+value, data, count=1, flags=re.M)
         require(count == 1, "missing setting " + key)
@@ -308,6 +309,52 @@ def exercise(c, network, first, second):
         require(password not in read(path), "fixture value appeared in game output")
 
 
+def registration_timeout(c, network, first):
+    select(c, network, NAME)
+    c.append("guiscale 2")
+    c.append("resize 854 480")
+    enter(c, network, NAME, REGISTER)
+    focus(c)
+    c.append("type " + secrets.token_hex(4))
+    wait(lambda: c.action("observe") == "absent", "first registration timeout", c.process, 30)
+    screen(c, FORM)
+    c.append("key 1")
+    screen(c, "net.minecraft.client.gui.GuiDisconnected")
+    require(c.action("observe") == "absent", "escape reconnected")
+    print("Cancelled draft returned to the disconnect reason")
+    enter(c, network, NAME, REGISTER)
+    focus(c)
+    password = secrets.token_hex(10)
+    c.append("type " + password)
+    c.append("key 15")
+    c.append("type " + password[:5])
+    wait(lambda: c.action("observe") == "absent", "registration timeout", c.process, 30)
+    screen(c, FORM)
+    c.append("shot draft_disconnected")
+    c.append("wait 6")
+    c.append("press 10")
+    screen(c, FORM)
+    require(c.action("observe") == "absent", "mismatching confirmation reconnected")
+    c.append("type " + password[5:])
+    c.append("wait 5")
+    c.append("shot draft_complete")
+    start = len(read(c.output))
+    c.append("press 10")
+    c.expect(NAME, 0, network.identity(NAME))
+    response(c, start, REGISTER)
+    screen(c, FORM)
+    c.append("shot draft_confirm")
+    c.action("observe")
+    require(JOINED not in read(first.log), "registration was submitted before confirmation")
+    c.append("press 10")
+    response(c, start, "LimboAuth >> Successfully registered!")
+    admitted(c, first, 0)
+    for log in (c.output, network.log, first.log, c.game / "logs/latest.log"):
+        require(password not in read(log), "fixture value appeared in game output")
+    print("Verified manual reconnect and registration after a real timeout")
+    leave(c, first, NAME)
+
+
 def scenario(root, args, c, dist):
     def backend(name):
         server = Server(root / name, args.java, port(), "stock", dist)
@@ -320,12 +367,16 @@ def scenario(root, args, c, dist):
         with second.running(1):
             network = proxy(root / "proxy", args, first, second)
             with network.running(1):
-                exercise(c, network, first, second)
+                if args.registration_timeout:
+                    registration_timeout(c, network, first)
+                else:
+                    exercise(c, network, first, second)
 
 
 if __name__ == "__main__":
     parser = arguments(__doc__, distribution=VANILLA)
     parser.add_argument("--proxy-java", type=Path, required=True)
+    parser.add_argument("--registration-timeout", action="store_true", help="keep an unfinished form through a real timeout")
     parser.set_defaults(mode="stock")
     args = parser.parse_args()
     require(shutil.which('zbarimg'), 'install ZBar for the disposable authenticator test')

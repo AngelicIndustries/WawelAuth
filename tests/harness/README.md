@@ -140,6 +140,14 @@ python3 -Bu tests/harness/limboauth.py --mcharness ../McHarness \
 ```
 
 The fixture runs one client, a loopback proxy and two vanilla backends.
+Add `--registration-timeout` to run the registration draft check separately.
+LimboAuth disconnects the client after 15 seconds. On the first timeout,
+Escape must discard the draft and show the disconnect screen. On the second,
+finish the confirmation offline. A mismatch must keep the player disconnected.
+Reconnect should restore both fields only after a fresh registration prompt.
+The backend must stay empty until the player confirms Register.
+
+The default run keeps the longer two-minute timeout.
 It checks registration, session restoration, a fresh login and two-step
 verification. Registration, login and code entry each get a rejected
 submission and a corrected retry. The test enables 2FA from the pause menu’s **#** button,
