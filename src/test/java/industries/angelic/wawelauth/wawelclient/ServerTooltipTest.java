@@ -58,6 +58,33 @@ public class ServerTooltipTest {
     }
 
     @Test
+    public void sessionOnlyIssuersAppearInOrderAndSharedAuthUrlsDoNotMergeThem() {
+        String url = "https://example.org/authserver";
+        String session = "https://example.org/South/session";
+        ClientProvider known = provider("South", url);
+        known.setSessionServerUrl(session);
+        ServerCapabilities ping = ping(
+            "'acceptedAuthServerUrls':['" + url
+                + "'],'acceptedProviderDescriptors':["
+                + "{'name':'North','authServerUrl':'"
+                + url
+                + "','sessionServerUrl':'https://example.org/North/session'},"
+                + "{'name':'Studio','sessionServerUrl':'https://example.org/Studio/session'},"
+                + "{'name':'South','authServerUrl':'"
+                + url
+                + "','sessionServerUrl':'"
+                + session
+                + "/'}]");
+        ServerTooltip tooltip = new ServerTooltip(ping, "South", Collections.singletonList(known));
+        Assert.assertEquals(3, tooltip.providers.size());
+        Assert.assertEquals("North", tooltip.providers.get(0).name);
+        Assert.assertFalse(tooltip.providers.get(0).selected);
+        Assert.assertEquals("Studio", tooltip.providers.get(1).name);
+        Assert.assertEquals("https://example.org/Studio/session", tooltip.providers.get(1).endpoint);
+        Assert.assertTrue(tooltip.providers.get(2).selected);
+    }
+
+    @Test
     public void microsoftSelectionKeepsTheWholeAdvertisedList() {
         ServerCapabilities ping = ping(
             "'acceptedAuthServerUrls':['" + AUTH

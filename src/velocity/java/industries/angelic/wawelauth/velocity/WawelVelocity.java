@@ -17,6 +17,7 @@ import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.event.proxy.ProxyPingEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.Player;
@@ -35,6 +36,7 @@ public final class WawelVelocity {
     private final Logger log;
     private final Path directory;
     private VelocityNetwork network;
+    private VelocityPing ping;
     private AdmissionServer admission;
     private VelocitySessions sessions;
     private ScheduledTask cleanup;
@@ -55,6 +57,7 @@ public final class WawelVelocity {
             String endpoint = System.getProperty("mojang.sessionserver");
             VelocitySessions.localPort(endpoint);
             VelocitySettings settings = VelocitySettings.load(directory);
+            ping = new VelocityPing(settings);
             network = new VelocityNetwork(directory, settings);
             admission = new AdmissionServer(
                 directory.resolve("admission"),
@@ -88,6 +91,12 @@ public final class WawelVelocity {
             log.error("Wawel Auth cannot start. Check velocity.json, proxy settings and admission files.", failure);
             proxy.shutdown(REFUSED);
         }
+    }
+
+    @Subscribe
+    public void ping(ProxyPingEvent event) {
+        if (ready && event.getResult()
+            .isAllowed()) ping.attach(event.getConnection());
     }
 
     private boolean allowed(ServerInfo server) {

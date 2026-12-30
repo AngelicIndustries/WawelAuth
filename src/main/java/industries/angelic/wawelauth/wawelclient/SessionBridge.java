@@ -18,7 +18,6 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.stream.Collectors;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
@@ -435,13 +434,18 @@ public class SessionBridge {
 
     private static AcceptedAccounts acceptedAccounts(ServerCapabilities capabilities) {
         if (capabilities == null) return null;
+        List<String> authUrls = new ArrayList<>();
+        List<String> sessions = new ArrayList<>();
+        for (ServerCapabilities.AcceptedProviderDescriptor descriptor : capabilities.accountProviders()) {
+            String session = ProviderEndpoint.key(descriptor.getSessionServerUrl());
+            if (session != null) sessions.add(session);
+            else authUrls.add(descriptor.getAuthServerUrl());
+        }
         AcceptedAccounts accepted = new AcceptedAccounts(
             capabilities.getLocalAuthPublicKeyFingerprint(),
-            capabilities.getAcceptedAuthServerUrls()
-                .stream()
-                .map(WawelPingPayload::normalizeUrl)
-                .collect(Collectors.toList()),
-            capabilities.getAcceptedProviderNames());
+            authUrls,
+            capabilities.getAcceptedProviderNames(),
+            sessions);
         return accepted.known() ? accepted : null;
     }
 
@@ -449,7 +453,7 @@ public class SessionBridge {
         return accepted.accepts(
             provider.getPublicKeyFingerprint(),
             WawelPingPayload.normalizeUrl(provider.getAuthServerUrl()),
-            provider.getSessionServerUrl(),
+            ProviderEndpoint.key(provider.getSessionServerUrl()),
             provider.getApiRoot(),
             provider.getName());
     }
@@ -714,8 +718,13 @@ public class SessionBridge {
         List<ClientProvider> resolved = new ArrayList<>();
         LinkedHashSet<String> seen = new LinkedHashSet<>();
 
-        AcceptedAccounts accepted = acceptedAccounts(capabilities);
-        if (accepted != null && providerDAO != null) {
+        // Skin lookup keeps the configured provider alongside a server's alternate session service.
+        // Only account suggestions require an exact match with the advertised session endpoint.
+        AcceptedAccounts accepted = new AcceptedAccounts(
+            capabilities.getLocalAuthPublicKeyFingerprint(),
+            capabilities.getAcceptedAuthServerUrls(),
+            capabilities.getAcceptedProviderNames());
+        if (accepted.known() && providerDAO != null) {
             for (ClientProvider provider : providerDAO.listAll()) {
                 if (accepts(accepted, provider)) {
                     addTrustedProvider(resolved, seen, provider);

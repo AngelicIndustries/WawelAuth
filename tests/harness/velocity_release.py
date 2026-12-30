@@ -16,6 +16,7 @@ from fixture_network import BACKENDS, PROXY
 from forge import HOST, read, require, wait
 from proxy_fixture import port, velocity
 from region_owners import Tags
+from server_status import replies
 
 
 def prepare(root, args, first, second):
@@ -37,6 +38,25 @@ def prepare(root, args, first, second):
 def configure(network, providers):
     config = {"bind": PROXY, "fallbackServers": providers}
     (network.data / "velocity.json").write_text(json.dumps(config))
+
+
+def check_discovery(actor, providers):
+    expected = "issuers " + ",".join(entry["sessionServerUrl"] for entry in providers)
+    wait(lambda: actor.action("status issuers") == expected, "advertised proxy providers", actor.process, 12)
+    print("Client discovered", len(providers), "ordered providers before login")
+
+
+def last_join_stage(proxy, backend, name, destination):
+    """Report only milestones from this visit. The disposable logs disappear on teardown."""
+    for marker, stage in ((f"Forwarded {name} ", "Bukkit join"),
+                          (f"[Backend] Admitted {name} ", "admission"),
+                          (f"[Backend] Inspected {name} ", "owner inspection"),
+                          (f"UUID of player {name} is ", "backend login")):
+        if marker in backend:
+            return stage
+    if f"[server connection] {name} -> {destination} has connected" in proxy:
+        return "proxy connection"
+    return "no connection logged"
 
 
 def provider(issuer):
@@ -89,6 +109,7 @@ def replay(root, args, network, first, second, issuer, c):
         with network.running(0):
             for actor, assigned, host in ((c, "Jack", issuer), (viewer, "Jack_2", other)):
                 select(actor, network, "Jack")
+                check_discovery(actor, issuers[1:])
                 profile = issue_profile(actor, host, "Jack", assigned=assigned)
                 players.append((actor, profile, host))
                 actor.append("guiscale 2")
@@ -115,7 +136,14 @@ def replay(root, args, network, first, second, issuer, c):
         def move(row, target):
             actor, profile, service = row
             join = profile.name not in locations
-            visit(actor, network, target, profile, service is issuer and target is first, join, announced=True)
+            start = len(read(network.log))
+            offset = len(read(target.log))
+            try:
+                visit(actor, network, target, profile, service is issuer and target is first, join, announced=True)
+            except TimeoutError as error:
+                stage = last_join_stage(read(network.log)[start:], read(target.log)[offset:],
+                                        profile.name, target.root.name)
+                raise TimeoutError(f"{error} ({profile.name} -> {target.root.name}, last stage: {stage})") from error
             locations[profile.name] = target
             check_views()
 
@@ -132,6 +160,9 @@ def replay(root, args, network, first, second, issuer, c):
         replacement = root / "next/proxy"
         overlap(proxy, replacement)
         with network.running(1):
+            for actor, _, _ in players:
+                actor.action(f"ping {network.port}")
+                check_discovery(actor, issuers)
             for target, stage in ((first, "joined"), (second, "switched"), (first, "returned")):
                 for row in players:
                     move(row, target)
@@ -187,6 +218,10 @@ def smoke(args):
         configure(network, [entry])
         with network.running(1):
             require((network.data / "names.db").is_file(), "missing database")
+            for marked in (False, True, False):
+                expected = "disabled" if marked else "none"
+                require(replies(network.port, marked) == [expected], "wrong Velocity status advertisement")
+            print("Verified exactly one status reply and WA only for AngelLib")
         print("Verified plugin startup and shutdown")
         toml = network.root / "velocity.toml"
         template = toml.read_text()

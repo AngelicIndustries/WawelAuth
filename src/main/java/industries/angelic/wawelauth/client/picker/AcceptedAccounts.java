@@ -10,13 +10,20 @@ import java.util.Set;
 public final class AcceptedAccounts {
 
     private final String fingerprint;
+    private final Set<String> sessionUrls = new HashSet<>();
     private final Set<String> authUrls = new HashSet<>();
     private final Set<String> authHosts = new HashSet<>();
     private final Set<String> providerNames = new HashSet<>();
 
-    /** Auth URLs use the ping protocol's normalization on both sides. */
     public AcceptedAccounts(String fingerprint, List<String> normalizedUrls, List<String> names) {
+        this(fingerprint, normalizedUrls, names, java.util.Collections.emptyList());
+    }
+
+    /** Session keys preserve path case. Only legacy auth-only entries participate in host matching. */
+    public AcceptedAccounts(String fingerprint, List<String> normalizedUrls, List<String> names,
+        List<String> normalizedSessions) {
         this.fingerprint = key(fingerprint);
+        sessionUrls.addAll(normalizedSessions);
         for (String url : normalizedUrls) {
             if (url == null) continue;
             authUrls.add(url);
@@ -30,12 +37,13 @@ public final class AcceptedAccounts {
     }
 
     public boolean known() {
-        return fingerprint != null || !authUrls.isEmpty() || !providerNames.isEmpty();
+        return fingerprint != null || !sessionUrls.isEmpty() || !authUrls.isEmpty() || !providerNames.isEmpty();
     }
 
     public boolean accepts(String providerKey, String normalizedAuthUrl, String sessionUrl, String apiRoot,
         String name) {
-        return fingerprint != null && fingerprint.equals(key(providerKey)) || authUrls.contains(normalizedAuthUrl)
+        return fingerprint != null && fingerprint.equals(key(providerKey)) || sessionUrls.contains(sessionUrl)
+            || authUrls.contains(normalizedAuthUrl)
             || acceptsHost(normalizedAuthUrl)
             || acceptsHost(sessionUrl)
             || acceptsHost(apiRoot)

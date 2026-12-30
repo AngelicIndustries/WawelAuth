@@ -2,7 +2,9 @@ package industries.angelic.wawelauth.wawelclient;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -12,6 +14,7 @@ import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 import industries.angelic.wawelauth.wawelcore.ping.AccountActionMetadata;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /**
  * Runtime-only ping capability snapshot for one server entry.
@@ -210,6 +213,29 @@ public final class ServerCapabilities {
 
     public List<AcceptedProviderDescriptor> getAcceptedProviders() {
         return acceptedProviders;
+    }
+
+    /** A modern issuer is identified by its session endpoint. Keep any legacy auth-only entries too. */
+    List<AcceptedProviderDescriptor> accountProviders() {
+        Map<String, AcceptedProviderDescriptor> legacy = new LinkedHashMap<>();
+        Map<String, AcceptedProviderDescriptor> sessions = new LinkedHashMap<>();
+        for (String url : acceptedAuthServerUrls) {
+            String key = ProviderEndpoint.key(url);
+            if (key != null) legacy.put(key, new AcceptedProviderDescriptor(null, null, url, null, null, null, null));
+        }
+        for (AcceptedProviderDescriptor descriptor : acceptedProviders) {
+            String auth = ProviderEndpoint.key(descriptor.getAuthServerUrl());
+            String session = ProviderEndpoint.key(descriptor.getSessionServerUrl());
+            if (session != null) {
+                legacy.remove(auth);
+                sessions.put(session, descriptor);
+            } else if (auth != null) {
+                legacy.put(auth, descriptor);
+            }
+        }
+        List<AcceptedProviderDescriptor> result = new ArrayList<>(legacy.values());
+        result.addAll(sessions.values());
+        return result;
     }
 
     public long getUpdatedAtMs() {

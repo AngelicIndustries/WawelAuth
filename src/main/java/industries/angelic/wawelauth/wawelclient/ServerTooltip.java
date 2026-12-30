@@ -43,10 +43,14 @@ public final class ServerTooltip {
         this.ping = ping;
         this.accountProvider = accountProvider;
         Map<String, List<ClientProvider>> byAuth = new LinkedHashMap<>();
+        Map<String, List<ClientProvider>> bySession = new LinkedHashMap<>();
         ClientProvider account = null;
         for (ClientProvider provider : known) {
             String url = ProviderEndpoint.key(provider.getAuthServerUrl());
             if (url != null) byAuth.computeIfAbsent(url, ignored -> new ArrayList<>())
+                .add(provider);
+            String session = ProviderEndpoint.key(provider.getSessionServerUrl());
+            if (session != null) bySession.computeIfAbsent(session, ignored -> new ArrayList<>())
                 .add(provider);
             if (accountProvider != null && accountProvider.equals(provider.getName())) account = provider;
         }
@@ -66,20 +70,15 @@ public final class ServerTooltip {
             rows.add(new Provider(null, localRoot, true, selected));
         }
 
-        // Match whole endpoints. A host can serve several providers under different paths.
-        Map<String, AcceptedProviderDescriptor> endpoints = new LinkedHashMap<>();
-        for (String url : ping.getAcceptedAuthServerUrls()) {
-            String key = ProviderEndpoint.key(url);
-            if (key != null) endpoints.put(key, null);
-        }
-        for (AcceptedProviderDescriptor descriptor : ping.getAcceptedProviders()) {
-            String key = ProviderEndpoint.key(descriptor.getAuthServerUrl());
-            if (key != null) endpoints.put(key, descriptor);
-        }
-        endpoints.forEach((url, descriptor) -> {
-            if (url.equals(localUrl)) return;
-            ClientProvider match = matchProvider(byAuth.get(url), descriptor);
-            String label = match != null ? match.getName() : descriptor == null ? null : descriptor.getName();
+        List<AcceptedProviderDescriptor> endpoints = ping.accountProviders();
+        for (AcceptedProviderDescriptor descriptor : endpoints) {
+            String auth = ProviderEndpoint.key(descriptor.getAuthServerUrl());
+            if (localUrl != null && localUrl.equals(auth)) continue;
+            String session = ProviderEndpoint.key(descriptor.getSessionServerUrl());
+            List<ClientProvider> matches = session == null ? byAuth.get(auth) : bySession.get(session);
+            ClientProvider match = matches != null && matches.size() == 1 ? matches.get(0) : null;
+            String url = auth != null ? auth : session;
+            String label = match != null ? match.getName() : descriptor.getName();
             if (label == null) label = URI.create(url)
                 .getRawAuthority();
             rows.add(
@@ -89,7 +88,7 @@ public final class ServerTooltip {
                     false,
                     match != null && match.getName()
                         .equals(accountProvider)));
-        });
+        }
         // Old payloads can have only names. Do not duplicate modern, endpoint-based entries.
         if (endpoints.isEmpty()) {
             for (String name : ping.getAcceptedProviderNames()) {
@@ -97,21 +96,5 @@ public final class ServerTooltip {
             }
         }
         providers = Collections.unmodifiableList(rows);
-    }
-
-    // A launcher can point several providers at one auth URL. Never let database order decide the label.
-    private static ClientProvider matchProvider(List<ClientProvider> candidates,
-        AcceptedProviderDescriptor descriptor) {
-        if (candidates == null) return null;
-        if (candidates.size() == 1) return candidates.get(0);
-        String session = descriptor == null ? null : ProviderEndpoint.key(descriptor.getSessionServerUrl());
-        if (session == null) return null;
-        ClientProvider match = null;
-        for (ClientProvider candidate : candidates) {
-            if (!session.equals(ProviderEndpoint.key(candidate.getSessionServerUrl()))) continue;
-            if (match != null) return null;
-            match = candidate;
-        }
-        return match;
     }
 }

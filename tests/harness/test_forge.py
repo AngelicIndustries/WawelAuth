@@ -45,6 +45,16 @@ class FixtureTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "wrong saved player UUID"):
             velocity_release.check_save(self.root, player)
 
+    def test_release_timeout_reports_only_the_requested_player_and_destination(self):
+        proxy = "[server connection] Jack -> second has connected"
+        backend = "Forwarded Jack_2 id false 1 digest"
+        stage = velocity_release.last_join_stage
+        self.assertEqual(stage(proxy, backend, "Jack", "first"), "no connection logged")
+        self.assertEqual(stage(proxy, backend, "Jack", "second"), "proxy connection")
+        backend += "\nUUID of player Jack is id\n[Backend] Inspected Jack RETURNING"
+        self.assertEqual(stage(proxy, backend, "Jack", "second"), "owner inspection")
+        self.assertEqual(stage(proxy, backend, "Jack_2", "second"), "Bukkit join")
+
     def test_release_texture_is_stable_across_transfers_but_fresh_per_login(self):
         network = Namespace(forwarded_textures={})
         profile = forwarding.Profile("id", name="Jack")

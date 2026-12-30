@@ -74,10 +74,17 @@ java -Dmojang.sessionserver=http://127.0.0.1:24451/session/minecraft/hasJoined \
    their saved owners and holds have been reviewed and reconciled.
    The comparison tool below does not import them.
 
-WA clients receive provider data after joining each destination. The
-Velocity server-list ping does not offer WA provider discovery. Renamed
-players require WA's assigned-name support. Clients without WA can lose
-custom skins.
+WA clients see the enabled providers in the server list before joining.
+The proxy adds its own provider list to AngelLib's 1.7.10 status reply
+and sends it again after each backend join. It advertises no local
+registration. Keep provider names, URLs and skin domains suitable for
+public display. For compatibility with older clients, set `accountUrl`
+when it cannot be derived from a `/sessionserver` endpoint.
+
+If the extended reply exceeds 32,767 UTF-8 bytes, the proxy sends the
+ordinary reply. Check the favicon and player sample size if discovery
+is missing. Renamed players require WA's assigned-name support. Clients
+without WA can lose custom skins.
 
 ## Issue admission certificates offline
 

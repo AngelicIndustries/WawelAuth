@@ -193,6 +193,34 @@ public class SessionBridgeTest {
     }
 
     @Test
+    public void modernPingSelectsTheExactIssuerEvenWhenTheAuthUrlIsSharedOrMissing() {
+        InMemoryProviderDao providers = new InMemoryProviderDao();
+        InMemoryAccountDao accounts = new InMemoryAccountDao();
+        ClientProvider upper = provider("Upper", ALPHA_AUTH);
+        upper.setSessionServerUrl("https://alpha.example/Studio/session");
+        ClientProvider lower = provider("Lower", ALPHA_AUTH);
+        lower.setSessionServerUrl("https://alpha.example/studio/session");
+        providers.create(upper);
+        providers.create(lower);
+        long expected = accounts.create(account("Upper", UUID.randomUUID()));
+        long other = accounts.create(account("Lower", UUID.randomUUID()));
+        SessionBridge bridge = new SessionBridge(null, providers, accounts, null, launcherSession("token"));
+        bridge.setDefaultAccountId(other);
+        for (String auth : new String[] { null, ALPHA_AUTH }) {
+            JsonObject payload = new JsonObject();
+            JsonArray descriptors = new JsonArray();
+            descriptors.add(advertised(auth, "https://ALPHA.example/Studio/session/", null));
+            payload.add("acceptedProviderDescriptors", descriptors);
+            JsonArray urls = new JsonArray();
+            if (auth != null) urls.add(new JsonPrimitive(auth));
+            payload.add("acceptedAuthServerUrls", urls);
+            ServerCapabilities caps = ServerCapabilities.fromPayload(payload, 1L);
+            Assert.assertEquals(expected, bridge.findAccountForUnboundServer(caps));
+            Assert.assertEquals(other, bridge.chooseAccount(other, caps).accountId);
+        }
+    }
+
+    @Test
     public void advertisedProvidersWeAlreadyHaveAreNotAddedAgain() {
         ClientProvider mojang = provider("Mojang", "https://authserver.mojang.com");
         mojang.setSessionServerUrl("https://sessionserver.mojang.com");

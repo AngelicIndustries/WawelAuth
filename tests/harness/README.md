@@ -261,7 +261,9 @@ For the two-client Velocity run, add `--velocity-plugin "$PLUGIN_JAR"`
 with `--online --same-name --admission --tabfaces "$TABFACES_JAR"`.
 Use `--split-hosts` or the WireGuard wrapper below. The runner installs
 only the supplied jar on the proxy. It first excludes one issuer, checks
-the refusal and then restarts with both. Both destinations must publish
+the refusal and then restarts with both. McHarness `69e27cd` or newer
+checks the ordered provider list on both clients before login and again
+after refreshing the same entry. Both destinations must publish
 the correct provider roster. Each player must retain their texture
 fingerprint across transfers within a login. The runner stages two certificates
 for the second backend under the same temporary CA. It tests the original
@@ -274,7 +276,8 @@ The final check reads the UUID inside each player save on both servers
 and compares it with the assigned profile.
 Keep the fixture run for injected errors and the silent backend control.
 
-For a startup-only check without game clients, run the following command.
+For startup and status checks without game clients, run the following
+command. Only the marked 1.7.10 status request should receive WA data.
 
 ```sh
 python3 -B tests/harness/velocity_release.py --proxies "$PROXY_DIR" \
