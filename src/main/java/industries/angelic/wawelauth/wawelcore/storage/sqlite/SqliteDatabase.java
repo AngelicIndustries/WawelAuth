@@ -10,7 +10,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /**
  * Manages the SQLite database connection and schema initialization.
@@ -99,7 +99,7 @@ public class SqliteDatabase {
                 stmt.execute("PRAGMA busy_timeout=5000");
             }
             createTables();
-            WawelAuth.LOG.info("SQLite database initialized at {}", dbPath);
+            WawelCore.LOG.info("SQLite database initialized at {}", dbPath);
         } catch (SQLException e) {
             throw new RuntimeException("Failed to initialize database", e);
         }
@@ -210,7 +210,7 @@ public class SqliteDatabase {
                 }
                 connection.setAutoCommit(true);
             } catch (SQLException e) {
-                WawelAuth.LOG.error("Failed to roll back transaction", e);
+                WawelCore.LOG.error("Failed to roll back transaction", e);
             }
         }
     }
@@ -220,7 +220,7 @@ public class SqliteDatabase {
             try {
                 connection.close();
             } catch (SQLException e) {
-                WawelAuth.LOG.warn("Error closing database", e);
+                WawelCore.LOG.warn("Error closing database", e);
             }
         }
     }
@@ -360,7 +360,7 @@ public class SqliteDatabase {
             """);
         stmt.execute("DROP TABLE admin_player_list_provider_bindings");
         if (copied > 0) {
-            WawelAuth.LOG.info("Migrated {} user list provider bindings.", copied);
+            WawelCore.LOG.info("Migrated {} user list provider bindings.", copied);
         }
     }
 
@@ -373,6 +373,6 @@ public class SqliteDatabase {
             }
         }
         stmt.execute("ALTER TABLE profiles ADD COLUMN cape_animated INTEGER DEFAULT 0");
-        WawelAuth.LOG.info("Migrated profiles table: added cape_animated column.");
+        WawelCore.LOG.info("Migrated profiles table: added cape_animated column.");
     }
 }

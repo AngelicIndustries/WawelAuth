@@ -1,6 +1,6 @@
 package industries.angelic.wawelauth.wawelserver;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /**
  * Whether the dedicated server may start. When Wawel Auth's server module can't run as configured, it logs why and
@@ -14,7 +14,7 @@ public final class ServerStartup {
 
     /** Refuses startup, after the reason has been logged. */
     public static void refuse() {
-        if (!refused) WawelAuth.LOG.error("Wawel Auth stops the server instead of starting it.");
+        if (!refused) WawelCore.LOG.error("Wawel Auth stops the server instead of starting it.");
         refused = true;
     }
 

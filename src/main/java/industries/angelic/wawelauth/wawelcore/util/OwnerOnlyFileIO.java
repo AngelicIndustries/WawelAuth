@@ -12,7 +12,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
 import java.util.Set;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 public final class OwnerOnlyFileIO {
 
@@ -62,7 +62,7 @@ public final class OwnerOnlyFileIO {
             file.setReadable(true, true);
             file.setWritable(true, true);
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to restrict permissions on {}", file.getAbsolutePath(), e);
+            WawelCore.LOG.warn("Failed to restrict permissions on {}", file.getAbsolutePath(), e);
         }
     }
 }

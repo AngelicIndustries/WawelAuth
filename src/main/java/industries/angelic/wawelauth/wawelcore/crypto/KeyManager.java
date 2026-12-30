@@ -14,7 +14,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.util.OwnerOnlyFileIO;
 
 /**
@@ -58,7 +58,7 @@ public class KeyManager {
                 PublicKey pub = loadPublicKey(pubFile);
                 keyPair = new KeyPair(pub, priv);
                 OwnerOnlyFileIO.restrictToOwner(privFile);
-                WawelAuth.LOG.info("Loaded RSA keypair from {}", stateDir.getAbsolutePath());
+                WawelCore.LOG.info("Loaded RSA keypair from {}", stateDir.getAbsolutePath());
             } catch (Exception e) {
                 throw new RuntimeException(
                     "Failed to load keypair from " + stateDir + ": delete both key files to regenerate",
@@ -83,7 +83,7 @@ public class KeyManager {
                 keyPair.getPrivate()
                     .getEncoded(),
                 true);
-            WawelAuth.LOG.info("Generated new RSA-{} keypair in {}", KEY_SIZE, stateDir.getAbsolutePath());
+            WawelCore.LOG.info("Generated new RSA-{} keypair in {}", KEY_SIZE, stateDir.getAbsolutePath());
         } catch (IOException e) {
             throw new RuntimeException("Failed to save keypair", e);
         }

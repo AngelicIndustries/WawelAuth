@@ -12,9 +12,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
-import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 import industries.angelic.wawelauth.wawelcore.util.HexUtil;
 
@@ -45,11 +43,11 @@ public final class WawelPingPayload {
 
     private WawelPingPayload() {}
 
-    public static JsonObject buildServerPayload(ServerConfig config) {
+    public static JsonObject buildServerPayload(ProviderAdvertisement config) {
         return buildServerPayload(config, null);
     }
 
-    public static JsonObject buildServerPayload(ServerConfig config, String localPublicKeyBase64) {
+    public static JsonObject buildServerPayload(ProviderAdvertisement config, String localPublicKeyBase64) {
         JsonObject payload = new JsonObject();
         payload.addProperty(KEY_VERSION, VERSION);
 
@@ -70,17 +68,13 @@ public final class WawelPingPayload {
             payload.addProperty(KEY_API_ROOT, apiRoot);
         }
 
-        String normalizedLocalKey = StringUtil.trimToNull(localPublicKeyBase64);
+        String normalizedLocalKey = trimToNull(localPublicKeyBase64);
         String localFingerprint = computeKeyFingerprint(normalizedLocalKey);
         boolean localAuthSupported = yggdrasilEnabled && apiRoot != null && localFingerprint != null;
         payload.addProperty(KEY_LOCAL_AUTH_SUPPORTED, localAuthSupported);
         if (localAuthSupported) {
             payload.addProperty(KEY_LOCAL_AUTH_API_ROOT, apiRoot);
-            payload.add(
-                AccountActionMetadata.KEY,
-                AccountActionMetadata.encode(
-                    config.getRegistration()
-                        .getPolicy()));
+            payload.add(AccountActionMetadata.KEY, AccountActionMetadata.encode(config.getRegistrationPolicy()));
             payload.addProperty(KEY_LOCAL_AUTH_PUBLIC_KEY_FINGERPRINT, localFingerprint);
             payload.addProperty(KEY_LOCAL_AUTH_PUBLIC_KEY_BASE64, normalizedLocalKey);
             payload.add(KEY_LOCAL_AUTH_SKIN_DOMAINS, toJsonArray(config.getSkinDomains()));
@@ -127,7 +121,7 @@ public final class WawelPingPayload {
 
         for (JsonElement element : payload.getAsJsonArray(key)) {
             if (element == null || !element.isJsonPrimitive()) continue;
-            String value = StringUtil.trimToNull(element.getAsString());
+            String value = trimToNull(element.getAsString());
             if (value != null) {
                 values.add(value);
             }
@@ -150,8 +144,18 @@ public final class WawelPingPayload {
         return result;
     }
 
+    private static String trimToNull(String raw) {
+        if (raw == null) return null;
+        String value = raw.trim();
+        return value.isEmpty() ? null : value;
+    }
+
     public static String normalizeUrl(String raw) {
-        return StringUtil.stripTrailingSlashes(raw);
+        String value = trimToNull(raw);
+        if (value == null) return null;
+        int end = value.length();
+        while (end > 0 && value.charAt(end - 1) == '/') end--;
+        return end == 0 ? null : value.substring(0, end);
     }
 
     /**
@@ -210,7 +214,7 @@ public final class WawelPingPayload {
         }
 
         JsonObject descriptor = new JsonObject();
-        String name = StringUtil.trimToNull(fallback.getName());
+        String name = trimToNull(fallback.getName());
         if (name != null) {
             descriptor.addProperty(KEY_PROVIDER_NAME, name);
         }
@@ -226,7 +230,7 @@ public final class WawelPingPayload {
         if (servicesUrl != null) {
             descriptor.addProperty(KEY_PROVIDER_SERVICES_URL, servicesUrl);
         }
-        String publicKey = StringUtil.trimToNull(fallback.getSignaturePublicKeyBase64());
+        String publicKey = trimToNull(fallback.getSignaturePublicKeyBase64());
         if (publicKey != null) {
             descriptor.addProperty(KEY_PROVIDER_SIGNATURE_PUBLIC_KEY, publicKey);
         }
@@ -239,7 +243,7 @@ public final class WawelPingPayload {
         LinkedHashSet<String> domains = new LinkedHashSet<>();
         if (fallback != null) {
             for (String domain : fallback.getSkinDomains()) {
-                String normalized = StringUtil.trimToNull(domain);
+                String normalized = trimToNull(domain);
                 if (normalized != null) {
                     domains.add(normalized);
                 }

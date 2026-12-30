@@ -6,13 +6,13 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.angellib.util.StringUtil;
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
@@ -26,7 +26,7 @@ public final class FallbackKeyDiscovery {
     private FallbackKeyDiscovery() {}
 
     /** Fetch missing signaturePublicKeyBase64 for each fallback from their API root. */
-    public static void discoverKeys(ServerConfig config) {
+    public static void discoverKeys(ServerConfig config, Consumer<String> debug) {
         if (config == null || config.getFallbackServers()
             .isEmpty()) {
             return;
@@ -35,9 +35,10 @@ public final class FallbackKeyDiscovery {
         for (FallbackServer fallback : config.getFallbackServers()) {
             if (fallback == null) continue;
 
-            String existing = StringUtil.trimToNull(fallback.getSignaturePublicKeyBase64());
-            if (existing != null) {
-                WawelAuth.LOG.info(
+            String existing = fallback.getSignaturePublicKeyBase64();
+            if (existing != null && !existing.trim()
+                .isEmpty()) {
+                WawelCore.LOG.info(
                     "[KeyDiscovery] Fallback '{}' already has signaturePublicKeyBase64, skipping",
                     fallback.getName());
                 continue;
@@ -45,7 +46,7 @@ public final class FallbackKeyDiscovery {
 
             java.util.List<String> candidates = deriveMetadataUrls(fallback);
             if (candidates.isEmpty()) {
-                WawelAuth.LOG.info(
+                WawelCore.LOG.info(
                     "[KeyDiscovery] Fallback '{}': cannot derive metadata URL from config, skipping",
                     fallback.getName());
                 continue;
@@ -54,14 +55,14 @@ public final class FallbackKeyDiscovery {
             boolean found = false;
             for (String candidateUrl : candidates) {
                 try {
-                    WawelAuth.LOG.info(
+                    WawelCore.LOG.info(
                         "[KeyDiscovery] Trying metadata for fallback '{}' at {}",
                         fallback.getName(),
                         candidateUrl);
-                    String key = fetchSignaturePublicKey(candidateUrl);
+                    String key = fetchSignaturePublicKey(candidateUrl, debug);
                     if (key != null) {
                         fallback.setSignaturePublicKeyBase64(key);
-                        WawelAuth.LOG.info(
+                        WawelCore.LOG.info(
                             "[KeyDiscovery] Discovered signaturePublicKey for fallback '{}' from {} ({}...)",
                             fallback.getName(),
                             candidateUrl,
@@ -70,11 +71,11 @@ public final class FallbackKeyDiscovery {
                         break;
                     }
                 } catch (Exception inner) {
-                    WawelAuth.debug("[KeyDiscovery] " + candidateUrl + " failed: " + inner.getMessage());
+                    debug.accept("[KeyDiscovery] " + candidateUrl + " failed: " + inner.getMessage());
                 }
             }
             if (!found) {
-                WawelAuth.LOG.warn(
+                WawelCore.LOG.warn(
                     "[KeyDiscovery] Fallback '{}': no signaturePublickey found at any candidate URL: {}",
                     fallback.getName(),
                     candidates);
@@ -83,7 +84,7 @@ public final class FallbackKeyDiscovery {
         }
     }
 
-    private static String fetchSignaturePublicKey(String apiRoot) throws IOException {
+    private static String fetchSignaturePublicKey(String apiRoot, Consumer<String> debug) throws IOException {
         URL url = new URL(apiRoot);
         HttpURLConnection conn = null;
         try {
@@ -94,7 +95,7 @@ public final class FallbackKeyDiscovery {
 
             int status = conn.getResponseCode();
             if (status != 200) {
-                WawelAuth.debug("API root metadata returned HTTP " + status + " for " + apiRoot);
+                debug.accept("API root metadata returned HTTP " + status + " for " + apiRoot);
                 return null;
             }
 

@@ -8,7 +8,8 @@ import java.util.List;
 import com.google.gson.annotations.SerializedName;
 
 import industries.angelic.wawelauth.Tags;
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
+import industries.angelic.wawelauth.wawelcore.ping.ProviderAdvertisement;
 
 /**
  * Server-side configuration, stored as server.json in WawelAuth's active data
@@ -22,7 +23,7 @@ import industries.angelic.wawelauth.WawelAuth;
  * Getters for nested objects and lists are null-safe: if a user sets
  * a section to null in their JSON, a fresh default is re-created.
  */
-public class ServerConfig {
+public class ServerConfig implements ProviderAdvertisement {
 
     public static final int MIN_TLS_HANDSHAKE_TIMEOUT_SECONDS = 1;
     public static final int MAX_TLS_HANDSHAKE_TIMEOUT_SECONDS = 300;
@@ -95,6 +96,7 @@ public class ServerConfig {
         uniquePlayerNames = enabled;
     }
 
+    @Override
     public boolean isLocalAuthEnabled() {
         return enableLocalAuth;
     }
@@ -155,6 +157,7 @@ public class ServerConfig {
      * Public-facing full API root URL for authlib-injector and texture URLs.
      * Built from publicBaseUrl + apiRoot.
      */
+    @Override
     public String getEffectiveApiRoot() {
         if (hasAbsoluteLikeApiRoot()) {
             return null;
@@ -231,6 +234,7 @@ public class ServerConfig {
         return normalizeApiRoutePrefix(apiRoot);
     }
 
+    @Override
     public List<String> getSkinDomains() {
         if (skinDomains == null) skinDomains = new ArrayList<>();
         return skinDomains;
@@ -250,6 +254,11 @@ public class ServerConfig {
     public Features getFeatures() {
         if (features == null) features = new Features();
         return features;
+    }
+
+    @Override
+    public RegistrationPolicy getRegistrationPolicy() {
+        return getRegistration().getPolicy();
     }
 
     public Registration getRegistration() {
@@ -287,6 +296,7 @@ public class ServerConfig {
         return admin;
     }
 
+    @Override
     public List<FallbackServer> getFallbackServers() {
         if (fallbackServers == null) fallbackServers = new ArrayList<>();
         return fallbackServers;
@@ -311,7 +321,7 @@ public class ServerConfig {
                 autoAddedSkinDomain = host;
             }
         } catch (Exception e) {
-            WawelAuth.LOG.warn(
+            WawelCore.LOG.warn(
                 "Invalid effective API root '{}', could not extract host for skinDomains: {}",
                 effectiveApiRoot,
                 e.getMessage());
@@ -578,7 +588,7 @@ public class ServerConfig {
         private String publicDescription = "";
 
         public String getImplementationName() {
-            return WawelAuth.MODNAME;
+            return WawelCore.NAME;
         }
 
         /**

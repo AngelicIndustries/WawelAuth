@@ -1,6 +1,6 @@
 package industries.angelic.wawelauth.wawelcore.storage.sqlite;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /**
  * Safe enum parsing for database values.
@@ -19,7 +19,7 @@ public final class EnumUtil {
         try {
             return Enum.valueOf(enumType, value);
         } catch (IllegalArgumentException e) {
-            WawelAuth.LOG.warn(
+            WawelCore.LOG.warn(
                 "Unknown {} value in database: '{}', defaulting to {}",
                 enumType.getSimpleName(),
                 value,

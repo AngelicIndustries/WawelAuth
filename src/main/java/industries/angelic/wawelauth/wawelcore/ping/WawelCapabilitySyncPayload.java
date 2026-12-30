@@ -6,8 +6,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
-
 /**
  * Shared encoder/decoder for the post-join capability sync payload.
  */
@@ -19,9 +17,14 @@ public final class WawelCapabilitySyncPayload {
 
     private WawelCapabilitySyncPayload() {}
 
-    public static byte[] encodeServerPayload(ServerConfig config, String localPublicKeyBase64) {
+    public static byte[] encodeServerPayload(ProviderAdvertisement config, String localPublicKeyBase64) {
+        return encode(config, localPublicKeyBase64, true);
+    }
+
+    /** Only advertise lookup support when this host handles name requests. */
+    public static byte[] encode(ProviderAdvertisement config, String localPublicKeyBase64, boolean nameLookup) {
         JsonObject payload = WawelPingPayload.buildServerPayload(config, localPublicKeyBase64);
-        payload.addProperty(KEY_NAME_LOOKUP, true);
+        if (nameLookup) payload.addProperty(KEY_NAME_LOOKUP, true);
         return payload.toString()
             .getBytes(StandardCharsets.UTF_8);
     }

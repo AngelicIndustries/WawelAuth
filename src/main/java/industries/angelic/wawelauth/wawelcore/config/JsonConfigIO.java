@@ -17,7 +17,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /**
  * Loads and saves JSON config files using GSON (bundled with Minecraft).
@@ -77,7 +77,7 @@ public class JsonConfigIO {
         try {
             saveChecked(file, config);
         } catch (IOException e) {
-            WawelAuth.LOG.error("Failed to save config {}", file.getName(), e);
+            WawelCore.LOG.error("Failed to save config {}", file.getName(), e);
         }
     }
 
@@ -102,7 +102,7 @@ public class JsonConfigIO {
             moveAtomically(tmp, file);
         } finally {
             if (tmp != null && tmp.exists() && !tmp.delete()) {
-                WawelAuth.LOG.warn("Failed to delete temp config file {}", tmp.getName());
+                WawelCore.LOG.warn("Failed to delete temp config file {}", tmp.getName());
             }
         }
     }

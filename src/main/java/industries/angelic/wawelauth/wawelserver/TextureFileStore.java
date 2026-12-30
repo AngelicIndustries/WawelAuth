@@ -8,7 +8,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /**
  * File I/O for texture images stored as {@code {stateDir}/textures/{hash}.png}
@@ -23,7 +23,7 @@ public class TextureFileStore {
     public TextureFileStore(File stateDir) {
         this.textureDir = new File(stateDir, "textures");
         if (!textureDir.exists() && !textureDir.mkdirs()) {
-            WawelAuth.LOG.warn("Failed to create texture directory: {}", textureDir.getAbsolutePath());
+            WawelCore.LOG.warn("Failed to create texture directory: {}", textureDir.getAbsolutePath());
         }
         deleteLeftoverTempFiles();
     }
@@ -33,7 +33,7 @@ public class TextureFileStore {
         if (files == null) return;
         for (File file : files) {
             if (!file.delete()) {
-                WawelAuth.LOG.warn("Failed to delete leftover temp texture file: {}", file.getName());
+                WawelCore.LOG.warn("Failed to delete leftover temp texture file: {}", file.getName());
             }
         }
     }
@@ -56,7 +56,7 @@ public class TextureFileStore {
             }
             return data;
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to read texture {}: {}", hash, e.getMessage());
+            WawelCore.LOG.warn("Failed to read texture {}: {}", hash, e.getMessage());
             return null;
         }
     }
@@ -101,7 +101,7 @@ public class TextureFileStore {
             }
         } finally {
             if (tmp.exists() && !tmp.delete()) {
-                WawelAuth.LOG.warn("Failed to delete temp texture file: {}", tmp.getName());
+                WawelCore.LOG.warn("Failed to delete temp texture file: {}", tmp.getName());
             }
         }
     }
@@ -110,13 +110,13 @@ public class TextureFileStore {
         File png = pngFileFor(hash);
         if (png.exists()) {
             if (!png.delete()) {
-                WawelAuth.LOG.warn("Failed to delete texture file: {}.png", hash);
+                WawelCore.LOG.warn("Failed to delete texture file: {}.png", hash);
             }
             return;
         }
         File gif = gifFileFor(hash);
         if (gif.exists() && !gif.delete()) {
-            WawelAuth.LOG.warn("Failed to delete texture file: {}.gif", hash);
+            WawelCore.LOG.warn("Failed to delete texture file: {}.gif", hash);
         }
     }
 

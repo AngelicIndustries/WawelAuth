@@ -2,7 +2,6 @@ package industries.angelic.wawelauth;
 
 import java.util.Map;
 
-import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import cpw.mods.fml.common.Mod;
@@ -16,6 +15,7 @@ import cpw.mods.fml.common.event.FMLServerStoppingEvent;
 import cpw.mods.fml.common.network.NetworkCheckHandler;
 import cpw.mods.fml.relauncher.Side;
 import industries.angelic.wawelauth.test.SqliteSmokeTest;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.config.LocalConfig;
 
 @Mod(
@@ -31,10 +31,10 @@ import industries.angelic.wawelauth.wawelcore.config.LocalConfig;
         @Mod.CustomProperty(k = "backgroundFile", v = "assets/wawelauth/background.png") })
 public class WawelAuth {
 
-    public static final String MODID = "wawelauth";
-    public static final String MODNAME = "Wawel Auth";
+    public static final String MODID = WawelCore.ID;
+    public static final String MODNAME = WawelCore.NAME;
     public static final String MODGROUP = "industries.angelic";
-    public static final Logger LOG = LogManager.getLogger(MODID);
+    public static final Logger LOG = WawelCore.LOG;
 
     private static boolean DEBUG_MODE;
 

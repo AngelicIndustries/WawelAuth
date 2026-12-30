@@ -10,7 +10,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-import com.mojang.util.UUIDTypeAdapter;
+
+import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 
 /**
  * Encode/decode player-provider sync payload (WAUTH|PP).
@@ -27,7 +28,7 @@ public final class PlayerProviderSyncPayload {
         JsonObject root = new JsonObject();
         JsonObject players = new JsonObject();
         for (Map.Entry<UUID, String> entry : playerProviders.entrySet()) {
-            players.addProperty(UUIDTypeAdapter.fromUUID(entry.getKey()), entry.getValue());
+            players.addProperty(UuidUtil.toUnsigned(entry.getKey()), entry.getValue());
         }
         root.add("players", players);
         return root.toString()
@@ -38,12 +39,7 @@ public final class PlayerProviderSyncPayload {
      * Encode a single player-provider association.
      */
     public static byte[] encodeSingle(UUID playerUuid, String providerSessionUrl) {
-        JsonObject root = new JsonObject();
-        JsonObject players = new JsonObject();
-        players.addProperty(UUIDTypeAdapter.fromUUID(playerUuid), providerSessionUrl);
-        root.add("players", players);
-        return root.toString()
-            .getBytes(StandardCharsets.UTF_8);
+        return encode(Collections.singletonMap(playerUuid, providerSessionUrl));
     }
 
     /** Decode a player-provider mapping, or empty map on failure. */
@@ -68,7 +64,7 @@ public final class PlayerProviderSyncPayload {
             Map<UUID, String> result = new HashMap<>();
             for (Map.Entry<String, JsonElement> entry : players.entrySet()) {
                 try {
-                    UUID uuid = UUIDTypeAdapter.fromString(entry.getKey());
+                    UUID uuid = UuidUtil.fromUnsigned(entry.getKey());
                     if (entry.getValue() instanceof JsonPrimitive) {
                         String sessionUrl = entry.getValue()
                             .getAsString();

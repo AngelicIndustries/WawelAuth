@@ -99,7 +99,7 @@ public class WawelServer {
         warnAboutRefusedAddresses(config);
 
         // Discover fallback providers' public signing keys
-        FallbackKeyDiscovery.discoverKeys(config);
+        FallbackKeyDiscovery.discoverKeys(config, WawelAuth::debug);
 
         // Crypto
         keyManager = new KeyManager(stateDir);

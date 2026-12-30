@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /**
  * Explains Java's "illegal IPv4 address" without showing the address. With Forge's security manager installed,
@@ -93,7 +93,7 @@ public final class AddressDiagnostics {
         String message = describe(source, url);
         if (message == null) return false;
         if (WARNED.add(source + '\n' + url)) {
-            WawelAuth.LOG.warn(message);
+            WawelCore.LOG.warn(message);
         }
         return true;
     }
@@ -111,7 +111,7 @@ public final class AddressDiagnostics {
     public static void logEnvironment() {
         if (WARNED.add("environment")) {
             SecurityManager securityManager = System.getSecurityManager();
-            WawelAuth.LOG.warn(
+            WawelCore.LOG.warn(
                 "Java {} ({}), security manager: {}",
                 System.getProperty("java.version"),
                 System.getProperty("java.vendor"),

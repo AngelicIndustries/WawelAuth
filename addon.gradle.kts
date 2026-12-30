@@ -14,6 +14,8 @@ import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.jvm.tasks.Jar
 import org.gradle.language.jvm.tasks.ProcessResources
+import xyz.wagyourtail.jvmdg.gradle.task.DowngradeJar
+import java.io.DataInputStream
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipFile
 
@@ -111,7 +113,13 @@ val bouncyCastleVersion = wawelProp("bouncyCastleVersion") ?: "1.84"
 
 val reobfJar = tasks.named<Jar>("reobfJar")
 val baseJar = tasks.named<Jar>("jar")
-val shadedDevJar = tasks.named<Jar>("shadowJar")
+// Forge loads one set of remapped classes. Extra versioned copies would also bypass
+// the CurseForge exclusions below. Keep the native output for standalone checks.
+tasks.withType<DowngradeJar>().configureEach {
+    multiReleaseOriginal.set(false)
+    multiReleaseVersions.set(emptySet())
+}
+val shadedDevJar by lazy { tasks.named<Jar>("shadeDowngradedApi") }
 
 // The default Maven artifacts must be self-contained: downstream RFG runs put
 // the dev artifact directly on the launch classpath, where DepLoader is not a
@@ -120,8 +128,10 @@ val shadedDevJar = tasks.named<Jar>("shadowJar")
 reobfJar.configure {
     archiveClassifier.set("slim")
 }
-shadedDevJar.configure {
-    archiveClassifier.set("slim-dev")
+afterEvaluate {
+    shadedDevJar.configure {
+        archiveClassifier.set("slim-dev")
+    }
 }
 // addon.gradle.kts is evaluated before dependencies.gradle, so create these
 // custom configurations here and let dependencies.gradle populate them later.
@@ -142,10 +152,10 @@ val curseForgeReplacementSourceSet = sourceSets.create("curseforgeReplacement") 
 }
 
 tasks.named<JavaCompile>(curseForgeReplacementSourceSet.compileJavaTaskName).configure {
-    sourceCompatibility = tasks.named<JavaCompile>("compileJava").get().sourceCompatibility
-    targetCompatibility = tasks.named<JavaCompile>("compileJava").get().targetCompatibility
+    // This empty distribution stub is inserted after the main jar has been downgraded.
+    options.release.set(8)
     options.encoding = "UTF-8"
-    options.annotationProcessorPath = configurations.named("annotationProcessor").get()
+    options.annotationProcessorPath = files()
 }
 
 val curseForgeReplacementJar = tasks.register<Jar>("curseForgeReplacementJar") {
@@ -234,6 +244,10 @@ tasks.named<ProcessResources>("processResources").configure {
     }
     filesMatching("META-INF/wawelauth-sqlite.properties") {
         expand("sqliteJdbcVersion" to sqliteJdbcVersion)
+    }
+    from(providers.provider { configurations.getByName("jvmdgApiForJava8").map(::zipTree) }) {
+        include("LICENSE.md", "license/LGPLv2.1.md")
+        into("META-INF/licenses/JvmDowngrader")
     }
     // DepLoader's small bootstrap jar is embedded; FalsePatternLib itself is
     // neither bundled nor required as an installed mod.
@@ -340,18 +354,49 @@ fun replaceOutgoingJar(configurationName: String, jarTask: TaskProvider<out Jar>
     }
 }
 
-replaceOutgoingJar("apiElements", fatDevJar)
-replaceOutgoingJar("runtimeElements", fatDevJar)
-replaceOutgoingJar("reobfElements", fatJar)
-
-plugins.withId("maven-publish") {
-    extensions.getByType(PublishingExtension::class.java)
-        .publications
-        .withType(MavenPublication::class.java)
-        .configureEach {
+// GTNH sets the outgoing variants to the downgraded jar after evaluating
+// this script. Publish the self-contained variants by default on Java 8+.
+afterEvaluate {
+    replaceOutgoingJar("apiElements", fatDevJar)
+    replaceOutgoingJar("runtimeElements", fatDevJar)
+    replaceOutgoingJar("reobfElements", fatJar)
+    extensions.findByType(PublishingExtension::class.java)?.publications
+        ?.withType(MavenPublication::class.java)?.configureEach {
             artifact(reobfJar)
             artifact(shadedDevJar)
         }
+}
+
+// Check the actual release artifacts, including the stub added after downgrading.
+val verifyLegacyBytecode = tasks.register("verifyLegacyBytecode") {
+    group = "verification"
+    description = "Checks Java 8 bytecode and JVM Downgrader notices in the mod distributions."
+    val jars = listOf(fatJar, fatDevJar, reobfJar, shadedDevJar, androidJar, reobfCurseForgeJar, curseForgeFatJar)
+    val archives = files(jars.map { it.flatMap { task -> task.archiveFile } })
+    inputs.files(archives)
+    doLast {
+        for (file in archives) {
+            ZipFile(file).use { zip ->
+                check(zip.getEntry("META-INF/licenses/JvmDowngrader/license/LGPLv2.1.md") != null) {
+                    "Missing JVM Downgrader license in ${file.name}"
+                }
+                for (entry in zip.entries()) {
+                    val name = entry.name
+                    if (!name.endsWith(".class")) continue
+                    if (!name.contains("industries/angelic/wawelauth/") && !name.contains("wawelauth/xyz/")) continue
+                    val version = zip.getInputStream(entry).use { input ->
+                        val header = DataInputStream(input)
+                        check(header.readInt() == 0xCAFEBABE.toInt()) { "Invalid class file $name" }
+                        header.readUnsignedShort() // minor
+                        header.readUnsignedShort() // major
+                    }
+                    check(version <= 52 && !name.startsWith("META-INF/versions/")) {
+                        "Unexpected class in ${file.name}: $name (version $version)"
+                    }
+                }
+            }
+        }
+    }
 }
 
 val verifyDistributionJars = tasks.register("verifyDistributionJars") {
@@ -517,7 +562,6 @@ val compilePortablePicker = tasks.register<JavaCompile>("compilePortablePicker")
     })
     classpath = files()
     options.annotationProcessorPath = files()
-    options.release.set(8)
     destinationDirectory.set(layout.buildDirectory.dir("portablePicker"))
 }
 
@@ -530,13 +574,80 @@ val compilePortableForms = tasks.register<JavaCompile>("compilePortableForms") {
     })
     classpath = files()
     options.annotationProcessorPath = files()
-    options.release.set(8)
     destinationDirectory.set(layout.buildDirectory.dir("portableForms"))
 }
 
+// Compile against the native JDK. Only distributed jars need downlevel bytecode.
+val compilePortableIdentity = tasks.register<JavaCompile>("compilePortableIdentity") {
+    source(mainSourceSet.java.matching {
+        val root = "industries/angelic/wawelauth"
+        include("$root/api/skin/SkinPart.java")
+        include("$root/wawelcore/data/**")
+        include("$root/wawelcore/storage/*DAO.java")
+        include("$root/wawelcore/identity/ServerNames.java")
+        include("$root/wawelcore/crypto/PasswordHasher.java")
+        for (name in listOf("FallbackServer", "FallbackServersConfig", "LocalConfig", "RegistrationPolicy")) {
+            include("$root/wawelcore/config/$name.java")
+        }
+        for (name in listOf("IPlayerCapeState", "SkinPartFlags", "SkinPartLayout")) {
+            include("$root/wawelcore/skin/$name.java")
+        }
+        for (name in listOf("Base64Decoding", "HexUtil", "ProviderEndpoint")) {
+            include("$root/wawelcore/util/$name.java")
+        }
+        include("$root/wawelnet/BinaryResponse.java")
+        include("$root/wawelnet/CertificateExpiry.java")
+    })
+    classpath = files()
+    options.annotationProcessorPath = files()
+    destinationDirectory.set(layout.buildDirectory.dir("portableIdentity"))
+}
+
+// The wire format only needs the shared identity classes and Gson. Keep
+// the host and server implementation off the protocol classpath.
+val portableGson = configurations.detachedConfiguration(dependencies.create("com.google.code.gson:gson:2.2.4"))
+val compilePortableProtocol = tasks.register<JavaCompile>("compilePortableProtocol") {
+    source(mainSourceSet.java.matching { include("industries/angelic/wawelauth/wawelcore/ping/**") })
+    classpath = files(compilePortableIdentity, portableGson)
+    options.annotationProcessorPath = files()
+    destinationDirectory.set(layout.buildDirectory.dir("portableProtocol"))
+}
+
+val portableServerLibraries = configurations.detachedConfiguration(
+    dependencies.create("org.xerial:sqlite-jdbc:$sqliteJdbcVersion"),
+    dependencies.create("com.google.guava:guava:17.0"),
+    dependencies.create("org.apache.logging.log4j:log4j-api:2.0-beta9"),
+    dependencies.create("org.bouncycastle:bcpkix-jdk15to18:$bouncyCastleVersion"),
+)
+val compilePortableServer = tasks.register<JavaCompile>("compilePortableServer") {
+    source(mainSourceSet.java.matching {
+        val root = "industries/angelic/wawelauth"
+        include("$root/wawelcore/WawelCore.java")
+        include("$root/wawelcore/config/ServerConfig.java", "$root/wawelcore/config/JsonConfigIO.java")
+        include("$root/wawelcore/crypto/KeyManager.java", "$root/wawelcore/crypto/PropertySigner.java")
+        include("$root/wawelcore/storage/sqlite/**", "$root/wawelcore/storage/memory/**")
+        for (name in listOf("AddressDiagnostics", "JsonUtil", "OwnerOnlyFileIO")) {
+            include("$root/wawelcore/util/$name.java")
+        }
+        for (name in listOf("FallbackKeyDiscovery", "LegacyRegionNames", "ServerStartup", "TextureFileStore")) {
+            include("$root/wawelserver/$name.java")
+        }
+        include("$root/wawelnet/HttpsCertificate.java")
+    })
+    classpath = files(
+        compilePortableIdentity,
+        compilePortableProtocol,
+        portableGson,
+        portableServerLibraries,
+        sourceSets.named("injectedTags").get().output.classesDirs,
+    )
+    options.annotationProcessorPath = files()
+    destinationDirectory.set(layout.buildDirectory.dir("portableServer"))
+}
+
 tasks.named("check").configure {
-    dependsOn(compilePortablePicker, compilePortableForms)
-    dependsOn(verifyCurseForgeJars, verifyDistributionJars)
+    dependsOn(compilePortablePicker, compilePortableForms, compilePortableServer)
+    dependsOn(verifyLegacyBytecode, verifyCurseForgeJars, verifyDistributionJars)
 }
 
 fun Any.callNoArg(methodName: String): Any? = javaClass.methods
