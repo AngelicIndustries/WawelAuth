@@ -11,7 +11,8 @@ public final class ServerLoginBinding {
 
         AUTO("auto"),
         OFF("off"),
-        AUTHME("authme");
+        AUTHME("authme"),
+        LIMBOAUTH("limboauth");
 
         public final String id;
 
@@ -31,7 +32,13 @@ public final class ServerLoginBinding {
 
         public static Assistance current(ServerLoginBinding binding, String address) {
             if (binding == null || !binding.matches(address)) return AUTO;
-            return "assistance".equals(binding.integration) && AUTHME.id.equals(binding.hint) ? AUTHME : OFF;
+            return "assistance".equals(binding.integration) ? fromHint(binding.hint) : OFF;
+        }
+
+        public static Assistance fromHint(String hint) {
+            if (AUTHME.id.equals(hint)) return AUTHME;
+            if (LIMBOAUTH.id.equals(hint)) return LIMBOAUTH;
+            return OFF;
         }
     }
 

@@ -36,7 +36,8 @@ public final class ServerLoginNbt {
                     login.getString("target")
                         .trim()))
                 return null;
-            return Assistance.AUTHME.id.equals(hint) ? Assistance.AUTHME.bind(address) : Assistance.OFF.bind(address);
+            return Assistance.fromHint(hint)
+                .bind(address);
         }
         ServerLoginBinding binding = ManualServerLogin.PROVIDER
             .restore(login.getString("integration"), login.getString("target"), hint);

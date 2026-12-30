@@ -192,19 +192,6 @@ final class FactorScreen extends VanillaFormScreen {
         drawCenteredString(fontRendererObj, GuiText.ellipsizeToPixelWidth(text, width - 8), width / 2, top + y, color);
     }
 
-    private void drawQr() {
-        if (qr == null || qr.getWidth() > 96) return;
-        int n = qr.getWidth(), scale = 96 / n;
-        int x0 = (width - n * scale) / 2, y0 = top + 31 + (96 - n * scale) / 2;
-        drawRect(x0, y0, x0 + n * scale, y0 + n * scale, 0xffffffff);
-        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
-            if (!qr.get(x, y)) continue;
-            int start = x;
-            while (x + 1 < n && qr.get(x + 1, y)) x++;
-            drawRect(x0 + start * scale, y0 + y * scale, x0 + (x + 1) * scale, y0 + (y + 1) * scale, 0xff000000);
-        }
-    }
-
     @Override
     public void drawScreen(int x, int y, float ticks) {
         heading("wawelauth.gui.factor.title");
@@ -217,7 +204,7 @@ final class FactorScreen extends VanillaFormScreen {
             if (usesCode()) line(label("code"), 137, 0xaaaaaa);
         } else if (stage == Stage.VERIFY) {
             line(label("scan"), 21, 0xffffff);
-            drawQr();
+            AuthenticatorQr.drawQr(qr, width / 2, top + 79, 96);
             line(key, 133, 0xffffff);
         } else if (stage == Stage.RECOVERY) {
             fontRendererObj.drawSplitString(label("recovery"), left, top + 32, formWidth, 0xFFFFFF);

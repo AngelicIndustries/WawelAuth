@@ -10,7 +10,7 @@ import time
 from cryptography.hazmat.primitives.hashes import SHA1
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 
-from authme import CONFIRM, FORM, PLUGIN_BUTTON, enter, focus, leave, register, screen, select
+from plugin_forms import CONFIRM, FORM, PLUGIN_BUTTON, enter, focus, leave, register, screen, select
 from forge import HOST, Distribution, Server, arguments, private_game, read, require, run, wait
 
 PAPER = Distribution("Paper", "paper-1.21.11-133.jar", ("--nogui", "--nojline"),

@@ -8,7 +8,7 @@ import net.minecraft.util.IChatComponent;
 import org.junit.Assert;
 import org.junit.Test;
 
-public class AuthMeControlsTest {
+public class PluginLoginControlsTest {
 
     private static final String LOGIN = "Please, login with the command: /login <password>";
 
@@ -17,20 +17,23 @@ public class AuthMeControlsTest {
         IChatComponent wrapper = new ChatComponentTranslation("");
         wrapper.appendText("Please, login with the command: ");
         wrapper.appendText("/login <password>");
-        Assert.assertEquals(LOGIN, AuthMeControls.promptText(wrapper));
-        Assert.assertEquals(LOGIN, AuthMeControls.promptText(new ChatComponentText("\u00a7c" + LOGIN)));
+        Assert.assertEquals(LOGIN, PluginLoginControls.promptText(wrapper));
+        Assert.assertEquals(LOGIN, PluginLoginControls.promptText(new ChatComponentText("\u00a7c" + LOGIN)));
     }
 
     @Test
     public void ignoresTranslatedAndInteractiveMessages() {
-        Assert.assertNull(AuthMeControls.promptText(new ChatComponentTranslation("chat.type.text", "Other", LOGIN)));
-        Assert.assertNull(AuthMeControls.promptText(new ChatComponentTranslation("", LOGIN)));
+        Assert
+            .assertNull(PluginLoginControls.promptText(new ChatComponentTranslation("chat.type.text", "Other", LOGIN)));
+        Assert.assertNull(PluginLoginControls.promptText(new ChatComponentTranslation("", LOGIN)));
         Assert.assertNull(
-            AuthMeControls.promptText(new ChatComponentText("").appendSibling(new ChatComponentTranslation(LOGIN))));
+            PluginLoginControls
+                .promptText(new ChatComponentText("").appendSibling(new ChatComponentTranslation(LOGIN))));
         IChatComponent link = new ChatComponentText(LOGIN);
         link.getChatStyle()
             .setChatClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/login"));
-        Assert.assertNull(AuthMeControls.promptText(link));
-        Assert.assertNull(AuthMeControls.promptText(new ChatComponentTranslation("").appendSibling(link)));
+        Assert.assertNull(PluginLoginControls.promptText(link));
+        Assert.assertEquals(LOGIN, PluginLoginControls.setupText(link));
+        Assert.assertNull(PluginLoginControls.promptText(new ChatComponentTranslation("").appendSibling(link)));
     }
 }

@@ -101,7 +101,7 @@ form with no picker setup, session restoration stays quiet, and dismissal lasts
 through repeated prompts. It checks a rejected registration and a corrected
 retry in the same form, reopening, cancelling and confirming logout through
 the pause menu button, the absence of that button in chat and login on rejoin. The fixture cycles **Plugin login forms**
-through all three modes, saves Disabled, then switches
+through all four modes, saves Disabled, then switches
 Minecraft accounts and checks that the server setting still applies. It uses a
 fresh synthetic password in a disposable game. Crucible can log command arguments
 by default, so the fixture sets `commands.log` to `false` in its own `spigot.yml`
@@ -123,6 +123,37 @@ The fixture uses chat prompts for the 1.7.10 client and disables session
 restoration. It enrolls a disposable player, reconnects, checks that the
 challenge follows Login, retries an expired code with a fresh one and cancels
 logout. Keep the temporary logs private. Enrollment details appear in chat.
+
+For LimboAuth, use a separate runtime directory with an accepted `eula.txt`,
+`minecraft-1.7.10-server.jar`, `velocity-4.2.0-30.jar`,
+[`limboapi-1.2.0.jar`](https://github.com/Elytrium/LimboAPI/releases/tag/1.2.0)
+and [Elytrium's development build of `limboauth-1.1.14.jar`](https://github.com/Elytrium/LimboAuth/releases/tag/dev-build).
+The identically named release jar failed on the first command with
+`NoSuchMethodError` in Velocity's `Ratelimiter.attempt`. The harness checks
+the exact SHA-256 values in `limboauth.py`. Install Python's `cryptography`
+package and ZBar's `zbarimg`. Allow network access for first-start dependencies.
+
+```sh
+python3 -Bu tests/harness/limboauth.py --mcharness ../McHarness \
+  --runtime "$LIMBO_RUNTIME" --java "$JAVA8_HOME/bin/java" \
+  --proxy-java "$JAVA25_HOME/bin/java" --wa "$WA_JAR" --angel "$ANGEL_JAR"
+```
+
+The fixture runs one client, a loopback proxy and two vanilla backends.
+It checks registration, session restoration, a fresh login and two-step
+verification. Registration, login and code entry each get a rejected
+submission and a corrected retry. The test enables 2FA from the pause menu’s **#** button,
+reads the generated QR with ZBar, deletes the image and checks the game
+logs for enrollment data. It opens the recovery page, then uses the red
+account icon to open logout directly. It unchecks **Disconnect afterwards**
+and confirms logout. The player stays connected and needs
+a fresh login on rejoin. After both transfers the test turns off 2FA,
+cancels an unchecked logout and reopens the dialog. Confirming the
+restored default returns the client to Multiplayer and requires login again. A subsequent ordinary
+disconnect still allows session restoration.
+The backends send literal test prompts so the client can transfer with an
+open or dismissed form. No response is sent to these prompts. The test
+database and scripted inputs stay in the disposable run.
 
 To use a temporary Crucible installation, add `--bootstrap-crucible` and
 point `--runtime` at the existing EULA-accepted Forge server instead.

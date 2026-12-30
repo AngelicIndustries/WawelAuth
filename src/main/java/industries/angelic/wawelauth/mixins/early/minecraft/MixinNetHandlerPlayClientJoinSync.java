@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.google.gson.JsonObject;
 
 import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.client.gui.AuthMeControls;
+import industries.angelic.wawelauth.client.gui.PluginLoginControls;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 import industries.angelic.wawelauth.client.skin.sync.ClientSkinSync;
@@ -37,19 +37,19 @@ import industries.angelic.wawelauth.wawelcore.ping.WawelCapabilitySyncPayload;
 import industries.angelic.wawelauth.wawelcore.skin.SkinPartFlags;
 
 @Mixin(NetHandlerPlayClient.class)
-public class MixinNetHandlerPlayClientJoinSync implements AuthMeControls.Connection {
+public class MixinNetHandlerPlayClientJoinSync implements PluginLoginControls.Connection {
 
     @Unique
-    private AuthMeControls.Hints wawelauth$hints;
+    private PluginLoginControls.Hints wawelauth$hints;
 
     @Override
-    public AuthMeControls.Hints wawelauth$authMeHints() {
+    public PluginLoginControls.Hints wawelauth$pluginLoginHints() {
         return wawelauth$hints;
     }
 
-    @Inject(method = "handleChat", at = @At("HEAD"))
+    @Inject(method = "handleChat", at = @At("HEAD"), cancellable = true)
     private void wawelauth$checkPrompt(S02PacketChat packet, CallbackInfo ci) {
-        if (wawelauth$hints != null) wawelauth$hints.receive(packet.func_148915_c());
+        if (wawelauth$hints != null && wawelauth$hints.receive(packet.func_148915_c())) ci.cancel();
     }
 
     @Unique
@@ -57,6 +57,7 @@ public class MixinNetHandlerPlayClientJoinSync implements AuthMeControls.Connect
 
     @Inject(method = "handleJoinGame", at = @At("RETURN"))
     private void wawelauth$showServerLoginReminder(S01PacketJoinGame packet, CallbackInfo ci) {
+        PluginLoginControls.Hints previous = wawelauth$hints;
         wawelauth$hints = null;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.isSingleplayer() || mc.thePlayer == null || mc.getNetHandler() != (Object) this) return;
@@ -64,7 +65,7 @@ public class MixinNetHandlerPlayClientJoinSync implements AuthMeControls.Connect
         if (!(server instanceof IServerDataExt ext)) return;
         ServerLoginBinding login = ext.getWawelServerLogin();
         Assistance mode = Assistance.current(login, server.serverIP);
-        if (mode != Assistance.OFF) wawelauth$hints = new AuthMeControls.Hints(mc, server, mode);
+        if (mode != Assistance.OFF) wawelauth$hints = new PluginLoginControls.Hints(mc, server, mode, previous);
         if (wawelauth$reminderChecked) return;
         wawelauth$reminderChecked = true;
         if (login != null && login.reminderKey != null && login.matches(server.serverIP))

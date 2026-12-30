@@ -10,12 +10,12 @@ import net.minecraft.util.Session;
 import org.lwjgl.input.Keyboard;
 
 import industries.angelic.angellib.util.GuiText;
-import industries.angelic.wawelauth.client.auth.AuthMeAction;
-import industries.angelic.wawelauth.client.auth.AuthMePrompts;
+import industries.angelic.wawelauth.client.auth.PluginAction;
+import industries.angelic.wawelauth.client.auth.PluginPrompts;
 import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 
-/** Manual sign-in for an existing plugin. AuthMe owns all responses, including errors and session restoration. */
-public final class AuthMeScreen extends PluginPromptScreen {
+/** Manual sign-in for an existing plugin. The server owns all responses, including errors and session restoration. */
+public final class PluginLoginScreen extends PluginPromptScreen {
 
     private static final int SUBMIT = 10;
     private static final int CANCEL = 11;
@@ -25,9 +25,9 @@ public final class AuthMeScreen extends PluginPromptScreen {
     private final NetHandlerPlayClient handler;
     private final Session session;
     private final boolean automatic;
-    private final AuthMePrompts prompts;
+    private final PluginPrompts prompts;
     private boolean awaitingReply;
-    private AuthMeAction action;
+    private PluginAction action;
     private String warning;
     private String status = "";
     private int warningY, statusY;
@@ -35,11 +35,11 @@ public final class AuthMeScreen extends PluginPromptScreen {
     private PopupSecretField confirmation;
     private boolean closed;
 
-    AuthMeScreen(Minecraft mc, AuthMePrompts prompts, AuthMeAction action, boolean automatic) {
+    PluginLoginScreen(Minecraft mc, PluginPrompts prompts, PluginAction action, boolean automatic) {
         super(
-            GuiText.tr("wawelauth.gui.authme.button"),
+            prompts.plugin().displayName,
             GuiText.tr(
-                "wawelauth.gui.authme.destination",
+                "wawelauth.gui.plugin_login.destination",
                 mc.getSession()
                     .getUsername(),
                 mc.func_147104_D().serverIP));
@@ -60,17 +60,18 @@ public final class AuthMeScreen extends PluginPromptScreen {
             && mc.getSession() == session
             && mc.func_147104_D() == server
             && address.equals(server.serverIP)
-            && AuthMeControls.enabled(mc);
+            && PluginLoginControls.current(mc, prompts);
     }
 
     @Override
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
-        boolean code = action == AuthMeAction.CODE;
-        boolean register = action == AuthMeAction.REGISTER;
-        warning = GuiText
-            .tr(code ? "wawelauth.gui.authme.warning_code" : "wawelauth.gui.authme.warning", action.command);
-        int tabs = code ? 0 : ROW + GAP;
+        boolean code = action == PluginAction.CODE;
+        boolean register = action == PluginAction.REGISTER;
+        warning = GuiText.tr(
+            code ? "wawelauth.gui.plugin_login.warning_code" : "wawelauth.gui.plugin_login.warning",
+            action.command(prompts.plugin()));
+        int tabs = !code && prompts.canSwitchAction() ? ROW + GAP : 0;
         int fields = ROW + (register ? ROW + GAP : 0);
         int feedback = status.isEmpty() ? 0 : GAP + fontRendererObj.splitStringWidth(status, WIDTH);
         layout(tabs + fields + GAP + fontRendererObj.splitStringWidth(warning, WIDTH) + feedback + GAP);
@@ -81,22 +82,23 @@ public final class AuthMeScreen extends PluginPromptScreen {
             confirmation = new PopupSecretField(fontRendererObj);
             secret.setFocused(!automatic);
         }
-        if (!code) {
-            tab(AuthMeAction.LOGIN, false);
-            tab(AuthMeAction.REGISTER, true);
+        if (tabs > 0) {
+            tab(PluginAction.LOGIN, false);
+            tab(PluginAction.REGISTER, true);
         }
         secret.place(left, bodyY + tabs, WIDTH, code ? action.label : "wawelauth.gui.common.password", !code);
-        if (register) confirmation.place(left, bodyY + tabs + ROW + GAP, WIDTH, "wawelauth.gui.authme.confirm", true);
+        if (register)
+            confirmation.place(left, bodyY + tabs + ROW + GAP, WIDTH, "wawelauth.gui.plugin_login.confirm", true);
         halfButton(CANCEL, false, buttonsY, "gui.cancel", ButtonStyle.NORMAL);
         halfButton(
             SUBMIT,
             true,
             buttonsY,
-            code ? "wawelauth.gui.authme.send_code" : action.label,
+            code ? "wawelauth.gui.plugin_login.send_code" : action.label,
             ButtonStyle.PRIMARY).enabled = !awaitingReply;
     }
 
-    private void tab(AuthMeAction option, boolean right) {
+    private void tab(PluginAction option, boolean right) {
         PopupFrame.Button button = halfButton(option.ordinal(), right, bodyY, option.label, ButtonStyle.NORMAL);
         button.selected = option == action;
         button.enabled = !awaitingReply && !button.selected;
@@ -105,7 +107,7 @@ public final class AuthMeScreen extends PluginPromptScreen {
     @Override
     void drawBody(int x, int y) {
         secret.draw(mc, x, y);
-        if (action == AuthMeAction.REGISTER) confirmation.draw(mc, x, y);
+        if (action == PluginAction.REGISTER) confirmation.draw(mc, x, y);
         fontRendererObj.drawSplitString(warning, left, warningY, WIDTH, PopupFrame.WARNING);
         if (!status.isEmpty()) fontRendererObj
             .drawSplitString(status, left, statusY, WIDTH, awaitingReply ? PopupFrame.TEXT_PRIMARY : PopupFrame.DANGER);
@@ -121,9 +123,9 @@ public final class AuthMeScreen extends PluginPromptScreen {
             mc.displayGuiScreen(null);
             return;
         }
-        if (awaitingReply && action == AuthMeAction.LOGIN && prompts.suggestion() == AuthMeAction.CODE) {
+        if (awaitingReply && action == PluginAction.LOGIN && prompts.suggestion() == PluginAction.CODE) {
             awaitingReply = false;
-            select(AuthMeAction.CODE);
+            select(PluginAction.CODE);
         }
         if (awaitingReply && !prompts.waiting(Minecraft.getSystemTime())) {
             String problem = prompts.errorKey();
@@ -146,7 +148,7 @@ public final class AuthMeScreen extends PluginPromptScreen {
     @Override
     protected void mouseClicked(int x, int y, int button) {
         secret.mouseClicked(x, y, button);
-        if (action == AuthMeAction.REGISTER) confirmation.mouseClicked(x, y, button);
+        if (action == PluginAction.REGISTER) confirmation.mouseClicked(x, y, button);
         super.mouseClicked(x, y, button);
     }
 
@@ -155,7 +157,7 @@ public final class AuthMeScreen extends PluginPromptScreen {
         if (key == Keyboard.KEY_ESCAPE) mc.displayGuiScreen(null);
         else if (awaitingReply) return;
         else if (key == Keyboard.KEY_TAB) {
-            confirmation.setFocused(action == AuthMeAction.REGISTER && secret.isFocused());
+            confirmation.setFocused(action == PluginAction.REGISTER && secret.isFocused());
             secret.setFocused(!confirmation.isFocused());
         } else if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
             if (!Keyboard.isRepeatEvent()) submit();
@@ -170,13 +172,13 @@ public final class AuthMeScreen extends PluginPromptScreen {
         if (button.id == CANCEL) mc.displayGuiScreen(null);
         else if (awaitingReply) return;
         else if (button.id == SUBMIT) submit();
-        else if (action != AuthMeAction.CODE) {
-            if (button.id == AuthMeAction.LOGIN.ordinal()) select(AuthMeAction.LOGIN);
-            if (button.id == AuthMeAction.REGISTER.ordinal()) select(AuthMeAction.REGISTER);
+        else if (action != PluginAction.CODE && prompts.canSwitchAction()) {
+            if (button.id == PluginAction.LOGIN.ordinal()) select(PluginAction.LOGIN);
+            if (button.id == PluginAction.REGISTER.ordinal()) select(PluginAction.REGISTER);
         }
     }
 
-    private void select(AuthMeAction next) {
+    private void select(PluginAction next) {
         action = next;
         status = "";
         clear();
@@ -186,7 +188,7 @@ public final class AuthMeScreen extends PluginPromptScreen {
     }
 
     private void submit() {
-        if (!current() || prompts.canLogOut() || (action == AuthMeAction.CODE && prompts.suggestion() != action))
+        if (!current() || prompts.canLogOut() || (action == PluginAction.CODE && prompts.suggestion() != action))
             return;
         String problem = action.error(secret.value(), confirmation.value());
         if (problem != null) {
@@ -194,11 +196,11 @@ public final class AuthMeScreen extends PluginPromptScreen {
             initGui();
             return;
         }
-        String command = action.message(secret.value(), confirmation.value());
+        String command = action.message(prompts.plugin(), secret.value(), confirmation.value());
         clear();
         awaitingReply = true;
         prompts.submitted(action, Minecraft.getSystemTime());
-        status = GuiText.tr("wawelauth.gui.authme.waiting");
+        status = GuiText.tr("wawelauth.gui.plugin_login.waiting");
         initGui();
         // Send only on explicit submission and leave the command out of local chat history.
         player.sendChatMessage(command);

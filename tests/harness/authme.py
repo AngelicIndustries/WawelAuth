@@ -6,46 +6,10 @@ import shutil
 import socket
 
 from forge import CRUCIBLE, HOST, Server, arguments, prepare_server, read, require, run, wait
+from plugin_forms import CONFIRM, FORM, PLUGIN_BUTTON, enter, focus, leave, register, screen, select
 from server_status import replies
 
 AUTHME = "d03928587e4cce944f5fe7bce4d7baf975ede3d047d0cba96a339a4ea05f29f0"
-
-
-def select(c, server, name):
-    c.action(f"ping {server.port}")
-    wait(lambda: c.action("status") == "stock", "stock server ping", c.process, 12)
-    c.action(f"open {name} OFF stock")
-    require(c.action("pick") == server.identity(name), "wrong offline player")
-    print("Selected", name)
-
-
-def enter(c, server, name, expected):
-    start = len(read(c.output))
-    c.action("join")
-    c.expect(name, 0, server.identity(name))
-    wait(lambda: expected in read(c.output)[start:], "plugin response " + expected, c.process, 15)
-    require("[CHAT] [Wawel Auth] Follow" not in read(c.output)[start:], "unexpected reminder")
-    print("Verified", expected)
-
-
-def leave(c, server, name):
-    start = len(read(server.log))
-    c.action("leave")
-    wait(lambda: name + " left the game" in read(server.log)[start:], "logout", server.process)
-    require(c.action("observe") == "absent", "client still connected")
-
-
-PLUGIN_BUTTON = "16 16"  # Center of the plugin button in the pause menu.
-FORM = "industries.angelic.wawelauth.client.gui.AuthMeScreen"
-CONFIRM = "industries.angelic.wawelauth.client.gui.AuthMeControls$Logout"
-
-
-def screen(c, expected="none"):
-    start = len(read(c.log))
-    c.append("wait 10")
-    c.append("chatstate")
-    c.action("observe")
-    require("chatstate screen=" + expected + " " in read(c.log)[start:], "expected screen " + expected)
 
 
 def open_picker(c):
@@ -68,19 +32,6 @@ def cycle_assistance(c, modes):
     c.append("key 1")
     c.action("observe")
     print("Cycled picker assistance through", ", ".join(modes))
-
-
-def focus(c):
-    screen(c, FORM)
-    c.append("key 15")
-    c.action("observe")
-
-
-def register(c, value):
-    c.append("type " + value)
-    c.append("key 15")
-    c.append("type " + value)
-    c.append("press 10")
 
 
 def scenario(root, args, c, dist):
@@ -194,7 +145,7 @@ def scenario(root, args, c, dist):
         print("Verified game logs")
         leave(c, server, "WaAlpha")
         select(c, server, "WaBeta")
-        cycle_assistance(c, ("off", "authme", "auto"))
+        cycle_assistance(c, ("off", "authme", "limboauth", "auto"))
         enter(c, server, "WaBeta", "Please, register")
         screen(c, FORM)
         c.append("key 1")
