@@ -17,6 +17,7 @@ import dedicated
 import forge
 import inventory_saves
 import proxy_fixture
+import proxy_pair
 
 
 class FixtureTest(unittest.TestCase):
@@ -41,6 +42,30 @@ class FixtureTest(unittest.TestCase):
             for item in included + excluded:
                 archive.writestr(item, item.encode())
         self.assertEqual(dict(proxy_fixture.proxy_core(jar)), {item: item.encode() for item in included})
+
+    def test_proxy_transfer_checks_stale_mappings_on_both_clients(self):
+        moved = {"source a": "absent", "source b": "absent"}
+        stayed = {"source a": "absent", "source b": "http://127.0.0.1:2222/auth/sessionserver"}
+        players = [
+            (Namespace(action=moved.__getitem__, process=None), Namespace(name="Alpha", identity="a"), Namespace(port=1111)),
+            (Namespace(action=stayed.__getitem__, process=None), Namespace(name="Beta", identity="b"), Namespace(port=2222)),
+        ]
+
+        def immediate(check, description, process, seconds):
+            if not check():
+                raise TimeoutError(description)
+
+        with patch("proxy_pair.wait", immediate):
+            proxy_pair.check_sources(players, {"Beta"})
+            for cache, peer in ((moved, "b"), (stayed, "a")):
+                cache["source " + peer] = "stale"
+                with self.assertRaises(TimeoutError):
+                    proxy_pair.check_sources(players, {"Beta"})
+                cache["source " + peer] = "absent"
+            stayed["source b"] = "absent"
+            with self.assertRaises(TimeoutError):
+                proxy_pair.check_sources(players, {"Beta"})
+            proxy_pair.check_sources(players, set())
 
     def test_repack_control_rejects_linked_jars_and_changes_only_the_copy(self):
         jar = self.root / "example.jar"

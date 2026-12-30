@@ -1,7 +1,10 @@
 package industries.angelic.wawelauth.wawelcore.identity;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -53,17 +56,39 @@ public final class ProxyRoster<C> {
         return player.reservation.entry;
     }
 
-    /** Snapshot for one viewer. Unknown connections and pending logins see no players. */
-    public synchronized Map<UUID, String> providersFor(C viewer) {
-        Map<UUID, String> providers = new LinkedHashMap<>();
-        Player recipient = connections.get(viewer);
-        if (recipient == null || recipient.backend == null) return providers;
-        for (Player player : connections.values()) {
-            if (recipient.backend.equals(player.backend) && player.sessionUrl != null) {
-                providers.put(player.reservation.entry.id, player.sessionUrl);
-            }
+    public synchronized String backendOf(C connection) {
+        Player player = connections.get(connection);
+        return player == null ? null : player.backend;
+    }
+
+    /** Capture the recipients and their visible providers together, before sending either packet. */
+    public static final class Snapshot<C> {
+
+        public final List<C> viewers;
+        public final Map<UUID, String> providers;
+
+        private Snapshot(List<C> viewers, Map<UUID, String> providers) {
+            this.viewers = Collections.unmodifiableList(viewers);
+            this.providers = Collections.unmodifiableMap(providers);
         }
-        return providers;
+    }
+
+    public synchronized Snapshot<C> snapshot(String backend) {
+        Objects.requireNonNull(backend);
+        List<C> viewers = new ArrayList<>();
+        Map<UUID, String> providers = new LinkedHashMap<>();
+        connections.forEach((connection, player) -> {
+            if (!backend.equals(player.backend)) return;
+            viewers.add(connection);
+            if (player.sessionUrl != null) providers.put(player.reservation.entry.id, player.sessionUrl);
+        });
+        return new Snapshot<>(viewers, providers);
+    }
+
+    /** Unknown connections and pending logins see no players. */
+    public synchronized Map<UUID, String> providersFor(C viewer) {
+        String backend = backendOf(viewer);
+        return backend == null ? Collections.emptyMap() : snapshot(backend).providers;
     }
 
     /** Cancellations and final client disconnects both release exactly this reservation. */

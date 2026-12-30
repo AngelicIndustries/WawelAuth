@@ -194,13 +194,18 @@ The runner provides public issuer data. Both plugins compile against the
 portable classes extracted from `--wa` and use WA's codecs for `WAUTH|CAPS`
 and `WAUTH|PP`. Use matching versions of WA and the McHarness server probes.
 
-The console command `wafixture` lets the runner check both clients before
-and after each announcement. It compares the remote entity, the TabFaces
-lookup and the rendered tab overlay. The replay moves the players one at a
-time, checks the roster on each backend, returns them to the first server
-and reconnects both. Each identity should have one saved assignment and
-two live reservations over the run. The fixture keeps its directory in
-memory. The SQLite restart check runs separately in `ServerNamesTest`.
+The first backend receives automatic announcements after Velocity's
+`ServerPostConnectEvent` or Travertine's `ServerSwitchEvent`. The fixture
+sends capabilities and the full roster to everyone on that backend after
+each arrival or departure. The second backend stays silent. No console
+command triggers delivery.
+
+The replay checks both clients' provider mappings after every move, even
+when one player stays behind. It compares the remote entity, TabFaces
+lookup and rendered tab overlay on join, transfer to the silent backend,
+return and reconnect. Each identity should have one saved assignment and
+two reservations over the run. The fixture keeps its directory in memory.
+The SQLite restart check runs separately in `ServerNamesTest`.
 
 These are isolated loopback tests. The proxies supply public fixture
 profiles without authenticating the connecting player. Never deploy them.

@@ -67,6 +67,31 @@ public class ProxyRosterTest {
     }
 
     @Test
+    public void snapshotIncludesViewersWithoutProvidersAndExcludesPendingAndDepartedPlayers() {
+        roster.reserve(alpha, first, "north", "Jack", NORTH);
+        roster.reserve(beta, second, "south", "Bob", null);
+        Assert.assertNull(roster.backendOf(beta));
+        Assert.assertThrows(NullPointerException.class, () -> roster.snapshot(null));
+        roster.connected(alpha, "lobby");
+        Assert.assertEquals(Collections.singletonList(alpha), roster.snapshot("lobby").viewers);
+        roster.connected(beta, "lobby");
+        ProxyRoster.Snapshot<Object> before = roster.snapshot("lobby");
+        Assert.assertEquals(2, before.viewers.size());
+        Assert.assertEquals(Collections.singletonMap(first, NORTH), before.providers);
+        roster.connected(alpha, "game");
+        Assert.assertEquals("game", roster.backendOf(alpha));
+        Assert.assertEquals(Collections.singletonList(beta), roster.snapshot("lobby").viewers);
+        Assert.assertTrue(roster.snapshot("lobby").providers.isEmpty());
+        roster.disconnect(beta);
+        Assert.assertNull(roster.backendOf(beta));
+        Assert.assertTrue(roster.snapshot("lobby").viewers.isEmpty());
+        Assert.assertEquals(2, before.viewers.size());
+        Assert.assertEquals(NORTH, before.providers.get(first));
+        Assert.assertThrows(UnsupportedOperationException.class, before.viewers::clear);
+        Assert.assertThrows(UnsupportedOperationException.class, before.providers::clear);
+    }
+
+    @Test
     public void cancelledLoginAndLateEventsCannotAffectAnEqualReplacementConnection() {
         // Some hosts compare connections by player UUID. Distinct sockets must stay distinct.
         Object old = new String("Jack");

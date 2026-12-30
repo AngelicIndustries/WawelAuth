@@ -133,7 +133,7 @@ servers:
     return server
 
 
-def visit(c, network, target, profile, allowed, join, *, selected=None):
+def visit(c, network, target, profile, allowed, join, *, selected=None, announced=False):
     name = profile.name
     start = len(read(c.output))
     offset = len(read(target.log))
@@ -160,7 +160,8 @@ def visit(c, network, target, profile, allowed, join, *, selected=None):
     c.expect(name, 0, selected or profile.identity)
     reply = c.action("loginreply")
     require(reply == name + " " + profile.identity, "wrong proxy login reply: " + reply)
-    require(c.action("source " + profile.identity) == "absent", "unexpected provider announcement")
+    if not announced:
+        require(c.action("source " + profile.identity) == "absent", "unexpected provider announcement")
     if profile.texture and not selected:
         wait(lambda: c.action("skin " + profile.identity) == profile.color, "WA skin pixel", c.process, 15)
     screen(c)
