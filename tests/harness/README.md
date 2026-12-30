@@ -190,16 +190,22 @@ while the proxy keeps the WA profile to check the client UUID guard.
 For the two-client replay, add `--tabfaces "$TABFACES_JAR"` to the command above.
 Use a release jar with a matching sources jar for McHarness. This mode runs two
 Forge clients and two WA issuers. Each client knows only its own issuer at login.
-Both see the other player before and after the dedicated test command sends
-`WAUTH|CAPS` and `WAUTH|PP`. Each moves to a silent backend and checks that old
-associations disappear. The proxy then announces both providers again. The
-runner samples the remote entity, the TabFaces skin lookup and the rendered
-tab overlay in both directions. A return transfer and disconnect check cleanup.
+The runner provides public issuer data. Both plugins compile against the
+portable classes extracted from `--wa` and use WA's codecs for `WAUTH|CAPS`
+and `WAUTH|PP`. Use matching versions of WA and the McHarness server probes.
 
-These are isolated loopback tests. The proxy fixtures supply public test
-data without authenticating the connecting player. Never deploy them.
-The single-client trial covers only its own skin. A
-production identity handoff needs a separate test.
+The console command `wafixture` lets the runner check both clients before
+and after each announcement. It compares the remote entity, the TabFaces
+lookup and the rendered tab overlay. The replay moves the players one at a
+time, checks the roster on each backend, returns them to the first server
+and reconnects both. Each identity should have one saved assignment and
+two live reservations over the run. The fixture keeps its directory in
+memory. The SQLite restart check runs separately in `ServerNamesTest`.
+
+These are isolated loopback tests. The proxies supply public fixture
+profiles without authenticating the connecting player. Never deploy them.
+The single-client trial covers only its own skin. Production verification
+and forwarding renamed players need separate tests.
 
 ### Temporary runtime for direct Crucible tests
 

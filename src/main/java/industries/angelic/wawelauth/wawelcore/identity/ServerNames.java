@@ -41,7 +41,7 @@ public final class ServerNames {
     }
 
     /** The reservation object identifies one connection, including across retries for the same UUID. */
-    public final class Reservation {
+    public final class Reservation implements AutoCloseable {
 
         public final Entry entry;
         private boolean admitted;
@@ -65,7 +65,15 @@ public final class ServerNames {
 
         public void cancel() {
             synchronized (ServerNames.this) {
-                if (!admitted && active.remove(entry.id, this)) pending.remove(storageKey(entry.name));
+                if (!admitted) close();
+            }
+        }
+
+        /** A late disconnect must never release a newer connection for the same profile. */
+        @Override
+        public void close() {
+            synchronized (ServerNames.this) {
+                if (active.remove(entry.id, this) && !admitted) pending.remove(storageKey(entry.name));
             }
         }
     }

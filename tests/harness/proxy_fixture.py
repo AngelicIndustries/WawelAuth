@@ -22,6 +22,8 @@ def port():
 
 
 class Velocity(Server):
+    next_login = 0.0
+
     def console(self, line):
         super().console("shutdown" if line == "stop" else line)
 
@@ -65,20 +67,49 @@ enabled = false
     return server
 
 
+def proxy_core(wa):
+    """Use only the tested release's portable classes and downgrade support on the proxy."""
+    core = "industries/angelic/wawelauth/wawelcore/"
+    shared = {"config/FallbackServer", "config/RegistrationPolicy", "data/UuidUtil", "data/AccountActions",
+              "util/Base64Decoding", "util/HexUtil"}
+    with ZipFile(wa) as source:
+        for name in source.namelist():
+            require(".." not in Path(name).parts, "invalid jar entry")
+            if name.startswith("META-INF/licenses/JvmDowngrader/") and not name.endswith("/"):
+                yield name, source.read(name)
+            if not name.endswith(".class"):
+                continue
+            if name.startswith(core):
+                owner = name[len(core):-6].split("$", 1)[0]
+                if not owner.startswith(("identity/", "ping/")) and owner not in shared:
+                    continue
+            elif not name.startswith("wawelauth/xyz/wagyourtail/jvmdg/"):
+                continue
+            yield name, source.read(name)
+
+
 def install_plugin(root, args, name, classpath, descriptor, metadata):
     plugins = root / "plugins"
     plugins.mkdir(exist_ok=True)
     source = args.mcharness / "probe/server" / (name + ".java")
     sources = [source]
-    if name in ("VelocityProfile", "TravertineProfile"):
-        sources.append(source.with_name("FixtureRoster.java"))
+    proxy_profile = name in ("VelocityProfile", "TravertineProfile")
     with tempfile.TemporaryDirectory(dir=root) as tmp:
+        if proxy_profile:
+            # Give javac exactly what will be in the plugin, never the full mod.
+            for entry, data in proxy_core(args.wa):
+                dest = Path(tmp) / entry
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+            classpath = [*classpath, tmp]
+            sources.append(source.with_name("FixtureRoster.java"))
         subprocess.run([args.proxy_java.with_name("javac"), "--release", "8", "-Xlint:-options", "-proc:none",
                         "-cp", os.pathsep.join(map(str, classpath)), "-d", tmp, *sources], check=True)
         with ZipFile(plugins / (name + ".jar"), "x") as jar:
             jar.writestr(descriptor, metadata)
-            for path in Path(tmp).rglob("*.class"):
-                jar.write(path, path.relative_to(tmp))
+            for path in Path(tmp).rglob("*"):
+                if path.is_file():
+                    jar.write(path, path.relative_to(tmp))
 
 
 def velocity_plugin(root, args, name, classpath, dependencies=()):

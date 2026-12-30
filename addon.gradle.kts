@@ -584,7 +584,7 @@ val compilePortableIdentity = tasks.register<JavaCompile>("compilePortableIdenti
         include("$root/api/skin/SkinPart.java")
         include("$root/wawelcore/data/**")
         include("$root/wawelcore/storage/*DAO.java")
-        include("$root/wawelcore/identity/ServerNames.java")
+        include("$root/wawelcore/identity/**")
         include("$root/wawelcore/crypto/PasswordHasher.java")
         for (name in listOf("FallbackServer", "FallbackServersConfig", "LocalConfig", "RegistrationPolicy")) {
             include("$root/wawelcore/config/$name.java")

@@ -5,30 +5,21 @@ import json
 
 from PIL import Image
 
-from forge import HOST, Server, client, prepare_server, require, wait
+from forge import HOST, Server, client, prepare_server, read, require, wait
 from plugin_forms import select
 from proxy_fixture import port
 
 
-def descriptor(issuer):
+def publish_issuer(network, profile, issuer):
     root = f"http://{HOST}:{issuer.port}/auth"
     with closing(HTTPConnection(HOST, issuer.port, timeout=15)) as http:
         http.request("GET", "/auth/")
         metadata = json.load(http.getresponse())
     key = "".join(line for line in metadata["signaturePublickey"].splitlines() if not line.startswith("-----"))
-    return dict(name=issuer.root.name, apiRoot=root, authServerUrl=root + "/authserver",
-                sessionServerUrl=root + "/sessionserver", signaturePublickey=key, skinDomains=[HOST])
+    (network.root / (profile.name + ".issuer")).write_text("\n".join((issuer.root.name, root, key)))
 
 
 def announce(network, players):
-    providers = [descriptor(issuer) for _, _, issuer in players]
-    caps = dict(version=1, providesYggdrasilService=False, localAuthSupported=False,
-                acceptedAuthServerUrls=[p["authServerUrl"] for p in providers],
-                acceptedProviderDescriptors=providers)
-    roster = {profile.identity.replace("-", ""): provider["sessionServerUrl"]
-              for (_, profile, _), provider in zip(players, providers)}
-    (network.root / "caps.json").write_text(json.dumps(caps))
-    (network.root / "players.json").write_text(json.dumps(dict(players=roster)))
     network.console("wafixture")
     for actor, _, _ in players:
         for _, profile, issuer in players:
@@ -83,6 +74,7 @@ def replay(root, args, network, first, second, issuer, c):
             select(actor, network, name)
             profile = issue_profile(actor, service, name)
             profile.publish(network.root)
+            publish_issuer(network, profile, service)
             players.append((actor, profile, service))
             actor.append("guiscale 2")
             actor.append("resize 854 480")
@@ -96,7 +88,30 @@ def replay(root, args, network, first, second, issuer, c):
         observe(players, "restored", True)
         check_transfer(network, first, players)
         announce(network, players)
-        for actor, _, _ in players:
-            actor.action("leave")
-            for _, peer, _ in players:
-                wait(lambda: actor.action("source " + peer.identity) == "absent", "disconnect cleanup", actor.process)
+        for actor, profile, _ in players:
+            leave(actor, profile, network, players)
+        # Reclaim the same persistent names on fresh connections, without a second store write.
+        for actor, profile, _ in players:
+            visit(actor, network, first, profile, False, True)
+        announce(network, players)
+        for actor, profile, _ in players:
+            leave(actor, profile, network, players)
+        events = read(network.log)
+        for index, (_, profile, _) in enumerate(players, 1):
+            name = profile.name
+            expected = [f"reserved {name}", f"saved {name} true", f"joined {name} first {index}",
+                        f"joined {name} second {index}", f"joined {name} first {index}", f"left {name}",
+                        f"reserved {name}", f"joined {name} first {index}", f"left {name}"]
+            actual = [line.split("WA fixture ", 1)[1].strip() for line in events.splitlines()
+                      if "WA fixture " in line and name in line]
+            require(actual == expected, f"unexpected reservation lifecycle for {name}: {actual}")
+        print("Verified one admission per identity, backend rosters, transfers, disconnect and reconnect")
+
+
+def leave(actor, profile, network, players):
+    offset = len(read(network.log))
+    actor.action("leave")
+    wait(lambda: "WA fixture left " + profile.name in read(network.log)[offset:],
+         "proxy disconnect for " + profile.name, network.process)
+    for _, peer, _ in players:
+        wait(lambda: actor.action("source " + peer.identity) == "absent", "disconnect cleanup", actor.process)

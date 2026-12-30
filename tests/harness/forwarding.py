@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import time
 import uuid
 
 from PIL import Image
@@ -16,7 +17,7 @@ from PIL import Image
 from forge import (CRUCIBLE, HOST, Distribution, Server, arguments, offline_uuid, prepare_server,
                    private_game, read, require, run, wait)
 from plugin_forms import select, screen
-from proxy_fixture import VELOCITY, install_plugin, port, velocity, velocity_plugin
+from proxy_fixture import VELOCITY, Velocity, install_plugin, port, velocity, velocity_plugin
 
 TRAVERTINE = Distribution("Travertine", "travertine-1.16-191.jar", (),
                           "e2d76d6daa9fb237602d2ac9a70b25f02c46abc005cb8adf78fa9881f6bf9763")
@@ -137,6 +138,9 @@ def visit(c, network, target, profile, allowed, join, *, selected=None):
     start = len(read(c.output))
     offset = len(read(target.log))
     if join:
+        # Both clients share loopback. Respect Velocity's default three-second interval per address.
+        if isinstance(network, Velocity):
+            time.sleep(max(0, network.next_login - time.monotonic()))
         c.action("join")
     else:
         network.console(f"send {name} {target.root.name}")
@@ -145,7 +149,12 @@ def visit(c, network, target, profile, allowed, join, *, selected=None):
         match = re.search(r"Forwarded (.+)", read(target.log)[offset:])
         return match and match.group(1).strip()
 
-    evidence = wait(arrived, "Bukkit join on " + target.root.name, target.process, 25)
+    try:
+        evidence = wait(arrived, "Bukkit join on " + target.root.name, target.process, 25)
+    except TimeoutError as error:
+        raise TimeoutError(f"{error}, client disconnect screen: {c.action('disconnect')}") from error
+    if join and isinstance(network, Velocity):
+        network.next_login = time.monotonic() + 3
     require(evidence == profile.evidence(allowed), "wrong Bukkit profile or permission: " + evidence)
     wait(lambda: f"[CHAT] {name} joined the game." in read(c.output)[start:], "new client world", c.process)
     c.expect(name, 0, selected or profile.identity)

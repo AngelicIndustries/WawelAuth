@@ -16,6 +16,7 @@ import classic_saves
 import dedicated
 import forge
 import inventory_saves
+import proxy_fixture
 
 
 class FixtureTest(unittest.TestCase):
@@ -26,6 +27,20 @@ class FixtureTest(unittest.TestCase):
         self.game = self.root / "game"
         forge.private_game(self.root, self.game)
         self.cfg = self.game / "config/wawelauth"
+
+    def test_proxy_plugin_contains_only_portable_classes_and_notices(self):
+        jar = self.root / "wa.jar"
+        base = "industries/angelic/wawelauth/"
+        core = base + "wawelcore/"
+        included = [core + "identity/ProxyRoster$Player.class", core + "ping/PlayerProviderSyncPayload.class",
+                    core + "data/AccountActions$Status.class", core + "config/FallbackServer.class",
+                    "META-INF/licenses/JvmDowngrader/LICENSE.md", "wawelauth/xyz/wagyourtail/jvmdg/Stub.class"]
+        excluded = [core + "config/ServerConfig.class", base + "WawelAuth.class", core + "WawelCore.class",
+                    "META-INF/MANIFEST.MF", "assets/wawelauth/lang/en_US.lang", core + "ping/fixture.txt"]
+        with zipfile.ZipFile(jar, "w") as archive:
+            for item in included + excluded:
+                archive.writestr(item, item.encode())
+        self.assertEqual(dict(proxy_fixture.proxy_core(jar)), {item: item.encode() for item in included})
 
     def test_repack_control_rejects_linked_jars_and_changes_only_the_copy(self):
         jar = self.root / "example.jar"
