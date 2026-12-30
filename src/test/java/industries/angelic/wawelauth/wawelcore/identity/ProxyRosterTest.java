@@ -1,8 +1,15 @@
 package industries.angelic.wawelauth.wawelcore.identity;
 
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -33,6 +40,95 @@ public class ProxyRosterTest {
     });
 
     private final ProxyRoster<Object> roster = new ProxyRoster<>(names);
+
+    @Test
+    public void racingLoginsKeepTheirOwnAssignmentsWhenTheOtherPlayerRetries() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CyclicBarrier start = new CyclicBarrier(2);
+        try {
+            Future<Entry> north = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return roster.reserve(alpha, first, "north", "Jack", NORTH);
+            });
+            Future<Entry> south = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return roster.reserve(beta, second, "south", "Jack", SOUTH);
+            });
+            Entry a = north.get(10, TimeUnit.SECONDS);
+            Entry b = south.get(10, TimeUnit.SECONDS);
+            Assert.assertEquals(
+                new HashSet<>(Arrays.asList("Jack", "Jack_2")),
+                new HashSet<>(Arrays.asList(a.name, b.name)));
+            Assert.assertEquals(0, writes);
+            roster.disconnect(alpha);
+            Assert.assertEquals(a.name, roster.reserve(alpha, first, "north", "Jack", NORTH).name);
+            Assert.assertSame(b, roster.connected(beta, "lobby"));
+            Assert.assertEquals(first, roster.connected(alpha, "lobby").id);
+            Assert.assertEquals(2, writes);
+            Assert.assertEquals(first, names.find(a.name).id);
+            Assert.assertEquals(second, names.find(b.name).id);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    public void cancelledAttemptCannotCloseItsReplacementBeforeOrAfterAttachment() {
+        ProxyRoster<Object>.Pending old = roster.prepare(first, "north", "Jack", NORTH);
+        old.close();
+        ProxyRoster<Object>.Pending next = roster.prepare(first, "north", "Jack", NORTH);
+        old.close();
+        Assert.assertThrows(IllegalStateException.class, () -> roster.prepare(first, "north", "Jack", NORTH));
+        next.attach(alpha, first, "Jack");
+        old.close();
+        Assert.assertEquals(first, roster.connected(alpha, "lobby").id);
+        Assert.assertEquals(1, writes);
+    }
+
+    @Test
+    public void assignedNameIsAvailableBeforeAPlayerExistsAndSurvivesReverseReconnect() {
+        try (ProxyRoster<Object>.Pending a = roster.prepare(first, "north", "Jack", NORTH);
+            ProxyRoster<Object>.Pending b = roster.prepare(second, "south", "Jack", SOUTH)) {
+            Assert.assertEquals("Jack", a.entry().name);
+            Assert.assertEquals("Jack_2", b.entry().name);
+            b.attach(beta, second, "Jack_2");
+            a.attach(alpha, first, "Jack");
+            Assert.assertThrows(IllegalStateException.class, () -> b.attach(new Object(), second, "Jack_2"));
+        }
+        Assert.assertEquals(0, writes);
+        roster.connected(alpha, "lobby");
+        roster.connected(beta, "lobby");
+        roster.disconnect(alpha);
+        roster.disconnect(beta);
+        Assert.assertEquals("Jack_2", roster.reserve(beta, second, "south", "Jack", SOUTH).name);
+        Assert.assertEquals("Jack", roster.reserve(alpha, first, "north", "Jack", NORTH).name);
+        roster.connected(beta, "game");
+        roster.connected(alpha, "game");
+        Assert.assertEquals(2, writes);
+    }
+
+    @Test
+    public void cancelledOrMismatchedHandoffsReleaseOnlyThePendingReservation() {
+        roster.reserve(alpha, first, "north", "Jack", NORTH);
+        ProxyRoster<Object>.Pending cancelled = roster.prepare(second, "south", "Jack", SOUTH);
+        cancelled.close();
+        Assert.assertThrows(IllegalStateException.class, () -> cancelled.attach(beta, second, "Jack_2"));
+        Assert.assertThrows(
+            IllegalStateException.class,
+            () -> roster.prepare(second, "south", "Jack", SOUTH)
+                .attach(beta, first, "Jack_2"));
+        Assert.assertThrows(
+            IllegalStateException.class,
+            () -> roster.prepare(second, "south", "Jack", SOUTH)
+                .attach(beta, second, "Jack"));
+        Assert.assertThrows(
+            IllegalStateException.class,
+            () -> roster.prepare(second, "south", "Jack", SOUTH)
+                .attach(alpha, second, "Jack_2"));
+        Assert.assertEquals("Jack_2", roster.reserve(beta, second, "south", "Jack", SOUTH).name);
+        Assert.assertEquals(0, writes);
+        Assert.assertEquals(first, roster.connected(alpha, "lobby").id);
+    }
 
     @Test
     public void providerVisibilityFollowsTheBackendAndNamesFollowTheConnection() {

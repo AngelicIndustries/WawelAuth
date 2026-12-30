@@ -70,12 +70,15 @@ enabled = false
 def proxy_core(wa):
     """Use only the tested release's portable classes and downgrade support on the proxy."""
     core = "industries/angelic/wawelauth/wawelcore/"
-    shared = {"config/FallbackServer", "config/RegistrationPolicy", "data/UuidUtil", "data/AccountActions",
+    shared = {"WawelCore", "storage/sqlite/SqliteDatabase", "storage/sqlite/SqliteServerNames",
+              "config/FallbackServer", "config/RegistrationPolicy", "data/UuidUtil", "data/AccountActions",
               "util/Base64Decoding", "util/HexUtil"}
     with ZipFile(wa) as source:
         for name in source.namelist():
             require(".." not in Path(name).parts, "invalid jar entry")
-            if name.startswith("META-INF/licenses/JvmDowngrader/") and not name.endswith("/"):
+            # The proxy tests load exactly the SQLite driver and notices shipped in this WA jar.
+            if name.startswith(("META-INF/licenses/JvmDowngrader/", "META-INF/maven/org.xerial/sqlite-jdbc/",
+                                "org/sqlite/")) and not name.endswith("/"):
                 yield name, source.read(name)
             if not name.endswith(".class"):
                 continue

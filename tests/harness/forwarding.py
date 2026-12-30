@@ -31,15 +31,16 @@ class Profile:
     identity: str
     texture: str = ""
     signature: str = ""
-    name: str = NAME
+    name: str = NAME  # Expected on the proxy and backend. Never published as an assignment.
+    original: str = NAME
 
     @property
     def color(self):
-        return "336699" if self.name == NAME else "dd6622"
+        return "336699" if self.name in (NAME, "Jack") else "dd6622"
 
     def publish(self, path):
-        (path / (self.name + ".profile")).write_text("\n".join(
-            (self.name, self.identity, self.texture, self.signature)))
+        (path / (self.original + ".profile")).write_text("\n".join(
+            (self.original, self.identity, self.texture, self.signature)))
 
     def evidence(self, allowed):
         props = "0 none"
@@ -49,8 +50,11 @@ class Profile:
         return f"{self.name} {self.identity} {str(allowed).lower()} {props}"
 
 
-def issue_profile(c, issuer, name=NAME):
-    c.action(f"proxyissuer {issuer.port}")
+def issue_profile(c, issuer, name=NAME, *, assigned=None):
+    marker = ""
+    if name == "Jack":
+        marker = " blue" if assigned == "Jack" else " orange"
+    c.action(f"proxyissuer {issuer.port}{marker}")
     identity = issuer.identity(name)
     require(c.action("pick") == identity and identity != offline_uuid(name), "wrong WA account")
     compact = uuid.UUID(identity).hex
@@ -69,7 +73,7 @@ def issue_profile(c, issuer, name=NAME):
         url = payload["textures"]["SKIN"]["url"]
         require(prop["signature"] and url.startswith(base + "/textures/"), "missing signed local skin")
         skin = get(url[len(base):])
-        profile = Profile(identity, prop["value"], prop["signature"], name)
+        profile = Profile(identity, prop["value"], prop["signature"], assigned or name, name)
         require(bytes(Image.open(io.BytesIO(skin)).convert("RGB").getpixel((10, 10))).hex() == profile.color,
                 "wrong skin")
         return profile
@@ -145,6 +149,14 @@ def visit(c, network, target, profile, allowed, join, *, selected=None, announce
     else:
         network.console(f"send {name} {target.root.name}")
 
+    verify_visit(c, network, target, profile, allowed, start, offset, selected=selected, announced=announced)
+    if join and isinstance(network, Velocity):
+        network.next_login = time.monotonic() + 3
+
+
+def verify_visit(c, network, target, profile, allowed, start, offset, *, selected=None, announced=False):
+    name = profile.name
+
     def arrived():
         match = re.search(r"Forwarded (.+)", read(target.log)[offset:])
         return match and match.group(1).strip()
@@ -153,8 +165,6 @@ def visit(c, network, target, profile, allowed, join, *, selected=None, announce
         evidence = wait(arrived, "Bukkit join on " + target.root.name, target.process, 25)
     except TimeoutError as error:
         raise TimeoutError(f"{error}, client disconnect screen: {c.action('disconnect')}") from error
-    if join and isinstance(network, Velocity):
-        network.next_login = time.monotonic() + 3
     require(evidence == profile.evidence(allowed), "wrong Bukkit profile or permission: " + evidence)
     wait(lambda: f"[CHAT] {name} joined the game." in read(c.output)[start:], "new client world", c.process)
     c.expect(name, 0, selected or profile.identity)
@@ -193,10 +203,10 @@ def scenario(root, args, c, dist):
                     velocity_plugin(path, args, "VelocityProfile", [path / VELOCITY.jar])
                 else:
                     network = travertine(path, args, first, second)
+                if args.tabfaces:
+                    from proxy_pair import replay
+                    return replay(root, args, network, first, second, issuer, c)
                 with network.running(1):
-                    if args.tabfaces:
-                        from proxy_pair import replay
-                        return replay(root, args, network, first, second, issuer, c)
                     select(c, network, NAME)
                     roundtrip(c, network, first, second, Profile(offline_uuid(NAME)), True)
                     profile = issue_profile(c, issuer)
@@ -220,7 +230,10 @@ if __name__ == "__main__":
     parser.set_defaults(mode="forwarding")
     parser.add_argument("--tabfaces", type=lambda path: Path(path).resolve(strict=True),
                         help="run two simultaneous WA clients and check remote skins with this TabFaces jar")
+    parser.add_argument("--same-name", action="store_true", help="use two Jack profiles and reverse the reconnect order")
     options = parser.parse_args()
+    if options.same_name and not options.tabfaces:
+        parser.error("--same-name requires --tabfaces")
     if options.tabfaces:
         options.extra_mods = [options.tabfaces]
     run(options, scenario)

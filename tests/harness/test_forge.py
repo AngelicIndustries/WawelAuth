@@ -33,10 +33,13 @@ class FixtureTest(unittest.TestCase):
         jar = self.root / "wa.jar"
         base = "industries/angelic/wawelauth/"
         core = base + "wawelcore/"
-        included = [core + "identity/ProxyRoster$Player.class", core + "ping/PlayerProviderSyncPayload.class",
+        included = [core + "WawelCore.class", core + "storage/sqlite/SqliteDatabase$SqlBinder.class",
+                    core + "storage/sqlite/SqliteServerNames.class", "org/sqlite/JDBC.class",
+                    "org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", "META-INF/maven/org.xerial/sqlite-jdbc/LICENSE",
+                    core + "identity/ProxyRoster$Player.class", core + "ping/PlayerProviderSyncPayload.class",
                     core + "data/AccountActions$Status.class", core + "config/FallbackServer.class",
                     "META-INF/licenses/JvmDowngrader/LICENSE.md", "wawelauth/xyz/wagyourtail/jvmdg/Stub.class"]
-        excluded = [core + "config/ServerConfig.class", base + "WawelAuth.class", core + "WawelCore.class",
+        excluded = [core + "config/ServerConfig.class", base + "WawelAuth.class", core + "storage/sqlite/SqliteTokenDAO.class",
                     "META-INF/MANIFEST.MF", "assets/wawelauth/lang/en_US.lang", core + "ping/fixture.txt"]
         with zipfile.ZipFile(jar, "w") as archive:
             for item in included + excluded:
@@ -66,6 +69,74 @@ class FixtureTest(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 proxy_pair.check_sources(players, {"Beta"})
             proxy_pair.check_sources(players, set())
+
+    def test_proxy_alias_events_distinguish_exact_names_and_reversed_reconnect(self):
+        profiles = [Namespace(name="Jack", identity="blue"), Namespace(name="Jack_2", identity="orange")]
+        order = ["Jack_2", "Jack"]
+        events = """reserved Jack
+attached Jack blue
+saved Jack true
+joined Jack first 1
+reserved Jack_2
+attached Jack_2 orange
+saved Jack_2 true
+joined Jack_2 first 2
+joined Jack second 1
+joined Jack_2 second 2
+joined Jack first 1
+joined Jack_2 first 2
+left Jack
+left Jack_2
+reserved Jack_2
+attached Jack_2 orange
+joined Jack_2 first 1
+reserved Jack
+attached Jack blue
+joined Jack first 2
+left Jack
+left Jack_2"""
+        log = "\n".join("[INFO] WA fixture " + line for line in events.splitlines())
+        proxy_pair.verify_lifecycle(log, profiles, order)
+        for invalid in ("left Jack_2", "attached Jack blue", "joined Jack_2 first 1"):
+            with self.assertRaises(RuntimeError):
+                proxy_pair.verify_lifecycle(log.replace(invalid, "missing event", 1), profiles, order)
+        with self.assertRaises(RuntimeError):
+            proxy_pair.verify_lifecycle(log, profiles, order[::-1])
+
+        overlap = """reserved Jack
+cancelled Jack
+reserved Jack
+reserved Jack_2
+attached Jack_2 orange
+saved Jack_2 true
+joined Jack_2 first 1
+attached Jack blue
+saved Jack true
+joined Jack first 2
+""" + events[events.index("joined Jack second"):]
+        log = "\n".join("[INFO] WA fixture " + line for line in overlap.splitlines())
+        proxy_pair.verify_lifecycle(log, profiles, order, overlap_test=True)
+        for invalid in ("cancelled Jack", "reserved Jack_2", "saved Jack true"):
+            with self.assertRaises(RuntimeError):
+                proxy_pair.verify_lifecycle(log.replace(invalid, "missing event", 1), profiles, order, overlap_test=True)
+
+    def test_proxy_directory_matches_only_admitted_players_and_their_issuers(self):
+        network = Namespace(root=self.root)
+        profile = Namespace(name="Jack_2", original="Jack", identity="orange")
+        players = [(None, profile, Namespace(port=2222))]
+        with closing(sqlite3.connect(self.root / "fixture.db")) as db:
+            db.execute("CREATE TABLE server_names(profile_uuid, issuer, original, name)")
+            proxy_pair.check_directory(network, [])
+            with self.assertRaises(RuntimeError):
+                proxy_pair.check_directory(network, players)
+            db.execute("INSERT INTO server_names VALUES ('orange', 'http://127.0.0.1:2222/auth/sessionserver',"
+                       " 'Jack', 'Jack_2')")
+            db.commit()
+            proxy_pair.check_directory(network, players)
+            with self.assertRaises(RuntimeError):
+                proxy_pair.check_directory(network, [])
+            with self.assertRaises(RuntimeError):
+                proxy_pair.check_directory(network, [(None, profile, Namespace(port=1111))])
 
     def test_repack_control_rejects_linked_jars_and_changes_only_the_copy(self):
         jar = self.root / "example.jar"

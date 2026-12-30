@@ -203,14 +203,26 @@ command triggers delivery.
 The replay checks both clients' provider mappings after every move, even
 when one player stays behind. It compares the remote entity, TabFaces
 lookup and rendered tab overlay on join, transfer to the silent backend,
-return and reconnect. Each identity should have one saved assignment and
-two reservations over the run. The fixture keeps its directory in memory.
-The SQLite restart check runs separately in `ServerNamesTest`.
+return and reconnect. After both clients disconnect, the runner restarts
+the proxy JVM with the same temporary SQLite directory. It checks the rows
+before and after restart. Each admitted identity must keep its name and
+UUID with exactly one write across both processes.
+
+Add `--same-name` alongside `--tabfaces` to register `Jack` on both issuers.
+The runner supplies one public profile at a time, always under the original
+name. The first client cancels from the connecting screen after reserving
+`Jack`. Neither backend should see a player and the directory must stay
+empty. On retry the fixture holds that reservation while the second client
+joins as `Jack_2`. Only the second assignment should be saved at this point.
+Once both are online, the clients check the login reply, local player, tab
+list, entity names and world lookups. After restart `Jack_2` reconnects
+first. Bukkit must receive the original UUID and signed textures on each
+visit.
 
 These are isolated loopback tests. The proxies supply public fixture
 profiles without authenticating the connecting player. Never deploy them.
-The single-client trial covers only its own skin. Production verification
-and forwarding renamed players need separate tests.
+The single-client trial covers only its own skin. The two-client trial
+controls login order. `ProxyRosterTest` also races two threads for one name.
 
 ### Temporary runtime for direct Crucible tests
 

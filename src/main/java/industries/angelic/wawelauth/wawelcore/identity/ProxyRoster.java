@@ -37,13 +37,59 @@ public final class ProxyRoster<C> {
         this.names = Objects.requireNonNull(names);
     }
 
-    /** Apply the returned name before forwarding the profile. No assignment is saved until admission. */
-    public synchronized Entry reserve(C connection, UUID id, String issuer, String original, String sessionUrl) {
-        Objects.requireNonNull(connection);
-        if (connections.containsKey(connection)) throw new IllegalStateException("Connection already reserved");
-        Reservation reservation = names.reserve(id, issuer, original);
-        connections.put(connection, new Player(reservation, sessionUrl));
-        return reservation.entry;
+    /** A proxy may need the assigned name before it constructs the client connection object. */
+    public final class Pending implements AutoCloseable {
+
+        private final Player player;
+        private boolean finished;
+
+        private Pending(Player player) {
+            this.player = player;
+        }
+
+        public Entry entry() {
+            return player.reservation.entry;
+        }
+
+        /** Transfer ownership once. A different profile or a reused connection cancels this attempt. */
+        public void attach(C connection, UUID id, String name) {
+            synchronized (ProxyRoster.this) {
+                if (finished) throw new IllegalStateException("Reservation already handed off or cancelled");
+                try {
+                    Objects.requireNonNull(connection);
+                    if (connections.containsKey(connection))
+                        throw new IllegalStateException("Connection already reserved");
+                    if (!entry().id.equals(id) || !entry().name.equals(name))
+                        throw new IllegalStateException("Unexpected proxy profile");
+                    connections.put(connection, player);
+                    finished = true;
+                } finally {
+                    close();
+                }
+            }
+        }
+
+        /** Cancel before attachment. Afterwards the connection owns the reservation. */
+        @Override
+        public void close() {
+            synchronized (ProxyRoster.this) {
+                if (finished) return;
+                finished = true;
+                player.reservation.close();
+            }
+        }
+    }
+
+    /** Apply the assigned name before forwarding. Close the handle if the login stops before attachment. */
+    public Pending prepare(UUID id, String issuer, String original, String sessionUrl) {
+        return new Pending(new Player(names.reserve(id, issuer, original), sessionUrl));
+    }
+
+    /** Convenience for hosts that already have a stable connection object at profile selection. */
+    public Entry reserve(C connection, UUID id, String issuer, String original, String sessionUrl) {
+        Pending pending = prepare(id, issuer, original, sessionUrl);
+        pending.attach(connection, id, pending.entry().name);
+        return pending.entry();
     }
 
     /** Call only on a successful backend connection. Failed transfers leave the previous backend in place. */
