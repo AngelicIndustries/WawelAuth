@@ -1,12 +1,15 @@
 """Exercise client-only AuthMe forms on an unmodified, offline-mode loopback Crucible server."""
+from contextlib import closing
 import hashlib
 from pathlib import Path
 import secrets
 import shutil
 import socket
+import sqlite3
 
-from forge import CRUCIBLE, HOST, Server, arguments, prepare_server, read, require, run, wait
-from plugin_forms import CONFIRM, FORM, PLUGIN_BUTTON, enter, focus, leave, register, screen, select
+from forge import HOST, Server, arguments, prepare_server, read, require, run, wait
+from plugin_forms import (CONFIRM, FORM, PLUGIN_BUTTON, enter, focus, leave, reconnect_registration,
+                          register, screen, select)
 from server_status import replies
 
 AUTHME = "d03928587e4cce944f5fe7bce4d7baf975ede3d047d0cba96a339a4ea05f29f0"
@@ -34,6 +37,25 @@ def cycle_assistance(c, modes):
     print("Cycled picker assistance through", ", ".join(modes))
 
 
+def registration_timeout(c, server):
+    def registrations():
+        database = server.root / "plugins/AuthMe/authme.db"
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("SELECT COUNT(*) FROM authme").fetchone()[0]
+
+    start, password = reconnect_registration(c, server, "WaAlpha", "Please, register")
+    require(read(server.log).count("Login timeout exceeded") == 2, "expected two AuthMe timeouts")
+    require(registrations() == 0, "registration was submitted before confirmation")
+    c.append("press 10")
+    wait(lambda: "Successfully registered!" in read(c.output)[start:], "confirmed registration", c.process, 10)
+    screen(c)
+    require(registrations() == 1, "expected a single confirmed registration")
+    for logfile in (c.output, server.log, c.game / "logs/latest.log", server.root / "logs/latest.log"):
+        require(password not in read(logfile), "fixture value appeared in game output")
+    print("Verified manual reconnect and registration after a real timeout")
+    leave(c, server, "WaAlpha")
+
+
 def scenario(root, args, c, dist):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
@@ -46,7 +68,8 @@ def scenario(root, args, c, dist):
     config = plugins / "AuthMe/config.yml"
     config.parent.mkdir(parents=True)
     shutil.copyfile(args.authme, plugins / "AuthMe.jar")
-    config.write_text("settings:\n    sessions:\n        enabled: true\n    restrictions:\n        timeout: 120\n")
+    timeout = 15 if args.registration_timeout else 120
+    config.write_text(f"settings:\n    sessions:\n        enabled: true\n    restrictions:\n        timeout: {timeout}\n")
     with server.running(1):
         require("AuthMe 5.4.0 build n.1877 correctly enabled!" in read(server.log), "wrong plugin")
         require(not list((server.root / "mods").rglob("*.jar")), "unexpected server mod")
@@ -55,6 +78,8 @@ def scenario(root, args, c, dist):
         select(c, server, "WaAlpha")
         c.append("guiscale 2")
         c.append("resize 854 480")
+        if args.registration_timeout:
+            return registration_timeout(c, server)
         enter(c, server, "WaAlpha", "Please, register")
         screen(c, FORM)
         c.append("shot register")
@@ -184,6 +209,7 @@ def scenario(root, args, c, dist):
 if __name__ == "__main__":
     parser = arguments(__doc__)
     parser.add_argument("--authme", type=Path, required=True)
+    parser.add_argument("--registration-timeout", action="store_true", help="keep an unfinished form through a real timeout")
     parser.set_defaults(mode="stock", server="crucible")
     args = parser.parse_args()
     require(args.server == "crucible", "requires Crucible")

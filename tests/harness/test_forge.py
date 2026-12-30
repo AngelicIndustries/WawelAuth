@@ -36,6 +36,9 @@ class FixtureTest(unittest.TestCase):
         included = [core + "WawelCore.class", core + "storage/sqlite/SqliteDatabase$SqlBinder.class",
                     core + "storage/sqlite/SqliteServerNames.class", "org/sqlite/JDBC.class",
                     "org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", "META-INF/maven/org.xerial/sqlite-jdbc/LICENSE",
+                    core + "session/ProxyLogins$Attempt.class", core + "session/SessionVerifier$Verified.class",
+                    core + "session/SessionProfile.class", core + "data/ProfileProperty.class",
+                    core + "util/ProviderEndpoint.class", core + "util/JsonUtil.class",
                     core + "identity/ProxyRoster$Player.class", core + "ping/PlayerProviderSyncPayload.class",
                     core + "data/AccountActions$Status.class", core + "config/FallbackServer.class",
                     "META-INF/licenses/JvmDowngrader/LICENSE.md", "wawelauth/xyz/wagyourtail/jvmdg/Stub.class"]
@@ -45,6 +48,17 @@ class FixtureTest(unittest.TestCase):
             for item in included + excluded:
                 archive.writestr(item, item.encode())
         self.assertEqual(dict(proxy_fixture.proxy_core(jar)), {item: item.encode() for item in included})
+
+    def test_verified_texture_requires_one_record_for_the_exact_uuid_alias_and_issuer(self):
+        profile = Namespace(name="Jack_2", identity="beta")
+        digest = "a" * 43 + "="
+        row = "WA verified Jack_2 beta other " + digest + "\n"
+        peer = "WA verified Jack alpha issuer " + "b" * 43 + "=\n"
+        self.assertEqual(proxy_pair.verified_texture(peer + row, profile, "other"), digest)
+        for bad in ("", row * 2, row.replace("Jack_2", "Jack"), row.replace("other", "issuer"),
+                    row.replace("beta", "alpha"), row.replace(digest, "none")):
+            with self.assertRaises(RuntimeError):
+                proxy_pair.verified_texture(peer + bad, profile, "other")
 
     def test_proxy_transfer_checks_stale_mappings_on_both_clients(self):
         moved = {"source a": "absent", "source b": "absent"}

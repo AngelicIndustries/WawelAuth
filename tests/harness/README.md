@@ -107,6 +107,11 @@ fresh synthetic password in a disposable game. Crucible can log command argument
 by default, so the fixture sets `commands.log` to `false` in its own `spigot.yml`
 and checks the game logs.
 
+Add `--registration-timeout` for a separate 15-second AuthMe timeout test.
+Cancel the first draft, complete the second offline and reconnect manually.
+The fixture checks for two timeout kicks and reads AuthMe's SQLite database
+before and after confirmation. Only the final Register click should create a row.
+
 For the separate two-factor test, set `PAPER_RUNTIME` to a directory containing
 an accepted `eula.txt` and the five jars pinned in `authme_totp.py` (Paper
 1.21.11 build 133, AuthMe 6.1.0 for Paper, ViaVersion and ViaBackwards 5.13.2,
@@ -227,10 +232,29 @@ list, entity names and world lookups. After restart `Jack_2` reconnects
 first. Bukkit must receive the original UUID and signed textures on each
 visit.
 
-These are isolated loopback tests. The proxies supply public fixture
-profiles without authenticating the connecting player. Never deploy them.
-The single-client trial covers only its own skin. The two-client trial
-controls login order. `ProxyRosterTest` also races two threads for one name.
+### Online Velocity authentication
+
+Add `--online --same-name --tabfaces "$TABFACES_JAR"` to the Velocity
+command above. Both clients sign in with disposable WA accounts on separate
+issuers. The fixture provides only the two issuer URLs and public keys.
+Velocity uses its `mojang.sessionserver` setting to call the loopback
+`hasJoined` handler. It verifies the session, reserves the name and returns
+the UUID, assigned name and signed properties. The login event must match
+that verification before forwarding.
+
+The runner first limits the proxy to the other issuer and checks for a
+refusal. It restores both issuers, pauses the first authenticated login
+before player creation and clicks Cancel. Neither attempt should reach
+Bukkit or persist a name. After the 15-second reservation expires, the
+clients join in sequence, play together and reconnect in reverse order
+after a proxy restart. The first player's UUID has a test permission on the
+first backend only. Every visit checks the signed texture against the
+property returned for that login. Both worlds must save both UUIDs.
+
+All these proxies are loopback test fixtures. The default forwarding controls
+use staged public profiles without authenticating the player. The online
+test still uses isolated, fresh backends with legacy forwarding. It does
+not implement production backend admission. Never deploy these fixtures.
 
 ### Temporary runtime for direct Crucible tests
 

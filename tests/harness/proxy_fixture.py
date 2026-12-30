@@ -29,6 +29,7 @@ class Velocity(Server):
 
     @contextmanager
     def running(self, generation):
+        self.login_offset = 0
         with self.launch(generation):
             wait(lambda: 'Done (' in read(self.log), "Velocity readiness", self.process)
             for expected in (f"Listening on /{HOST}:{self.port}", *self.plugins):
@@ -40,17 +41,20 @@ class Velocity(Server):
         require(self.process.returncode == 0, "proxy shutdown")
 
 
-def velocity(root, args, first, second, mode, plugins):
+def velocity(root, args, first, second, mode, plugins, *, online=False):
     server = Velocity(root, args.proxy_java, port(), "stock", VELOCITY)
     server.plugins = plugins
     server.jvm_args = ("-Xmx512m", "-XX:ActiveProcessorCount=3")
+    if online:
+        endpoint = f"http://{HOST}:{port()}/session/minecraft/hasJoined"
+        server.jvm_args += ("-Dmojang.sessionserver=" + endpoint,)
     root.mkdir()
     private_game(root, root)
     shutil.copyfile(args.proxies / VELOCITY.jar, root / VELOCITY.jar)
     VELOCITY.verify(root)
     (root / "velocity.toml").write_text(f"""config-version = "2.9"
 bind = "{HOST}:{server.port}"
-online-mode = false
+online-mode = {str(online).lower()}
 force-key-authentication = false
 player-info-forwarding-mode = "{mode}"
 [servers]
@@ -72,7 +76,8 @@ def proxy_core(wa):
     core = "industries/angelic/wawelauth/wawelcore/"
     shared = {"WawelCore", "storage/sqlite/SqliteDatabase", "storage/sqlite/SqliteServerNames",
               "config/FallbackServer", "config/RegistrationPolicy", "data/UuidUtil", "data/AccountActions",
-              "util/Base64Decoding", "util/HexUtil"}
+              "util/Base64Decoding", "util/HexUtil", "util/JsonUtil", "util/ProviderEndpoint", "data/ProfileProperty",
+              "session/SessionProfile", "session/SessionVerifier", "session/ProxyLogins"}
     with ZipFile(wa) as source:
         for name in source.namelist():
             require(".." not in Path(name).parts, "invalid jar entry")
@@ -96,7 +101,7 @@ def install_plugin(root, args, name, classpath, descriptor, metadata):
     plugins.mkdir(exist_ok=True)
     source = args.mcharness / "probe/server" / (name + ".java")
     sources = [source]
-    proxy_profile = name in ("VelocityProfile", "TravertineProfile")
+    proxy_profile = name in ("VelocityProfile", "TravertineProfile", "VelocityOnline")
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         if proxy_profile:
             # Give javac exactly what will be in the plugin, never the full mod.

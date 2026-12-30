@@ -2,6 +2,7 @@
 from contextlib import closing
 from http.client import HTTPConnection
 import json
+import re
 import sqlite3
 import time
 
@@ -10,13 +11,23 @@ from plugin_forms import select
 from proxy_fixture import Velocity, port
 
 
-def publish_issuer(network, profile, issuer):
+def publish_issuer(network, label, issuer):
     root = f"http://{HOST}:{issuer.port}/auth"
     with closing(HTTPConnection(HOST, issuer.port, timeout=15)) as http:
         http.request("GET", "/auth/")
         metadata = json.load(http.getresponse())
     key = "".join(line for line in metadata["signaturePublickey"].splitlines() if not line.startswith("-----"))
-    (network.root / (profile.original + ".issuer")).write_text("\n".join((issuer.root.name, root, key)))
+    (network.root / (label + ".issuer")).write_text("\n".join((issuer.root.name, root, key)))
+
+
+def verified_texture(events, profile, issuer):
+    # Each hasJoined signs a freshly timestamped texture. Compare the exact property seen by the proxy
+    # with the backend, not a separate, earlier public profile lookup.
+    matches = re.findall(r"WA verified (\S+) (\S+) (\S+) (\S+)", events)
+    found = [(name, source, digest) for name, identity, source, digest in matches if identity == profile.identity]
+    require(len(found) == 1 and found[0][:2] == (profile.name, issuer), "missing or wrong verified identity")
+    require(re.fullmatch(r"[A-Za-z0-9+/]{43}=", found[0][2]), "invalid signed texture fingerprint")
+    return found[0][2]
 
 
 def check_sources(players, first):
@@ -64,7 +75,7 @@ def observe(players, stage, announced):
 def publish(network, profile, service):
     # Only the profile callback reads these files. The runner waits for it before staging another Jack.
     profile.publish(network.root)
-    publish_issuer(network, profile, service)
+    publish_issuer(network, profile.original, service)
 
 
 def check_directory(network, admitted):
@@ -121,6 +132,41 @@ def overlap(network, first, second, players, arrive, active):
     print("Verified overlapping logins, Jack_2 admitted before Jack")
 
 
+def online_controls(network, first, second, row):
+    actor, profile, issuer = row
+
+    def empty():
+        require(actor.action("observe") == "absent", "unexpected client world")
+        require(all("Forwarded " not in read(server.log) for server in (first, second)), "unexpected backend admission")
+        check_directory(network, [])
+
+    # A real login with an issuer outside the configured set must stop before name reservation.
+    restricted = network.root / "other-only"
+    restricted.touch()
+    actor.action("join")
+    wait(lambda: actor.action("disconnect") != "waiting", "unconfigured issuer refusal", actor.process, 20)
+    events = read(network.log)
+    require("WA no matching issuer" in events and "WA fixture " not in events, "unexpected issuer result")
+    restricted.unlink()
+    empty()
+    time.sleep(3)  # Respect Velocity's connection interval.
+
+    # Hold the online profile event after successful verification, then cancel in the actual client.
+    hold = network.root / "hold-online"
+    hold.touch()
+    actor.action("join")
+    wait(lambda: "WA online profile paused" in read(network.log), "verified profile pause", network.process, 12)
+    verified_texture(read(network.log), profile, issuer.root.name)
+    actor.action("canceljoin")
+    hold.unlink()
+    wait(lambda: "WA expired 1" in read(network.log), "abandoned reservation expiry", network.process, 20)
+    events = read(network.log)
+    require("WA fixture attached" not in events, "cancelled profile was attached")
+    empty()
+    print("Verified unconfigured issuer refusal and cancelled online login before admission")
+    return len(events)
+
+
 def replay(root, args, network, first, second, issuer, c):
     from forwarding import issue_profile, visit
     other = Server(root / "other", args.java, port(), "local", issuer.distribution)
@@ -131,9 +177,11 @@ def replay(root, args, network, first, second, issuer, c):
 
         def arrive(row, target, join=False):
             actor, profile, service = row
-            if join:
+            if join and not args.online:
                 publish(network, profile, service)
-            visit(actor, network, target, profile, False, join, announced=target is first)
+            allowed = args.online and service is issuer and target is first
+            visit(actor, network, target, profile, allowed, join, announced=target is first,
+                  issuer=service.root.name if args.online else None)
             if target is first:
                 active.add(profile.name)
             else:
@@ -146,6 +194,10 @@ def replay(root, args, network, first, second, issuer, c):
                 active.remove(profile.name)
                 check_sources(players, active)
 
+        if args.online:
+            for service in (issuer, other):
+                publish_issuer(network, service.root.name, service)
+        overlap_test = args.same_name and not args.online
         with network.running(1):
             names = ("Jack", "Jack_2") if args.same_name else ("WaAlpha", "WaBeta")
             for actor, expected, service in ((c, names[0], issuer), (viewer, names[1], other)):
@@ -158,7 +210,10 @@ def replay(root, args, network, first, second, issuer, c):
 
             require(players[0][1].identity != players[1][1].identity, "issuers returned the same UUID")
 
-            if args.same_name:
+            if args.online:
+                (first.root / "fixture-grant").write_text(players[0][1].identity)
+                network.login_offset = online_controls(network, first, second, players[0])
+            if overlap_test:
                 overlap(network, first, second, players, arrive, active)
             else:
                 for row in players:
@@ -171,7 +226,7 @@ def replay(root, args, network, first, second, issuer, c):
                 arrive(row, first)
             observe(players, "returned", True)
             disconnect_all()
-            events = read(network.log)
+            events = read(network.log)[network.login_offset:] if args.online else read(network.log)
 
         check_directory(network, players)
         with network.running(2):
@@ -188,7 +243,15 @@ def replay(root, args, network, first, second, issuer, c):
         updates = [line.split("WA announcement ", 1)[1].strip() for line in events.splitlines()
                    if "WA announcement " in line]
         require(updates == ["first 1", "first 2", "first 1"] * 3, f"unexpected announcements: {updates}")
-        verify_lifecycle(events, [p for _, p, _ in players], [p.name for _, p, _ in reconnect], overlap_test=args.same_name)
+        verify_lifecycle(events, [p for _, p, _ in players], [p.name for _, p, _ in reconnect], overlap_test=overlap_test)
+        if args.online:
+            require(not list(network.root.glob("*.profile")), "staged profile in online fixture")
+            require(events.count("WA verified ") == 4, "expected four online verifications")
+            for _, profile, _ in players:
+                for backend in (first, second):
+                    save = backend.root / "world/playerdata" / (profile.identity + ".dat")
+                    wait(save.is_file, "online UUID player save", backend.process)
+            print("Verified four online logins, per-UUID permission and separate saves on each backend")
         print("Verified one admission per identity, backend rosters, transfers, disconnect and reconnect")
 
 

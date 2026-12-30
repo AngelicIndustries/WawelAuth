@@ -12,7 +12,7 @@ import shutil
 from cryptography.hazmat.primitives.hashes import SHA1
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 
-from plugin_forms import FORM, PLUGIN_BUTTON, enter, focus, leave, register, screen, select
+from plugin_forms import FORM, PLUGIN_BUTTON, enter, focus, leave, reconnect_registration, register, screen, select
 from proxy_fixture import VELOCITY, port, velocity, velocity_plugin
 from forge import Distribution, Server, arguments, prepare_server, read, require, run, wait
 
@@ -313,38 +313,7 @@ def registration_timeout(c, network, first):
     select(c, network, NAME)
     c.append("guiscale 2")
     c.append("resize 854 480")
-    enter(c, network, NAME, REGISTER)
-    focus(c)
-    c.append("type " + secrets.token_hex(4))
-    wait(lambda: c.action("observe") == "absent", "first registration timeout", c.process, 30)
-    screen(c, FORM)
-    c.append("key 1")
-    screen(c, "net.minecraft.client.gui.GuiDisconnected")
-    require(c.action("observe") == "absent", "escape reconnected")
-    print("Cancelled draft returned to the disconnect reason")
-    enter(c, network, NAME, REGISTER)
-    focus(c)
-    password = secrets.token_hex(10)
-    c.append("type " + password)
-    c.append("key 15")
-    c.append("type " + password[:5])
-    wait(lambda: c.action("observe") == "absent", "registration timeout", c.process, 30)
-    screen(c, FORM)
-    c.append("shot draft_disconnected")
-    c.append("wait 6")
-    c.append("press 10")
-    screen(c, FORM)
-    require(c.action("observe") == "absent", "mismatching confirmation reconnected")
-    c.append("type " + password[5:])
-    c.append("wait 5")
-    c.append("shot draft_complete")
-    start = len(read(c.output))
-    c.append("press 10")
-    c.expect(NAME, 0, network.identity(NAME))
-    response(c, start, REGISTER)
-    screen(c, FORM)
-    c.append("shot draft_confirm")
-    c.action("observe")
+    start, password = reconnect_registration(c, network, NAME, REGISTER)
     require(JOINED not in read(first.log), "registration was submitted before confirmation")
     c.append("press 10")
     response(c, start, "LimboAuth >> Successfully registered!")

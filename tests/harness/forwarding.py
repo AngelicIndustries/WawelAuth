@@ -1,4 +1,4 @@
-"""Compare offline and WA-issued profiles through two loopback legacy forwarding proxies."""
+"""Exercise online authentication and offline forwarding controls on loopback proxies."""
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import base64
@@ -42,9 +42,11 @@ class Profile:
         (path / (self.original + ".profile")).write_text("\n".join(
             (self.original, self.identity, self.texture, self.signature)))
 
-    def evidence(self, allowed):
+    def evidence(self, allowed, verified=None):
         props = "0 none"
-        if self.texture:
+        if verified:
+            props = "1 " + verified
+        elif self.texture:
             raw = (self.texture + "." + self.signature).encode()
             props = "1 " + base64.b64encode(hashlib.sha256(raw).digest()).decode()
         return f"{self.name} {self.identity} {str(allowed).lower()} {props}"
@@ -137,7 +139,7 @@ servers:
     return server
 
 
-def visit(c, network, target, profile, allowed, join, *, selected=None, announced=False):
+def visit(c, network, target, profile, allowed, join, *, selected=None, announced=False, issuer=None):
     name = profile.name
     start = len(read(c.output))
     offset = len(read(target.log))
@@ -149,12 +151,12 @@ def visit(c, network, target, profile, allowed, join, *, selected=None, announce
     else:
         network.console(f"send {name} {target.root.name}")
 
-    verify_visit(c, network, target, profile, allowed, start, offset, selected=selected, announced=announced)
+    verify_visit(c, network, target, profile, allowed, start, offset, selected=selected, announced=announced, issuer=issuer)
     if join and isinstance(network, Velocity):
         network.next_login = time.monotonic() + 3
 
 
-def verify_visit(c, network, target, profile, allowed, start, offset, *, selected=None, announced=False):
+def verify_visit(c, network, target, profile, allowed, start, offset, *, selected=None, announced=False, issuer=None):
     name = profile.name
 
     def arrived():
@@ -165,7 +167,11 @@ def verify_visit(c, network, target, profile, allowed, start, offset, *, selecte
         evidence = wait(arrived, "Bukkit join on " + target.root.name, target.process, 25)
     except TimeoutError as error:
         raise TimeoutError(f"{error}, client disconnect screen: {c.action('disconnect')}") from error
-    require(evidence == profile.evidence(allowed), "wrong Bukkit profile or permission: " + evidence)
+    verified = None
+    if issuer:
+        from proxy_pair import verified_texture
+        verified = verified_texture(read(network.log)[network.login_offset:], profile, issuer)
+    require(evidence == profile.evidence(allowed, verified), "wrong Bukkit profile or permission: " + evidence)
     wait(lambda: f"[CHAT] {name} joined the game." in read(c.output)[start:], "new client world", c.process)
     c.expect(name, 0, selected or profile.identity)
     reply = c.action("loginreply")
@@ -193,14 +199,18 @@ def scenario(root, args, c, dist):
     issuer = Server(root / "issuer", args.java, port(), "local", dist)
     prepare_server(args.runtime, issuer.root, issuer.port, c.game / "mods", "local", dist)
     with issuer.running(1):
-        first = backend(root, args, "first", offline_uuid(NAME))
+        first = backend(root, args, "first", None if args.online else offline_uuid(NAME))
         with first.running(1):
             second = backend(root, args, "second", None)
             with second.running(1):
                 path = root / "proxy"
                 if args.proxy == "velocity":
-                    network = velocity(path, args, first, second, "LEGACY", ("Loaded plugin velocityprofile",))
-                    velocity_plugin(path, args, "VelocityProfile", [path / VELOCITY.jar])
+                    plugin = "VelocityOnline" if args.online else "VelocityProfile"
+                    expected = ("Loaded plugin " + plugin.lower(),)
+                    if args.online:
+                        expected += ("WA online verifier ready",)
+                    network = velocity(path, args, first, second, "LEGACY", expected, online=args.online)
+                    velocity_plugin(path, args, plugin, [path / VELOCITY.jar])
                 else:
                     network = travertine(path, args, first, second)
                 if args.tabfaces:
@@ -231,7 +241,10 @@ if __name__ == "__main__":
     parser.add_argument("--tabfaces", type=lambda path: Path(path).resolve(strict=True),
                         help="run two simultaneous WA clients and check remote skins with this TabFaces jar")
     parser.add_argument("--same-name", action="store_true", help="use two Jack profiles and reverse the reconnect order")
+    parser.add_argument("--online", action="store_true", help="authenticate both clients through Velocity and WA")
     options = parser.parse_args()
+    if options.online and (options.proxy != "velocity" or not options.tabfaces):
+        parser.error("--online requires --proxy velocity and --tabfaces")
     if options.same_name and not options.tabfaces:
         parser.error("--same-name requires --tabfaces")
     if options.tabfaces:

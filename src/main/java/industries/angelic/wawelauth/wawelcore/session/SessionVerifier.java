@@ -31,12 +31,16 @@ public final class SessionVerifier {
     /** Only a successful hasJoined check produces this result. Public profile lookup cannot establish identity. */
     public static final class Verified {
 
+        // Kept inside the session package so an adapter cannot pair this result with another login.
+        final String serverId;
         public final SessionProfile profile;
         public final String issuer;
         public final String sessionUrl;
         public final String providerName;
 
-        private Verified(SessionProfile profile, String issuer, String sessionUrl, String providerName) {
+        private Verified(String serverId, SessionProfile profile, String issuer, String sessionUrl,
+            String providerName) {
+            this.serverId = serverId;
             this.profile = profile;
             this.issuer = issuer;
             this.sessionUrl = sessionUrl;
@@ -56,7 +60,7 @@ public final class SessionVerifier {
         if (username == null || username.isEmpty() || serverId == null || serverId.isEmpty()) return null;
         if (local != null) {
             SessionProfile profile = SessionProfile.local(local.consume(username, serverId), username);
-            if (profile != null) return new Verified(profile, "local", localUrl, "local");
+            if (profile != null) return new Verified(serverId, profile, "local", localUrl, "local");
         }
         return verifyFallbacks(username, serverId, servers);
     }
@@ -78,7 +82,7 @@ public final class SessionVerifier {
                 SessionProfile profile = fetch(basePath(url) + "/hasJoined" + query, username);
                 if (profile != null) {
                     debug.accept("Fallback hasJoined hit: " + label);
-                    return new Verified(profile, ProviderEndpoint.key(url), url, name);
+                    return new Verified(serverId, profile, ProviderEndpoint.key(url), url, name);
                 }
             } catch (IOException unavailable) {
                 debug.accept("Fallback hasJoined unavailable for " + label);
