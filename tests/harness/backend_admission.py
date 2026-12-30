@@ -10,11 +10,21 @@ from forge import HOST, read, require, wait
 from proxy_fixture import port
 
 
-def provision(root, split_hosts):
+def provision(root, split_hosts, *, rotate=False):
     tool = Path(__file__).resolve().parents[2] / "tools/proxy/admission.py"
-    subprocess.run([sys.executable, "-B", tool, "issue", root / "tls", "--ephemeral", "--days", "1",
-                    "--proxy", PROXY, "--port", str(port()),
-                    *(f"{name}={ip if split_hosts else HOST}" for name, ip in BACKENDS.items())], check=True)
+    command = [sys.executable, "-B", tool]
+    endpoint = ["--days", "1", "--proxy", PROXY, "--port", str(port())]
+    peers = {name: f"{name}={ip if split_hosts else HOST}" for name, ip in BACKENDS.items()}
+    signing = ["--ephemeral"]
+    if rotate:
+        ca = root / "ca"
+        subprocess.run([*command, "init", ca], check=True)
+        signing = ["--ca", ca]
+        # Only the second destination and the proxy receive new leaves.
+        subprocess.run([*command, "issue", root / "next", *signing, *endpoint, peers["second"]], check=True)
+    subprocess.run([*command, "issue", root / "tls", *signing, *endpoint, *peers.values()], check=True)
+    if rotate:
+        shutil.rmtree(ca)
 
 
 def configure(server):

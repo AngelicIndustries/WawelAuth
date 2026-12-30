@@ -227,20 +227,20 @@ def scenario(root, args, c, dist):
     prepare_server(args.runtime, issuer.root, issuer.port, c.game / "mods", "local", dist)
     if args.admission:
         from backend_admission import configure, provision
-        provision(root, args.split_hosts)
+        provision(root, args.split_hosts, rotate=bool(args.velocity_plugin))
     with issuer.running(1):
         first = backend(root, args, "first", None if args.online else offline_uuid(NAME), c.game / "mods")
         with first.running(1):
             second = backend(root, args, "second", None, c.game / "mods")
+            path = root / "proxy"
+            if args.velocity_plugin:
+                from velocity_release import prepare, replay
+                network = prepare(path, args, first, second)
+                return replay(root, args, network, first, second, issuer, c)
             with second.running(1):
                 if args.split_hosts:
                     from backend_admission import check_peers
                     check_peers(first, second)
-                path = root / "proxy"
-                if args.velocity_plugin:
-                    from velocity_release import prepare, replay
-                    network = prepare(path, args, first, second)
-                    return replay(root, args, network, first, second, issuer, c)
                 if args.proxy == "velocity":
                     plugin = "VelocityOnline" if args.online else "VelocityProfile"
                     expected = ("Loaded plugin " + plugin.lower(),)

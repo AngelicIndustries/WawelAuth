@@ -17,8 +17,9 @@ KEEP = FIELDS | {"Level", "Entities", "TileEntities", "id", "x", "y", "z", "Pos"
 
 class Tags:
     """Read only selected fields. Skip bulk arrays and nested payloads such as inventories."""
-    def __init__(self, data):
+    def __init__(self, data, fields=KEEP):
         self.data = data
+        self.fields = fields
         self.pos = 0
         self.remaining = 500_000
 
@@ -63,18 +64,24 @@ class Tags:
             result = {}
             while child := self.number(1):
                 key = self.string()
-                wanted = keep and key in KEEP
+                wanted = keep and key in self.fields
                 value = self.value(child, wanted, depth+1)
                 if wanted:
                     result[key] = value
             return result
         raise ValueError("unknown tag type")
 
-    def level(self):
+    def root(self):
         if self.number(1) != 10 or self.string() != "":
             raise ValueError("expected unnamed NBT root")
         root = self.value(10)
-        if self.pos != len(self.data) or not isinstance(root.get("Level"), dict):
+        if self.pos != len(self.data):
+            raise ValueError("trailing NBT data")
+        return root
+
+    def level(self):
+        root = self.root()
+        if not isinstance(root.get("Level"), dict):
             raise ValueError("missing chunk Level")
         return root["Level"]
 

@@ -263,8 +263,15 @@ Use `--split-hosts` or the WireGuard wrapper below. The runner installs
 only the supplied jar on the proxy. It first excludes one issuer, checks
 the refusal and then restarts with both. Both destinations must publish
 the correct provider roster. Each player must retain their texture
-fingerprint across transfers within a login. After a proxy restart, join
-in reverse order and check both assignments in `names.db`.
+fingerprint across transfers within a login. The runner stages two certificates
+for the second backend under the same temporary CA. It tests the original
+certificate, restarts Velocity and reconnects both players in reverse order.
+With both players on the first backend, it restarts the second with its new
+certificate and repeats the transfer. Finally it removes the old peer, rotates
+the proxy certificate and repeats the trip after another proxy restart.
+Each round checks both assignments in `names.db` and the player list.
+The final check reads the UUID inside each player save on both servers
+and compares it with the assigned profile.
 Keep the fixture run for injected errors and the silent backend control.
 
 For a startup-only check without game clients, run the following command.

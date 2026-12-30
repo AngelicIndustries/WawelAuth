@@ -1,6 +1,7 @@
 """No jars or network required. Run with unittest discovery in tests/harness."""
 from argparse import Namespace
 from contextlib import closing
+import gzip
 import hashlib
 from io import BytesIO
 import json
@@ -21,6 +22,7 @@ import forwarding
 import inventory_saves
 import proxy_fixture
 import proxy_pair
+import velocity_release
 
 
 class FixtureTest(unittest.TestCase):
@@ -31,6 +33,17 @@ class FixtureTest(unittest.TestCase):
         self.game = self.root / "game"
         forge.private_game(self.root, self.game)
         self.cfg = self.game / "config/wawelauth"
+
+    def test_release_checks_the_saved_uuid_even_when_the_filename_is_correct(self):
+        player = "ffffffff-ffff-ffff-8000-000000000001"
+        payload = (b"\x0a\0\0\x04\0\x08UUIDMost" + bytes.fromhex("ffffffffffffffff")
+                   + b"\x04\0\x09UUIDLeast" + bytes.fromhex("8000000000000001") + b"\0")
+        save = self.root / (player + ".dat")
+        save.write_bytes(gzip.compress(payload))
+        velocity_release.check_save(self.root, player)
+        save.write_bytes(gzip.compress(payload[:-2] + b"\x02\0"))
+        with self.assertRaisesRegex(RuntimeError, "wrong saved player UUID"):
+            velocity_release.check_save(self.root, player)
 
     def test_release_texture_is_stable_across_transfers_but_fresh_per_login(self):
         network = Namespace(forwarded_textures={})
@@ -83,6 +96,28 @@ class FixtureTest(unittest.TestCase):
             self.assertIn("-Dwawelauth.proxyAdmission=admission", server.jvm_args)
             self.assertEqual("-Dwawelauth.proxyBackend=true" in server.jvm_args, name != "proxy")
             self.assertFalse(directory.exists())
+
+    def test_rotation_preserves_the_other_destination_and_switches_both_proxy_files(self):
+        current, replacement = self.root / "current", self.root / "next"
+        first = "first 127.0.0.2 peer-first.der\n"
+        second = "second 127.0.0.3 peer-second.der\n"
+        new = "second 127.0.0.3 next-second.der\n"
+        for folder, peers in ((current, first + second), (replacement, second)):
+            folder.mkdir()
+            (folder / "peers").write_text(peers)
+            for name in ("peer-second.der", "admission.der", "admission-key.der"):
+                (folder / name).write_text(folder.name + name)
+        velocity_release.overlap(current, replacement)
+        self.assertEqual((current / "peers").read_text(), first + second + new)
+        self.assertEqual((current / "next-second.der").read_text(), "nextpeer-second.der")
+        self.assertEqual((current / "peer-second.der").read_text(), "currentpeer-second.der")
+        for name in ("admission.der", "admission-key.der"):
+            self.assertEqual((current / name).read_text(), "current" + name)
+        velocity_release.retire(current, replacement)
+        self.assertEqual((current / "peers").read_text(), first + new)
+        self.assertFalse((current / "peer-second.der").exists())
+        for name in ("admission.der", "admission-key.der"):
+            self.assertEqual((current / name).read_text(), "next" + name)
 
     def test_proxy_plugin_contains_only_portable_classes_and_notices(self):
         jar = self.root / "wa.jar"

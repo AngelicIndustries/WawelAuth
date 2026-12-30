@@ -1,17 +1,21 @@
 """Exercise the assembled Velocity plugin without injecting code into the proxy."""
 from argparse import ArgumentParser, Namespace
-from contextlib import closing
+from contextlib import ExitStack, closing
+import gzip
 from http.client import HTTPConnection
 import json
 from pathlib import Path
 import shutil
+import struct
 import tempfile
+from uuid import UUID
 from zipfile import ZipFile
 
 from backend_admission import provision
 from fixture_network import BACKENDS, PROXY
 from forge import HOST, read, require, wait
 from proxy_fixture import port, velocity
+from region_owners import Tags
 
 
 def prepare(root, args, first, second):
@@ -44,8 +48,30 @@ def provider(issuer):
             "signaturePublicKeyBase64": key}
 
 
+def overlap(proxy, replacement):
+    shutil.copyfile(replacement / "peer-second.der", proxy / "next-second.der")
+    with (proxy / "peers").open("a") as peers:
+        peers.write((replacement / "peers").read_text().replace("peer-second.der", "next-second.der"))
+
+
+def retire(proxy, replacement):
+    peers = proxy / "peers"
+    rows = peers.read_text().splitlines(keepends=True)
+    peers.write_text("".join(row for row in rows if row.split()[-1] != "peer-second.der"))
+    (proxy / "peer-second.der").unlink()
+    for name in ("admission.der", "admission-key.der"):
+        (replacement / name).replace(proxy / name)
+
+
+def check_save(playerdata, identity):
+    path = playerdata / (identity + ".dat")
+    tags = Tags(gzip.decompress(path.read_bytes()), {"UUIDMost", "UUIDLeast"}).root()
+    owner = UUID(bytes=struct.pack(">qq", tags["UUIDMost"], tags["UUIDLeast"]))
+    require(owner == UUID(identity), f"wrong saved player UUID in {path}")
+
+
 def replay(root, args, network, first, second, issuer, c):
-    from backend_admission import check_order
+    from backend_admission import check_order, check_peers, dimension_checks
     from forge import Server, client, prepare_server
     from forwarding import issue_profile, visit
     from plugin_forms import select
@@ -53,7 +79,10 @@ def replay(root, args, network, first, second, issuer, c):
 
     other = Server(root / "other", args.java, port(), "local", issuer.distribution)
     prepare_server(args.runtime, other.root, other.port, c.game / "mods", "local", issuer.distribution)
-    with other.running(1), client(root / "viewer", args) as viewer:
+    with ExitStack() as destination, other.running(1), client(root / "viewer", args) as viewer:
+        destination.enter_context(second.running(1))
+        if args.split_hosts:
+            check_peers(first, second)
         issuers = [provider(issuer), provider(other)]
         configure(network, issuers[1:])
         players = []
@@ -99,6 +128,9 @@ def replay(root, args, network, first, second, issuer, c):
                 del locations[profile.name]
                 check_views()
 
+        proxy = network.data / "admission"
+        replacement = root / "next/proxy"
+        overlap(proxy, replacement)
         with network.running(1):
             for target, stage in ((first, "joined"), (second, "switched"), (first, "returned")):
                 for row in players:
@@ -106,18 +138,43 @@ def replay(root, args, network, first, second, issuer, c):
                 observe(players, stage, True)
                 check_directory(network, players)
             disconnect_all()
-        network.forwarded_textures.clear()  # Each new login receives a new timestamped texture.
-        with network.running(2):
+
+        def reconnect():
+            network.forwarded_textures.clear()  # Each login receives a new timestamped texture.
             for row in reversed(players):
                 move(row, first)
-            observe(players, "reconnected", True)
+
+        def round_trip(stage):
+            for row in players:
+                move(row, second)
+            observe(players, stage, True)
+            for row in players:
+                move(row, first)
             disconnect_all()
-        check_directory(network, players)
-        check_order("", first, second, players, injected_faults=False)
+            check_directory(network, players)
+
+        with network.running(2):
+            reconnect()
+            observe(players, "reconnected", True)
+            check_order("", first, second, players, injected_faults=False)
+            # Keep both players on the first backend while replacing the second.
+            destination.close()
+            (second.root / "admission").rename(root / "retired-second")
+            (root / "next/second").rename(second.root / "admission")
+            destination.enter_context(second.running(2))
+            round_trip("rotated")
+
+        retire(proxy, replacement)
+        with network.running(3):
+            reconnect()
+            round_trip("retired")
+        for _, profile, _ in players:
+            require(dimension_checks(read(second.log), profile.name) == ["known", "read", "admitted"] * 2,
+                    "returning owner missing after certificate rotation")
         for server in (first, second):
             for _, profile, _ in players:
-                require((server.root / "world/playerdata" / (profile.identity + ".dat")).is_file(), "missing save")
-        print("Verified standalone Velocity login, both rosters, permissions, saves and reverse reconnect")
+                check_save(server.root / "world/playerdata", profile.identity)
+        print("Verified standalone Velocity login, rosters, permissions, saves, reverse reconnect and rotation")
 
 
 def smoke(args):
