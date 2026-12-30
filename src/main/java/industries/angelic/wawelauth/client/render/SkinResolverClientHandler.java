@@ -5,6 +5,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.client.entity.EntityOtherPlayerMP;
+import net.minecraft.network.NetworkManager;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.world.WorldEvent;
@@ -28,6 +29,7 @@ public final class SkinResolverClientHandler {
     private static final SkinResolverClientHandler INSTANCE = new SkinResolverClientHandler();
     private static volatile boolean registered;
 
+    private NetworkManager connection;
     private final Set<UUID> invalidatedPlayers = ConcurrentHashMap.newKeySet();
 
     private SkinResolverClientHandler() {}
@@ -78,15 +80,24 @@ public final class SkinResolverClientHandler {
     }
 
     @SubscribeEvent
+    public void onConnected(FMLNetworkEvent.ClientConnectedToServerEvent event) {
+        // Forge proxies can repeat the handshake without closing the client socket.
+        if (connection == event.manager) {
+            WawelClient client = WawelClient.instance();
+            if (client != null) client.clearBackend();
+        }
+        connection = event.manager;
+    }
+
+    @SubscribeEvent
     public void onPlayerLeaveFMLEvent(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        if (connection != null && connection != event.manager) return;
+        connection = null;
         WawelClient client = WawelClient.instance();
         if (client == null) return;
 
         invalidatedPlayers.clear();
-        client.getTextureResolver()
-            .invalidateAll();
-        client.getConnectionProviderCache()
-            .clear();
+        client.clearBackend();
         LocalTextureLoader.clearImageCache();
     }
 

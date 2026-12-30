@@ -181,6 +181,10 @@ public final class NameProfileResolver {
             new ServerAnswer(found ? profile : null, false, now + (found ? FOUND_MS : MISSING_MS)));
     }
 
+    void clearServerAnswers() {
+        serverAnswers.clear();
+    }
+
     void shutdown() {
         executor.shutdownNow();
     }

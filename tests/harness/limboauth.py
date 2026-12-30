@@ -1,5 +1,4 @@
 """Client-only plugin forms on loopback Velocity, LimboAuth and two vanilla 1.7.10 servers."""
-from contextlib import contextmanager
 import base64
 import hashlib
 import re
@@ -9,18 +8,16 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 import shutil
-import socket
 
 from cryptography.hazmat.primitives.hashes import SHA1
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 
 from plugin_forms import FORM, PLUGIN_BUTTON, enter, focus, leave, register, screen, select
-from forge import HOST, Distribution, Server, arguments, prepare_server, private_game, read, require, run, wait
+from proxy_fixture import VELOCITY, port, velocity, velocity_plugin
+from forge import Distribution, Server, arguments, prepare_server, read, require, run, wait
 
 VANILLA = Distribution("Vanilla", "minecraft-1.7.10-server.jar", ("nogui",),
                        "c70870f00c4024d829e154f7e5f4e885b02dd87991726a3308d81f513972f3fc")
-VELOCITY = Distribution("Velocity", "velocity-4.2.0-30.jar", (),
-                        "35a5596a5468a035d8a32c8de5ebb0dc6b8d8f0cc3ff5169d514aca762af8aa8")
 PLUGINS = {
     "limboapi-1.2.0.jar": "25582ebf5567fec1c20a03ad2c6e01fa05911a76749c67e7b0192acf508f7d31",
     # Elytrium's dev-build uses the generic Velocity Ratelimiter API. The release has the same file name.
@@ -28,58 +25,15 @@ PLUGINS = {
 }
 
 
-def port():
-    with socket.socket() as sock:
-        sock.bind((HOST, 0))
-        return sock.getsockname()[1]
-
-
-class Proxy(Server):
-    def console(self, line):
-        super().console("shutdown" if line == "stop" else line)
-
-    @contextmanager
-    def running(self, generation):
-        with self.launch(generation):
-            wait(lambda: 'Done (' in read(self.log), "Velocity readiness", self.process)
-            for expected in (f"Listening on /{HOST}:{self.port}", "Loaded plugin limboapi 1.2.0",
-                             "Loaded plugin limboauth 1.1.14"):
-                require(expected in read(self.log), "missing " + expected)
-            require("ERROR]" not in read(self.log), "Velocity plugin startup error")
-            print("Velocity and both plugins loaded")
-            yield self
-            require("ERROR]" not in read(self.log), "Velocity plugin error during the run")
-        require(self.process.returncode == 0, "proxy shutdown")
-
-
 def proxy(root, args, first, second):
-    server = Proxy(root, args.proxy_java, port(), "stock", VELOCITY)
-    server.jvm_args = ("-Xmx512m", "-XX:ActiveProcessorCount=3")
-    root.mkdir()
-    private_game(root, root)
-    shutil.copyfile(args.runtime / VELOCITY.jar, root / VELOCITY.jar)
+    server = velocity(root, args, first, second, "NONE",
+                      ("Loaded plugin limboapi 1.2.0", "Loaded plugin limboauth 1.1.14"))
     config = root / "plugins/limboauth/config.yml"
     config.parent.mkdir(parents=True)
     for name, digest in PLUGINS.items():
         source = args.runtime / name
         require(hashlib.sha256(source.read_bytes()).hexdigest() == digest, "wrong " + name)
         shutil.copyfile(source, root / "plugins" / name)
-    (root / "velocity.toml").write_text(f"""config-version = "2.9"
-bind = "{HOST}:{server.port}"
-online-mode = false
-force-key-authentication = false
-player-info-forwarding-mode = "NONE"
-[servers]
-first = "{HOST}:{first.port}"
-second = "{HOST}:{second.port}"
-try = ["first"]
-[forced-hosts]
-"first.invalid" = ["first"]
-[advanced]
-log-command-executions = false
-[query]
-enabled = false
-""")
     # Generate all stock messages first. Partial configs leave {PRFX} unexpanded.
     with server.running(0):
         pass
@@ -90,6 +44,8 @@ enabled = false
         data, count = re.subn(r"^( +"+key+r": )[^\n]+", r"\g<1>"+value, data, count=1, flags=re.M)
         require(count == 1, "missing setting " + key)
     config.write_text(data.replace("  mod:\n    enabled: true", "  mod:\n    enabled: false"))
+    dependencies = [root / "plugins" / name for name in PLUGINS]
+    velocity_plugin(root, args, "LimboVeto", [root / VELOCITY.jar, *dependencies], ("limboauth",))
     return server
 
 
@@ -238,6 +194,36 @@ def switch(c, network, source, target, dismiss=False):
     print("Cleared", "dismissed" if dismiss else "open", "prompt on transfer")
 
 
+def veto(c, network, first, second, mark, password, authenticator):
+    cancelled = "Harness declined post-authorization"
+    require(cancelled not in read(network.log), "veto fired before valid second factor")
+    start = len(read(c.output))
+    submitted = int(time.time())
+    c.append("type " + authenticator.generate(submitted).decode())
+    c.append("press 10")
+    wait(lambda: cancelled in read(network.log), "post-authorization event", network.process, 15)
+    wait(lambda: c.action("disconnect") == "Harness admission declined", "veto reason", c.process, 15)
+    screen(c, "net.minecraft.client.gui.GuiDisconnected")
+    require(c.action("observe") == "absent", "player present after veto")
+    # LimboAuth reports successful verification before it fires PostAuthorizationEvent.
+    if "LimboAuth >> Successfully logged in!" in read(c.output)[start:]:
+        print("Observed login success chat followed by denial")
+    cooldown()
+    enter(c, network, NAME, LOGIN)
+    focus(c)
+    start = len(read(c.output))
+    c.append("type " + password)
+    c.append("press 10")
+    response(c, start, CODE)
+    screen(c, FORM)
+    cooldown()
+    # Make a fresh code even when a fast reconnect falls within the previous time step.
+    wait(lambda: int(time.time()) // 30 > submitted // 30, "next authenticator step", c.process, 32)
+    for backend, offset in ((first, mark), (second, 0)):
+        require(NAME not in read(backend.log)[offset:], "backend saw vetoed player")
+    print("Veto preserved the reason, cleared the form and required both factors on retry")
+
+
 def exercise(c, network, first, second):
     select(c, network, NAME)
     c.append("guiscale 2")
@@ -289,10 +275,13 @@ def exercise(c, network, first, second):
     c.append("shot limbo_code_retry")
     require(JOINED not in read(first.log)[mark:], "unexpected admission")
     cooldown()
+    veto(c, network, first, second, mark, password, authenticator)
+    start = len(read(c.output))
     c.append("type " + authenticator.generate(int(time.time())).decode())
     c.append("press 10")
     response(c, start, "LimboAuth >> Successfully logged in!")
     admitted(c, first, mark)
+    require("Harness allowed post-authorization" in read(network.log), "missing retry approval")
     print("Verified second factor and retry")
     switch(c, network, first, second)
     switch(c, network, second, first, dismiss=True)
@@ -340,5 +329,6 @@ if __name__ == "__main__":
     parser.set_defaults(mode="stock")
     args = parser.parse_args()
     require(shutil.which('zbarimg'), 'install ZBar for the disposable authenticator test')
+    args.proxies = args.runtime
     VELOCITY.verify(args.runtime)
     run(args, scenario)

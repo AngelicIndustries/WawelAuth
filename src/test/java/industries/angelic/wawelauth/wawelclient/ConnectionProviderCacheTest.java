@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.wawelclient;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.UUID;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -12,6 +13,30 @@ public class ConnectionProviderCacheTest {
 
     private static final String UPPER = "https://example.invalid/North";
     private static final String LOWER = "https://example.invalid/north";
+
+    @Test
+    public void newAnnouncementDropsOldPlayerMappingsAndNameLookup() {
+        ConnectionProviderCache cache = new ConnectionProviderCache();
+        ClientProvider old = new ClientProvider();
+        old.setApiRoot(UPPER);
+        UUID player = UUID.randomUUID();
+        cache.setProviders(Collections.singletonList(old));
+        cache.setServerNameLookup(true);
+        cache.associatePlayer(player, old);
+
+        ClientProvider next = new ClientProvider();
+        next.setApiRoot(LOWER);
+        cache.setProviders(Collections.singletonList(next));
+        Assert.assertNull(cache.getPlayerProvider(player));
+        Assert.assertFalse(cache.hasServerNameLookup());
+        Assert.assertSame(next, cache.getDefaultProvider());
+        Assert.assertNull(cache.findBySessionServerUrl(UPPER + "/sessionserver"));
+
+        cache.associatePlayer(player, next);
+        cache.clear();
+        Assert.assertFalse(cache.isActive());
+        Assert.assertNull(cache.getPlayerProvider(player));
+    }
 
     @Test
     public void matchesThePathInEitherProviderOrder() {

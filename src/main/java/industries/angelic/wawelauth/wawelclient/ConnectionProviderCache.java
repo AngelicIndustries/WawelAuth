@@ -10,7 +10,7 @@ import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /**
- * Providers advertised by the current server. Populated on join, cleared on disconnect.
+ * Providers advertised by the current backend. Cleared on transfer or disconnect.
  * Thread-safe.
  */
 public class ConnectionProviderCache {
@@ -19,8 +19,9 @@ public class ConnectionProviderCache {
     private final ConcurrentHashMap<UUID, ClientProvider> playerProviders = new ConcurrentHashMap<>();
     private volatile boolean serverNameLookup;
 
-    /** Store providers advertised by the server. */
+    /** Begin a new capability announcement. Player mappings follow separately. */
     public void setProviders(List<ClientProvider> providers) {
+        clear();
         this.providers = providers != null ? new CopyOnWriteArrayList<>(providers) : Collections.emptyList();
     }
 

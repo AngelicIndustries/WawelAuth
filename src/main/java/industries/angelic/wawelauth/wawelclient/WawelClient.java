@@ -203,6 +203,18 @@ public class WawelClient {
         return httpClient;
     }
 
+    /** Forget announcements from the old backend without changing the selected account. */
+    public void clearBackend() {
+        connectionProviderCache.clear();
+        nameProfileResolver.clearServerAnswers();
+        textureResolver.invalidateAll();
+        if (sessionBridge.hasActiveAccount()) {
+            sessionBridge.applyServerCapabilities(null);
+        } else {
+            sessionBridge.setTrustedProviders(Collections.emptyList());
+        }
+    }
+
     public ConnectionProviderCache getConnectionProviderCache() {
         return connectionProviderCache;
     }

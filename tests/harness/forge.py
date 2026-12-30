@@ -288,8 +288,8 @@ class Client:
         self.append(f"waforge {self.counter} {action}")
 
         reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
-                     self.process, 90 if action.startswith("open ") or action == "signin" else 20)
-        queries = {"observe", "status", "pick", "markers", "equipment", "source", "team", "skin", "score", "signinstate", "providerstate", "disconnect"}
+                     self.process, 90 if action.startswith(("open ", "proxyissuer ")) or action == "signin" else 20)
+        queries = {"loginreply", "observe", "status", "pick", "markers", "equipment", "source", "team", "skin", "face", "score", "signinstate", "providerstate", "disconnect"}
         party_query = action in {"party team", "party members", "party invites", "party rows"}
         require(action.split()[0] in queries or party_query or reply == "ok", "unexpected receipt")
         return reply

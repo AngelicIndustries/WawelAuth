@@ -1,0 +1,216 @@
+"""Compare offline and WA-issued profiles through two loopback legacy forwarding proxies."""
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+import base64
+import hashlib
+from http.client import HTTPConnection
+import io
+import json
+from pathlib import Path
+import re
+import shutil
+import uuid
+
+from PIL import Image
+
+from forge import (CRUCIBLE, HOST, Distribution, Server, arguments, offline_uuid, prepare_server,
+                   private_game, read, require, run, wait)
+from plugin_forms import select, screen
+from proxy_fixture import VELOCITY, install_plugin, port, velocity, velocity_plugin
+
+TRAVERTINE = Distribution("Travertine", "travertine-1.16-191.jar", (),
+                          "e2d76d6daa9fb237602d2ac9a70b25f02c46abc005cb8adf78fa9881f6bf9763")
+SEND = Distribution("cmd_send", "cmd_send-1.16-191.jar", (),
+                    "338c393e8f543c746b1f9c62234733c4ec06d7dfb266c890ff60d524de381a41")
+NAME = "WaAlpha"
+
+
+@dataclass(frozen=True)
+class Profile:
+    identity: str
+    texture: str = ""
+    signature: str = ""
+    name: str = NAME
+
+    @property
+    def color(self):
+        return "336699" if self.name == NAME else "dd6622"
+
+    def publish(self, path):
+        (path / (self.name + ".profile")).write_text("\n".join(
+            (self.name, self.identity, self.texture, self.signature)))
+
+    def evidence(self, allowed):
+        props = "0 none"
+        if self.texture:
+            raw = (self.texture + "." + self.signature).encode()
+            props = "1 " + base64.b64encode(hashlib.sha256(raw).digest()).decode()
+        return f"{self.name} {self.identity} {str(allowed).lower()} {props}"
+
+
+def issue_profile(c, issuer, name=NAME):
+    c.action(f"proxyissuer {issuer.port}")
+    identity = issuer.identity(name)
+    require(c.action("pick") == identity and identity != offline_uuid(name), "wrong WA account")
+    compact = uuid.UUID(identity).hex
+    base = f"http://{HOST}:{issuer.port}/auth"
+    with closing(HTTPConnection(HOST, issuer.port, timeout=15)) as http:
+        def get(path):
+            http.request("GET", "/auth" + path)
+            response = http.getresponse()
+            require(response.status == 200, f"{path} returned {response.status}")
+            return response.read()
+
+        result = json.loads(get(f"/sessionserver/session/minecraft/profile/{compact}?unsigned=false"))
+        require(result["name"] == name and uuid.UUID(result["id"]).hex == compact, "wrong WA profile")
+        prop, = [p for p in result["properties"] if p["name"] == "textures"]
+        payload = json.loads(base64.b64decode(prop["value"]))
+        url = payload["textures"]["SKIN"]["url"]
+        require(prop["signature"] and url.startswith(base + "/textures/"), "missing signed local skin")
+        skin = get(url[len(base):])
+        profile = Profile(identity, prop["value"], prop["signature"], name)
+        require(bytes(Image.open(io.BytesIO(skin)).convert("RGB").getpixel((10, 10))).hex() == profile.color,
+                "wrong skin")
+        return profile
+
+
+def backend(root, args, name, operator):
+    server = Server(root / name, args.java, port(), "stock", CRUCIBLE)
+    prepare_server(args.runtime, server.root, server.port, None, "stock", CRUCIBLE)
+    (server.root / "spigot.yml").write_text("config-version: 8\nsettings:\n  bungeecord: true\n")
+    if operator:
+        (server.root / "ops.json").write_text(json.dumps([dict(uuid=operator, name=NAME, level=1)]))
+    cp = [server.root / CRUCIBLE.jar, *server.root.glob("libraries/net/minecraft/server/*/*.jar"),
+          *server.root.glob("libraries/com/google/guava/guava/*/*.jar")]
+    install_plugin(server.root, args, "ForwardingObserver", cp, "plugin.yml",
+                   "name: ForwardingObserver\nversion: '1'\nmain: harness.ForwardingObserver\n"
+                   "permissions:\n  wa.fixture:\n    default: op\n")
+    return server
+
+
+class Travertine(Server):
+    def console(self, line):
+        super().console("end" if line == "stop" else line)
+
+    @contextmanager
+    def running(self, generation):
+        with self.launch(generation):
+            wait(lambda: f"Listening on /{HOST}:{self.port}" in read(self.log), "Travertine ready", self.process)
+            for plugin in ("TravertineProfile", "cmd_send"):
+                require("Enabled plugin " + plugin in read(self.log), "missing " + plugin)
+            print("Travertine ready")
+            yield self
+        require(self.process.returncode == 0, "Travertine shutdown")
+
+
+def travertine(root, args, first, second):
+    server = Travertine(root, args.java, port(), "stock", TRAVERTINE)
+    root.mkdir()
+    private_game(root, root)
+    shutil.copyfile(args.proxies / TRAVERTINE.jar, root / TRAVERTINE.jar)
+    TRAVERTINE.verify(root)
+    install_plugin(root, args, "TravertineProfile", [root / TRAVERTINE.jar], "bungee.yml",
+                   "name: TravertineProfile\nversion: '1'\nmain: harness.TravertineProfile\n")
+    shutil.copyfile(args.proxies / SEND.jar, root / "plugins" / SEND.jar)
+    SEND.verify(root / "plugins")
+    (root / "modules.yml").write_text("version: 2\nmodules: []\n")
+    (root / "config.yml").write_text(f"""online_mode: false
+ip_forward: true
+connection_throttle: -1
+listeners:
+- host: {HOST}:{server.port}
+  priorities: [first]
+  forced_hosts: {{"first.invalid": first}}
+  force_default_server: true
+  query_enabled: false
+servers:
+  first:
+    address: {HOST}:{first.port}
+  second:
+    address: {HOST}:{second.port}
+""")
+    return server
+
+
+def visit(c, network, target, profile, allowed, join, *, selected=None):
+    name = profile.name
+    start = len(read(c.output))
+    offset = len(read(target.log))
+    if join:
+        c.action("join")
+    else:
+        network.console(f"send {name} {target.root.name}")
+
+    def arrived():
+        match = re.search(r"Forwarded (.+)", read(target.log)[offset:])
+        return match and match.group(1).strip()
+
+    evidence = wait(arrived, "Bukkit join on " + target.root.name, target.process, 25)
+    require(evidence == profile.evidence(allowed), "wrong Bukkit profile or permission: " + evidence)
+    wait(lambda: f"[CHAT] {name} joined the game." in read(c.output)[start:], "new client world", c.process)
+    c.expect(name, 0, selected or profile.identity)
+    reply = c.action("loginreply")
+    require(reply == name + " " + profile.identity, "wrong proxy login reply: " + reply)
+    require(c.action("source " + profile.identity) == "absent", "unexpected provider announcement")
+    if profile.texture and not selected:
+        wait(lambda: c.action("skin " + profile.identity) == profile.color, "WA skin pixel", c.process, 15)
+    screen(c)
+    print(target.root.name, evidence)
+
+
+def roundtrip(c, network, first, second, profile, privileged):
+    visit(c, network, first, profile, privileged, True)
+    visit(c, network, second, profile, False, False)
+    visit(c, network, first, profile, privileged, False)
+    c.action("leave")
+    require(c.action("observe") == "absent", "client still connected")
+    for backend in (first, second):
+        path = backend.root / "world/playerdata" / (profile.identity + ".dat")
+        wait(lambda: path.is_file(), "player save on " + backend.root.name, backend.process)
+
+
+def scenario(root, args, c, dist):
+    issuer = Server(root / "issuer", args.java, port(), "local", dist)
+    prepare_server(args.runtime, issuer.root, issuer.port, c.game / "mods", "local", dist)
+    with issuer.running(1):
+        first = backend(root, args, "first", offline_uuid(NAME))
+        with first.running(1):
+            second = backend(root, args, "second", None)
+            with second.running(1):
+                path = root / "proxy"
+                if args.proxy == "velocity":
+                    network = velocity(path, args, first, second, "LEGACY", ("Loaded plugin velocityprofile",))
+                    velocity_plugin(path, args, "VelocityProfile", [path / VELOCITY.jar])
+                else:
+                    network = travertine(path, args, first, second)
+                with network.running(1):
+                    if args.tabfaces:
+                        from proxy_pair import replay
+                        return replay(root, args, network, first, second, issuer, c)
+                    select(c, network, NAME)
+                    roundtrip(c, network, first, second, Profile(offline_uuid(NAME)), True)
+                    profile = issue_profile(c, issuer)
+                    print("Verified WA profile and signed skin source")
+                    profile.publish(path)
+                    roundtrip(c, network, first, second, profile, False)
+                    # Keep the proxy input fixed, but deliberately select the other WaAlpha.
+                    c.action("proxyissuer offline")
+                    require(c.action("pick") == offline_uuid(NAME), "wrong control account")
+                    visit(c, network, first, profile, False, True, selected=offline_uuid(NAME))
+                    c.action("leave")
+                    require(c.action("observe") == "absent", "still connected after mismatch control")
+                    print("Different UUIDs: client kept its selected identity, proxy and backend agreed")
+
+
+if __name__ == "__main__":
+    parser = arguments(__doc__, distribution=CRUCIBLE)
+    parser.add_argument("--proxy", choices=("velocity", "travertine"), required=True)
+    parser.add_argument("--proxies", type=Path, required=True)
+    parser.add_argument("--proxy-java", type=Path, required=True)
+    parser.set_defaults(mode="forwarding")
+    parser.add_argument("--tabfaces", type=lambda path: Path(path).resolve(strict=True),
+                        help="run two simultaneous WA clients and check remote skins with this TabFaces jar")
+    options = parser.parse_args()
+    if options.tabfaces:
+        options.extra_mods = [options.tabfaces]
+    run(options, scenario)

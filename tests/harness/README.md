@@ -155,6 +155,54 @@ The backends send literal test prompts so the client can transfer with an
 open or dismissed form. No response is sent to these prompts. The test
 database and scripted inputs stay in the disposable run.
 
+The harness compiles McHarness's `probe/server/LimboVeto.java` with the
+JDK beside `--proxy-java`. It cancels the first `PostAuthorizationEvent`
+after successful password and code verification. LimboAuth may already
+have printed a success message. Check the actual disconnect reason, the
+absence of the player on both backends and a fresh two-step login on retry.
+
+### Proxy profile forwarding
+
+Use an installed Crucible dev-286 runtime with its libraries and accepted
+EULA, Python with Pillow, and a proxy directory containing the pinned jars
+for the chosen run. Velocity uses `velocity-4.2.0-30.jar`. The BungeeCord
+fixture uses the 1.7-compatible fork Travertine, `travertine-1.16-191.jar`
+and its matching `cmd_send-1.16-191.jar`. Use Java 8 for Crucible and
+Travertine and JDK 25 for Velocity and compiling the test plugins.
+
+```sh
+for proxy in velocity travertine; do
+  python3 -Bu tests/harness/forwarding.py --proxy "$proxy" --mcharness ../McHarness \
+    --runtime "$CRUCIBLE_RUNTIME" --proxies "$PROXY_JARS" --java "$JAVA8_HOME/bin/java" \
+    --proxy-java "$JAVA25_HOME/bin/java" --wa "$WA_JAR" --angel "$ANGEL_JAR" || break
+done
+```
+
+A real WA client visits two Crucible backends in order, first → second →
+first. The offline control has a UUID-specific permission on first. The
+client then registers a same-named account on a separate WA issuer and
+uploads a skin. The proxy fixture supplies that public profile. Each visit
+checks the login reply, client player, Bukkit identity, permission, signed
+texture property and client skin where present. Each backend must save
+both UUIDs separately. A final reconnect selects the offline account
+while the proxy keeps the WA profile to check the client UUID guard.
+
+For the two-client replay, add `--tabfaces "$TABFACES_JAR"` to the command above.
+Use a release jar with a matching sources jar for McHarness. This mode runs two
+Forge clients and two WA issuers. Each client knows only its own issuer at login.
+Both see the other player before and after the dedicated test command sends
+`WAUTH|CAPS` and `WAUTH|PP`. Each moves to a silent backend and checks that old
+associations disappear. The proxy then announces both providers again. The
+runner samples the remote entity, the TabFaces skin lookup and the rendered
+tab overlay in both directions. A return transfer and disconnect check cleanup.
+
+These are isolated loopback tests. The proxy fixtures supply public test
+data without authenticating the connecting player. Never deploy them.
+The single-client trial covers only its own skin. A
+production identity handoff needs a separate test.
+
+### Temporary runtime for direct Crucible tests
+
 To use a temporary Crucible installation, add `--bootstrap-crucible` and
 point `--runtime` at the existing EULA-accepted Forge server instead.
 Only `eula.txt` is copied from that server. This opt-in step needs network
