@@ -607,7 +607,10 @@ val compilePortableIdentity = tasks.register<JavaCompile>("compilePortableIdenti
 // the host and server implementation off the protocol classpath.
 val portableGson = configurations.detachedConfiguration(dependencies.create("com.google.code.gson:gson:2.2.4"))
 val compilePortableProtocol = tasks.register<JavaCompile>("compilePortableProtocol") {
-    source(mainSourceSet.java.matching { include("industries/angelic/wawelauth/wawelcore/ping/**") })
+    source(mainSourceSet.java.matching {
+        val root = "industries/angelic/wawelauth/wawelcore"
+        include("$root/ping/**", "$root/session/**", "$root/util/JsonUtil.java")
+    })
     classpath = files(compilePortableIdentity, portableGson)
     options.annotationProcessorPath = files()
     destinationDirectory.set(layout.buildDirectory.dir("portableProtocol"))
@@ -626,7 +629,7 @@ val compilePortableServer = tasks.register<JavaCompile>("compilePortableServer")
         include("$root/wawelcore/config/ServerConfig.java", "$root/wawelcore/config/JsonConfigIO.java")
         include("$root/wawelcore/crypto/KeyManager.java", "$root/wawelcore/crypto/PropertySigner.java")
         include("$root/wawelcore/storage/sqlite/**", "$root/wawelcore/storage/memory/**")
-        for (name in listOf("AddressDiagnostics", "JsonUtil", "OwnerOnlyFileIO")) {
+        for (name in listOf("AddressDiagnostics", "OwnerOnlyFileIO")) {
             include("$root/wawelcore/util/$name.java")
         }
         for (name in listOf("FallbackKeyDiscovery", "LegacyRegionNames", "ServerStartup", "TextureFileStore")) {

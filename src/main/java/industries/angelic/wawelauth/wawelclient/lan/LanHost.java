@@ -39,7 +39,8 @@ import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.ping.PlayerProviderSyncPayload;
 import industries.angelic.wawelauth.wawelcore.ping.WawelCapabilitySyncPayload;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
-import industries.angelic.wawelauth.wawelserver.FallbackHasJoined;
+import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
+import industries.angelic.wawelauth.wawelserver.MinecraftProfiles;
 
 /**
  * Wawel Auth in a singleplayer world opened to LAN. The host's game checks joining players against the providers
@@ -90,8 +91,9 @@ public final class LanHost {
         fetchHostTextures(server);
 
         List<ClientProvider> accepted = acceptedProviders(server);
-        FallbackHasJoined.Hit hit = FallbackHasJoined.query(user.getName(), serverId, toFallbacks(accepted));
-        GameProfile profile = hit != null ? hit.profile : null;
+        SessionVerifier.Verified hit = MinecraftProfiles.SESSIONS
+            .verifyFallbacks(user.getName(), serverId, toFallbacks(accepted));
+        GameProfile profile = hit != null ? MinecraftProfiles.toGameProfile(hit.profile) : null;
         // The game's own login may be another server a launcher put in, which Wawel Auth may not know; it keeps
         // letting its players in as before. Mojang's is the Mojang provider, which the world's choice covers.
         if (profile == null && !checksWithMojang(gameService)) {
@@ -116,7 +118,7 @@ public final class LanHost {
         WawelAuth.LOG.info(
             "LAN world: {} joined through {}",
             profile.getName(),
-            hit != null ? StringUtil.trimToNull(hit.fallback.getName()) : "the game's own login");
+            hit != null ? hit.providerName : "the game's own login");
         return profile;
     }
 
@@ -224,8 +226,8 @@ public final class LanHost {
             || !LanProviders.canVouchForPlayers(provider)) {
             return;
         }
-        GameProfile filled = FallbackHasJoined
-            .profile(provider.getSessionServerUrl(), profile.getId(), profile.getName());
+        GameProfile filled = MinecraftProfiles.toGameProfile(
+            MinecraftProfiles.SESSIONS.profile(provider.getSessionServerUrl(), profile.getId(), profile.getName()));
         if (filled == null || filled.getProperties()
             .get("textures")
             .isEmpty()) {

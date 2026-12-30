@@ -4,10 +4,10 @@ import java.net.InetAddress;
 
 import net.minecraft.server.MinecraftServer;
 
-import industries.angelic.angellib.util.NetUtil;
 import industries.angelic.angellib.util.NetworkAddressUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
+import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
 
 /**
  * URL resolution helpers shared by services that talk to the local or
@@ -21,21 +21,7 @@ public final class ApiUrlUtil {
      * Resolves a configured session server URL to its /session/minecraft base.
      */
     public static String resolveSessionMinecraftBase(String rawSessionServerUrl) {
-        String base = NetUtil.normalizeHttpUrl(rawSessionServerUrl);
-        if (base == null) return null;
-
-        if (base.endsWith("/session/minecraft")) {
-            return base;
-        }
-        if (base.endsWith("/sessionserver")) {
-            return base + "/session/minecraft";
-        }
-        if (base.endsWith("/session")) {
-            return base + "/minecraft";
-        }
-
-        // Default for entries configured as server roots
-        return base + "/session/minecraft";
+        return SessionVerifier.minecraftBase(rawSessionServerUrl);
     }
 
     /**
