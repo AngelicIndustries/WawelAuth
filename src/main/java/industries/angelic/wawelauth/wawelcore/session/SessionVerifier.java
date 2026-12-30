@@ -50,7 +50,18 @@ public final class SessionVerifier {
 
     private final Consumer<String> debug;
 
+    private final boolean proxy;
+
     public SessionVerifier(Consumer<String> debug) {
+        this(debug, false);
+    }
+
+    public static SessionVerifier forProxy(Consumer<String> debug) {
+        return new SessionVerifier(debug, true);
+    }
+
+    private SessionVerifier(Consumer<String> debug, boolean proxy) {
+        this.proxy = proxy;
         this.debug = debug;
     }
 
@@ -127,8 +138,9 @@ public final class SessionVerifier {
     private SessionProfile fetch(String url, String name) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         try {
-            connection.setConnectTimeout(10_000);
-            connection.setReadTimeout(10_000);
+            if (proxy) connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(proxy ? 2000 : 10_000);
+            connection.setReadTimeout(proxy ? 3000 : 10_000);
             connection.setRequestMethod("GET");
             int status = connection.getResponseCode();
             if (status != 200) {

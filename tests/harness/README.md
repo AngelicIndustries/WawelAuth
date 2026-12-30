@@ -232,15 +232,18 @@ list, entity names and world lookups. After restart `Jack_2` reconnects
 first. Bukkit must receive the original UUID and signed textures on each
 visit.
 
-### Online Velocity authentication
+### Online proxy authentication
 
-Add `--online --same-name --tabfaces "$TABFACES_JAR"` to the Velocity
+Add `--online --same-name --tabfaces "$TABFACES_JAR"` to either proxy
 command above. Both clients sign in with disposable WA accounts on separate
 issuers. The fixture provides only the two issuer URLs and public keys.
-Velocity uses its `mojang.sessionserver` setting to call the loopback
-`hasJoined` handler. It verifies the session, reserves the name and returns
+Velocity uses `mojang.sessionserver` and Travertine uses `waterfall.auth.url`
+to call the same loopback `hasJoined` handler. It verifies the session, reserves the name and returns
 the UUID, assigned name and signed properties. The login event must match
-that verification before forwarding.
+that verification before forwarding. Velocity supplies the server ID hash.
+Travertine carries a one-use reference in the verified response. Its login
+event removes the reference and retains the result on the pending connection
+until player creation.
 
 The runner first limits the proxy to the other issuer and checks for a
 refusal. It restores both issuers, pauses the first authenticated login
@@ -251,10 +254,77 @@ after a proxy restart. The first player's UUID has a test permission on the
 first backend only. Every visit checks the signed texture against the
 property returned for that login. Both worlds must save both UUIDs.
 
-All these proxies are loopback test fixtures. The default forwarding controls
+### Standalone Velocity plugin
+
+Build the plugin as described in [the proxy guide](../../tools/proxy/README.md).
+For the two-client Velocity run, add `--velocity-plugin "$PLUGIN_JAR"`
+with `--online --same-name --admission --tabfaces "$TABFACES_JAR"`.
+Use `--split-hosts` or the WireGuard wrapper below. The runner installs
+only the supplied jar on the proxy. It first excludes one issuer, checks
+the refusal and then restarts with both. Both destinations must publish
+the correct provider roster. Each player must retain their texture
+fingerprint across transfers within a login. After a proxy restart, join
+in reverse order and check both assignments in `names.db`.
+Keep the fixture run for injected errors and the silent backend control.
+
+For a startup-only check without game clients, run the following command.
+
+```sh
+python3 -B tests/harness/velocity_release.py --proxies "$PROXY_DIR" \
+    --proxy-java "$JAVA25_HOME/bin/java" --velocity-plugin "$PLUGIN_JAR"
+```
+
+### Backend admission on Crucible
+
+Add `--admission` to either online replay and install Python's
+`cryptography` package (42 or newer). Use McHarness `d546ff1` or newer. The
+runner installs WA alone for admission on both fresh Crucible backends.
+It provisions a disposable CA with `tools/proxy/admission.py`.
+Direct WA account hosting stays off on those two servers.
+The proxy and the backends use separate temporary certificates for the
+confirmation channel. The forwarded transfer ID is only a correlation
+value. The backend removes it before loading the player.
+
+The backend checks the transfer on a worker before Forge asks for the
+saved dimension. Only confirmed returning owners may use that lookup.
+After channel registration, a worker waits for the proxy to commit ownership
+before the server loads the player. The server thread must still process a
+console command during a delayed response.
+
+Exercise a veto, a disconnect before commit and a lost acknowledgement.
+Only the last case may leave an owner. None may create a player save.
+Then refuse a switch while both clients are together, check the original
+world and roster and retry. Check dimension lookup, admission, player load
+and Bukkit join in order. The proxy or first backend must see assigned-name
+support when the renamed player signs in. Transfers can use that evidence
+until the client disconnects.
+
+Add `--split-hosts` to the guarded replay to simulate separate hosts
+on Linux. The proxy uses 127.0.0.1 and the backends use 127.0.0.2 and
+127.0.0.3. A status ping from 127.0.0.4 must be refused. Each backend
+binds its admission socket to its own address and the proxy compares
+the route with the authenticated peer.
+
+For separate network stacks on Linux, replace
+`python3 -Bu tests/harness/forwarding.py` with
+`tests/harness/wireguard.sh` in the two-client replay. Include
+`--same-name` and `--tabfaces`. The wrapper adds `--online`, `--admission`
+and `--split-hosts`. Run as a regular user with unprivileged user namespaces,
+iproute2, util-linux, WireGuard kernel support and `wg`. Supply an already
+prepared Crucible runtime.
+
+The wrapper stages dependencies in a disposable directory. The proxy
+and both backends then run in three network namespaces. Two WireGuard
+links carry game traffic and admission. A second source address on the
+proxy must still be rejected. The harness checks both links carried
+traffic in each direction. All interfaces and routes exist only inside
+the test namespaces.
+
+All player-facing proxy listeners stay on loopback. The default forwarding controls
 use staged public profiles without authenticating the player. The online
-test still uses isolated, fresh backends with legacy forwarding. It does
-not implement production backend admission. Never deploy these fixtures.
+test still uses isolated, fresh backends with legacy forwarding. WA supplies
+the admission transport. The proxy event adapters and fault controls are
+test fixtures. Never deploy them.
 
 ### Temporary runtime for direct Crucible tests
 

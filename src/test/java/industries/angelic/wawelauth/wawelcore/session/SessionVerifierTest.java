@@ -60,6 +60,25 @@ public class SessionVerifierTest {
     }
 
     @Test
+    public void proxyDoesNotFollowAProviderRedirectToAnotherIssuer() throws Exception {
+        provider("/other", 200, "{\"id\":\"" + ID + "\"}");
+        server.createContext("/redirect", exchange -> {
+            exchange.getResponseHeaders()
+                .set("Location", "/other");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        FallbackServer redirect = new FallbackServer();
+        redirect.setSessionServerUrl(
+            "http://127.0.0.1:" + server.getAddress()
+                .getPort() + "/redirect");
+        Assert.assertNull(
+            SessionVerifier.forProxy(messages::add)
+                .verifyFallbacks("Jack", "hash", Collections.singletonList(redirect)));
+        Assert.assertTrue(requests.isEmpty());
+    }
+
+    @Test
     public void localWinsBeforeFallbackAndUsesAnIndependentIssuer() throws Exception {
         FallbackServer fallback = provider("/unused", 204, "");
         SessionVerifier.Verified hit = verifier.verify("Jack", "hash", (name, serverId) -> {

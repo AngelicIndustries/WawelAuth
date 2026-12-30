@@ -1,0 +1,7 @@
+{
+  "id": "wawelauth",
+  "name": "WawelAuth",
+  "version": "${version}",
+  "main": "industries.angelic.wawelauth.velocity.WawelVelocity",
+  "description": "Multi-provider login and private backend admission for Wawel Auth"
+}

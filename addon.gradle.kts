@@ -15,6 +15,7 @@ import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.jvm.tasks.Jar
 import org.gradle.language.jvm.tasks.ProcessResources
 import xyz.wagyourtail.jvmdg.gradle.task.DowngradeJar
+import java.security.MessageDigest
 import java.io.DataInputStream
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipFile
@@ -585,6 +586,7 @@ val compilePortableIdentity = tasks.register<JavaCompile>("compilePortableIdenti
         include("$root/wawelcore/data/**")
         include("$root/wawelcore/storage/*DAO.java")
         include("$root/wawelcore/identity/**")
+        include("$root/wawelcore/admission/**")
         include("$root/wawelcore/crypto/PasswordHasher.java")
         for (name in listOf("FallbackServer", "FallbackServersConfig", "LocalConfig", "RegistrationPolicy")) {
             include("$root/wawelcore/config/$name.java")
@@ -614,6 +616,67 @@ val compilePortableProtocol = tasks.register<JavaCompile>("compilePortableProtoc
     classpath = files(compilePortableIdentity, portableGson)
     options.annotationProcessorPath = files()
     destinationDirectory.set(layout.buildDirectory.dir("portableProtocol"))
+}
+
+// Optional host adapter. The ordinary mod build never needs a Velocity distribution.
+val velocityDistribution = providers.gradleProperty("velocityJar").map { file(it) }
+val velocitySqlite = configurations.detachedConfiguration(dependencies.create("org.xerial:sqlite-jdbc:$sqliteJdbcVersion"))
+velocitySqlite.isTransitive = false
+val compileVelocity = tasks.register<JavaCompile>("compileVelocity") {
+    source(fileTree("src/velocity/java"))
+    source(mainSourceSet.java.matching {
+        val root = "industries/angelic/wawelauth/wawelcore"
+        include("$root/admission/**", "$root/session/**", "$root/ping/**")
+        for (name in listOf(
+            "WawelCore", "identity/ServerNames", "identity/ProxyRoster", "config/FallbackServer",
+            "config/RegistrationPolicy", "data/AccountActions", "data/ProfileProperty", "data/UuidUtil",
+            "storage/sqlite/SqliteDatabase", "storage/sqlite/SqliteServerNames", "util/Base64Decoding",
+            "util/HexUtil", "util/JsonUtil", "util/ProviderEndpoint",
+        )) include("$root/$name.java")
+    })
+    val distribution = velocityDistribution.orNull
+    classpath = files(distribution, velocitySqlite)
+    options.annotationProcessorPath = files()
+    destinationDirectory.set(layout.buildDirectory.dir("velocityClasses"))
+    doFirst {
+        val jar = distribution ?: error("Supply -PvelocityJar=/path/to/velocity-4.2.0-30.jar")
+        val digest = MessageDigest.getInstance("SHA-256").digest(jar.readBytes()).joinToString("") { "%02x".format(it) }
+        check(digest == "35a5596a5468a035d8a32c8de5ebb0dc6b8d8f0cc3ff5169d514aca762af8aa8") {
+            "Expected the reviewed Velocity 4.2.0 build 30 distribution"
+        }
+    }
+}
+
+val velocityJUnit = configurations.detachedConfiguration(dependencies.create("junit:junit:4.13.2"))
+val compileVelocityTests = tasks.register<JavaCompile>("compileVelocityTests") {
+    source(fileTree("src/velocityTest/java"))
+    classpath = files(compileVelocity, velocityDistribution, velocityJUnit)
+    options.annotationProcessorPath = files()
+    destinationDirectory.set(layout.buildDirectory.dir("velocityTests"))
+}
+
+val testVelocity = tasks.register<Test>("testVelocity") {
+    group = "verification"
+    testClassesDirs = files(compileVelocityTests)
+    classpath = files(compileVelocityTests, compileVelocity, velocityDistribution, velocityJUnit, velocitySqlite)
+    useJUnit()
+}
+
+val velocityJar = tasks.register<Jar>("velocityJar") {
+    dependsOn(testVelocity)
+    group = "build"
+    description = "Builds the standalone Velocity plugin against -PvelocityJar=<Velocity distribution>."
+    archiveBaseName.set("wawelauth-velocity")
+    archiveVersion.set(projectVersionString())
+    destinationDirectory.set(layout.buildDirectory.dir("velocity"))
+    from(compileVelocity.flatMap { it.destinationDirectory }) { include("industries/**/*.class") }
+    from("src/velocity/resources") { expand("version" to projectVersionString()) }
+    from(zipTree(velocitySqlite.singleFile)) {
+        include("org/sqlite/**", "META-INF/maven/org.xerial/sqlite-jdbc/**", "META-INF/services/java.sql.Driver")
+    }
+    from("LICENSE") { into("META-INF/licenses/WawelAuth") }
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
 }
 
 val portableServerLibraries = configurations.detachedConfiguration(

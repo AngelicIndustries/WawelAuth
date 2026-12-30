@@ -20,6 +20,7 @@ import industries.angelic.wawelauth.WawelAuth;
 /** Resolve from loader evidence once, then check transformed classes before the server starts. */
 public final class ServerPatches {
 
+    public static final boolean PROXY_BACKEND = Boolean.getBoolean("wawelauth.proxyBackend");
     private static final String MARKER = "io/github/crucible/bootstrap/CrucibleMetadata.class";
     private static final Set<ServerPatchPlan.Hook> USED = ConcurrentHashMap.newKeySet();
     private static ServerPatchPlan selected;
@@ -43,7 +44,14 @@ public final class ServerPatches {
                 ForgeVersion.getVersion(),
                 bukkit,
                 marker == null ? null : digest(marker));
-            return selected.install(base);
+            List<String> mixins = selected.install(base);
+            if (PROXY_BACKEND) {
+                mixins.add("minecraft.MixinBackendPeer");
+                mixins.add("minecraft.MixinBackendLogin");
+                mixins.add("minecraft.MixinBackendTick");
+                mixins.add("minecraft.MixinBackendAdmission");
+            }
+            return mixins;
         } catch (IllegalStateException e) {
             // GTNHMixins can catch selection failures and discard the entire early list.
             // Keep the independent startup guard so the server can refuse before world load.

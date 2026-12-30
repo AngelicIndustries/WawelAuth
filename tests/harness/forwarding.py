@@ -12,10 +12,9 @@ import shutil
 import time
 import uuid
 
-from PIL import Image
-
 from forge import (CRUCIBLE, HOST, Distribution, Server, arguments, offline_uuid, prepare_server,
                    private_game, read, require, run, wait)
+from fixture_network import BACKENDS, CACHE, NETWORKS, PROXY, stage_libraries
 from plugin_forms import select, screen
 from proxy_fixture import VELOCITY, Velocity, install_plugin, port, velocity, velocity_plugin
 
@@ -53,6 +52,8 @@ class Profile:
 
 
 def issue_profile(c, issuer, name=NAME, *, assigned=None):
+    from PIL import Image
+
     marker = ""
     if name == "Jack":
         marker = " blue" if assigned == "Jack" else " orange"
@@ -81,9 +82,21 @@ def issue_profile(c, issuer, name=NAME, *, assigned=None):
         return profile
 
 
-def backend(root, args, name, operator):
+def backend(root, args, name, operator, mods):
     server = Server(root / name, args.java, port(), "stock", CRUCIBLE)
-    prepare_server(args.runtime, server.root, server.port, None, "stock", CRUCIBLE)
+    if args.admission:
+        from backend_admission import configure
+        prepare_server(args.runtime, server.root, server.port, mods, "disabled", CRUCIBLE)
+        if args.split_hosts:
+            server.host = BACKENDS[name]
+            if NETWORKS:
+                server.launch_prefix = ("nsenter", "--net", "--target", NETWORKS[name])
+            properties = server.root / "server.properties"
+            properties.write_text(properties.read_text().replace(f"server-ip={HOST}", f"server-ip={server.host}"))
+            server.jvm_args += (f"-Dwawelauth.proxyAddress={PROXY}",)
+        configure(server)
+    else:
+        prepare_server(args.runtime, server.root, server.port, None, "stock", CRUCIBLE)
     (server.root / "spigot.yml").write_text("config-version: 8\nsettings:\n  bungeecord: true\n")
     if operator:
         (server.root / "ops.json").write_text(json.dumps([dict(uuid=operator, name=NAME, level=1)]))
@@ -103,10 +116,16 @@ class Travertine(Server):
     def running(self, generation):
         with self.launch(generation):
             wait(lambda: f"Listening on /{HOST}:{self.port}" in read(self.log), "Travertine ready", self.process)
-            for plugin in ("TravertineProfile", "cmd_send"):
+            self.login_offset = 0
+            self.expected_refusals = 0
+            for plugin in (self.plugin, "cmd_send"):
                 require("Enabled plugin " + plugin in read(self.log), "missing " + plugin)
+            if self.plugin == "TravertineOnline":
+                require("WA online verifier ready" in read(self.log), "missing verification endpoint")
             print("Travertine ready")
             yield self
+        require("ERROR]" not in read(self.log) and "SEVERE]" not in read(self.log),
+                "Travertine error during the run")
         require(self.process.returncode == 0, "Travertine shutdown")
 
 
@@ -116,12 +135,16 @@ def travertine(root, args, first, second):
     private_game(root, root)
     shutil.copyfile(args.proxies / TRAVERTINE.jar, root / TRAVERTINE.jar)
     TRAVERTINE.verify(root)
-    install_plugin(root, args, "TravertineProfile", [root / TRAVERTINE.jar], "bungee.yml",
-                   "name: TravertineProfile\nversion: '1'\nmain: harness.TravertineProfile\n")
+    server.plugin = "TravertineOnline" if args.online else "TravertineProfile"
+    if args.online:
+        url = f"http://{HOST}:{port()}/session/minecraft/hasJoined?username=%s&serverId=%s%s"
+        server.jvm_args += ("-Dwaterfall.auth.url=" + url,)
+    install_plugin(root, args, server.plugin, [root / TRAVERTINE.jar], "bungee.yml",
+                   f"name: {server.plugin}\nversion: '1'\nmain: harness.{server.plugin}\n")
     shutil.copyfile(args.proxies / SEND.jar, root / "plugins" / SEND.jar)
     SEND.verify(root / "plugins")
     (root / "modules.yml").write_text("version: 2\nmodules: []\n")
-    (root / "config.yml").write_text(f"""online_mode: false
+    (root / "config.yml").write_text(f"""online_mode: {str(args.online).lower()}
 ip_forward: true
 connection_throttle: -1
 listeners:
@@ -132,9 +155,9 @@ listeners:
   query_enabled: false
 servers:
   first:
-    address: {HOST}:{first.port}
+    address: {first.host}:{first.port}
   second:
-    address: {HOST}:{second.port}
+    address: {second.host}:{second.port}
 """)
     return server
 
@@ -168,7 +191,11 @@ def verify_visit(c, network, target, profile, allowed, start, offset, *, selecte
     except TimeoutError as error:
         raise TimeoutError(f"{error}, client disconnect screen: {c.action('disconnect')}") from error
     verified = None
-    if issuer:
+    if hasattr(network, "forwarded_textures"):
+        digest = evidence.rsplit(" ", 1)[-1]
+        require(re.fullmatch(r"[A-Za-z0-9+/]{43}=", digest), "missing signed texture fingerprint")
+        verified = network.forwarded_textures.setdefault(profile.identity, digest)
+    elif issuer:
         from proxy_pair import verified_texture
         verified = verified_texture(read(network.log)[network.login_offset:], profile, issuer)
     require(evidence == profile.evidence(allowed, verified), "wrong Bukkit profile or permission: " + evidence)
@@ -198,12 +225,22 @@ def roundtrip(c, network, first, second, profile, privileged):
 def scenario(root, args, c, dist):
     issuer = Server(root / "issuer", args.java, port(), "local", dist)
     prepare_server(args.runtime, issuer.root, issuer.port, c.game / "mods", "local", dist)
+    if args.admission:
+        from backend_admission import configure, provision
+        provision(root, args.split_hosts)
     with issuer.running(1):
-        first = backend(root, args, "first", None if args.online else offline_uuid(NAME))
+        first = backend(root, args, "first", None if args.online else offline_uuid(NAME), c.game / "mods")
         with first.running(1):
-            second = backend(root, args, "second", None)
+            second = backend(root, args, "second", None, c.game / "mods")
             with second.running(1):
+                if args.split_hosts:
+                    from backend_admission import check_peers
+                    check_peers(first, second)
                 path = root / "proxy"
+                if args.velocity_plugin:
+                    from velocity_release import prepare, replay
+                    network = prepare(path, args, first, second)
+                    return replay(root, args, network, first, second, issuer, c)
                 if args.proxy == "velocity":
                     plugin = "VelocityOnline" if args.online else "VelocityProfile"
                     expected = ("Loaded plugin " + plugin.lower(),)
@@ -213,6 +250,8 @@ def scenario(root, args, c, dist):
                     velocity_plugin(path, args, plugin, [path / VELOCITY.jar])
                 else:
                     network = travertine(path, args, first, second)
+                if args.admission:
+                    configure(network)
                 if args.tabfaces:
                     from proxy_pair import replay
                     return replay(root, args, network, first, second, issuer, c)
@@ -237,16 +276,26 @@ if __name__ == "__main__":
     parser.add_argument("--proxy", choices=("velocity", "travertine"), required=True)
     parser.add_argument("--proxies", type=Path, required=True)
     parser.add_argument("--proxy-java", type=Path, required=True)
+    parser.add_argument("--velocity-plugin", type=lambda path: Path(path).resolve(strict=True),
+                        help="install the standalone WA plugin instead of the Velocity fixture")
     parser.set_defaults(mode="forwarding")
     parser.add_argument("--tabfaces", type=lambda path: Path(path).resolve(strict=True),
                         help="run two simultaneous WA clients and check remote skins with this TabFaces jar")
     parser.add_argument("--same-name", action="store_true", help="use two Jack profiles and reverse the reconnect order")
-    parser.add_argument("--online", action="store_true", help="authenticate both clients through Velocity and WA")
+    parser.add_argument("--online", action="store_true", help="authenticate both clients through the proxy and WA")
+    parser.add_argument("--admission", action="store_true", help="require confirmation before loading backend data")
+    parser.add_argument("--split-hosts", action="store_true", help="exercise three distinct loopback addresses")
     options = parser.parse_args()
-    if options.online and (options.proxy != "velocity" or not options.tabfaces):
-        parser.error("--online requires --proxy velocity and --tabfaces")
+    if options.velocity_plugin and (options.proxy != "velocity" or not options.admission or not options.same_name):
+        parser.error("--velocity-plugin requires --proxy velocity --admission --same-name")
+    if options.split_hosts and not options.admission:
+        parser.error("--split-hosts requires --admission")
+    if options.admission and not options.online:
+        parser.error("--admission requires --online")
+    if options.online and not options.tabfaces:
+        parser.error("--online requires --tabfaces")
     if options.same_name and not options.tabfaces:
         parser.error("--same-name requires --tabfaces")
     if options.tabfaces:
         options.extra_mods = [options.tabfaces]
-    run(options, scenario)
+    run(options, stage_libraries if CACHE and not NETWORKS else scenario)

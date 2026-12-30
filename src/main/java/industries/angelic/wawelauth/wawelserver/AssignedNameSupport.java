@@ -41,11 +41,14 @@ public final class AssignedNameSupport {
         }
     }
 
-    static String refusal(AttributeMap channel, String clientName, String assignedName) {
-        if (assignedName.equals(clientName) || Boolean.TRUE.equals(
+    static boolean supported(AttributeMap channel) {
+        return Boolean.TRUE.equals(
             channel.attr(SUPPORTED)
-                .get()))
-            return null;
+                .get());
+    }
+
+    static String refusal(AttributeMap channel, String clientName, String assignedName) {
+        if (assignedName.equals(clientName) || supported(channel)) return null;
         // Clients missing this feature also lack its translation keys.
         return "This server calls you " + assignedName + ". Install or update Wawel Auth to join with this name.";
     }

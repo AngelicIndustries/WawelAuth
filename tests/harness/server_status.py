@@ -3,6 +3,8 @@ from io import BytesIO
 import json
 import socket
 
+from fixture_network import BACKENDS, OTHER, PROXY
+
 
 def varint(stream):
     value = 0
@@ -31,13 +33,15 @@ def read_status(stream):
     return ("local" if wa["localAuthSupported"] else "disabled"), status.get("players", {})
 
 
-def status_packets(port, angel):
+def status_packets(port, angel, *, address="127.0.0.1", source="127.0.0.1"):
+    if (address, source) != ("127.0.0.1", "127.0.0.1") and (address not in BACKENDS.values() or source not in (PROXY, OTHER)):
+        raise ValueError("expected a fixture address")
     # AngelLib 1.0.4 marks a server list ping with a zero port in the handshake.
-    host = b"127.0.0.1"
+    host = address.encode("ascii")
     handshake = bytes([0, 5, len(host)]) + host + (0 if angel else port).to_bytes(2, "big") + b"\x01"
     ping = b"\x01" + bytes(8)
     result = []
-    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock, sock.makefile("rb") as stream:
+    with socket.create_connection((address, port), timeout=5, source_address=(source, 0)) as sock, sock.makefile("rb") as stream:
         sock.sendall(bytes([len(handshake)]) + handshake + b"\x01\x00")
         while True:
             size = varint(stream)

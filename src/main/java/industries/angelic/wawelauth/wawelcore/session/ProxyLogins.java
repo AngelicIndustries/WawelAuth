@@ -18,6 +18,7 @@ public final class ProxyLogins<C> implements AutoCloseable {
         final Verified verified;
         final ProxyRoster<C>.Pending reservation;
         final long created;
+        UUID reference;
 
         Attempt(Verified verified, long created) {
             this.verified = verified;
@@ -31,6 +32,7 @@ public final class ProxyLogins<C> implements AutoCloseable {
     private final LongSupplier nanoTime;
     private final long ttlNanos;
     private final Map<String, Attempt> pending = new LinkedHashMap<>();
+    private final Map<UUID, String> references = new LinkedHashMap<>();
     private boolean closed;
 
     public ProxyLogins(ProxyRoster<C> roster, LongSupplier nanoTime, long ttlNanos) {
@@ -53,14 +55,55 @@ public final class ProxyLogins<C> implements AutoCloseable {
         return attempt.reservation.entry().name;
     }
 
+    /** For hosts that expose only the trusted session response at login. Strip the reference before forwarding. */
+    public static final class ReferencedProfile {
+
+        public final String name;
+        public final UUID reference;
+
+        private ReferencedProfile(String name, UUID reference) {
+            this.name = name;
+            this.reference = reference;
+        }
+    }
+
+    public synchronized ReferencedProfile prepareReferenced(Verified verified) {
+        String name = prepare(verified);
+        UUID reference = UUID.randomUUID();
+        pending.get(verified.serverId).reference = reference;
+        references.put(reference, verified.serverId);
+        return new ReferencedProfile(name, reference);
+    }
+
+    public synchronized Verified attachReferenced(UUID reference, C player, UUID id, String assignedName) {
+        String serverId = references.get(reference);
+        if (serverId == null) throw new IllegalStateException("Unknown login reference");
+        return consume(serverId, reference, player, id, assignedName);
+    }
+
     /** Consume once. Pending.attach checks both profile fields and releases the reservation on mismatch. */
     public synchronized Verified attach(String serverId, C player, UUID id, String assignedName) {
+        return consume(serverId, null, player, id, assignedName);
+    }
+
+    private Verified consume(String serverId, UUID reference, C player, UUID id, String assignedName) {
         if (closed) throw new IllegalStateException("Proxy logins closed");
         expire();
-        Attempt attempt = pending.remove(serverId);
-        if (attempt == null) throw new IllegalStateException("Missing or expired proxy login");
+        Attempt attempt = pending.get(serverId);
+        if (attempt == null || !Objects.equals(reference, attempt.reference))
+            throw new IllegalStateException("Missing or expired proxy login");
+        pending.remove(serverId);
+        if (reference != null) references.remove(reference);
         attempt.reservation.attach(player, id, assignedName);
         return attempt.verified;
+    }
+
+    /** A host may reject a verified login before player attachment. Release only its exact unconsumed reservation. */
+    public synchronized void discard(String serverId) {
+        Attempt attempt = pending.remove(serverId);
+        if (attempt == null) return;
+        if (attempt.reference != null) references.remove(attempt.reference);
+        attempt.reservation.close();
     }
 
     /** Also run periodically for clients that leave before the proxy fires a login event. */
@@ -78,6 +121,7 @@ public final class ProxyLogins<C> implements AutoCloseable {
             Attempt attempt = attempts.next();
             if (now - attempt.created < ttlNanos) break;
             attempts.remove();
+            if (attempt.reference != null) references.remove(attempt.reference);
             attempt.reservation.close();
         }
     }
@@ -87,5 +131,6 @@ public final class ProxyLogins<C> implements AutoCloseable {
         closed = true;
         for (Attempt attempt : pending.values()) attempt.reservation.close();
         pending.clear();
+        references.clear();
     }
 }

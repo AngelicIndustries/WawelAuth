@@ -33,6 +33,20 @@ class StatusTest(unittest.TestCase):
             with patch("server_status.status_packets", side_effect=[[("none", good)], [("local", marked)]]):
                 self.assertEqual(expected, server_status.has_local_roster(25565, roster))
 
+    def test_split_fixture_uses_only_its_loopback_addresses(self):
+        with patch("socket.create_connection") as connect:
+            for bad in ("0.0.0.0", "example.test", "10.0.0.1"):
+                with self.assertRaises(ValueError):
+                    server_status.status_packets(25565, False, address=bad)
+                with self.assertRaises(ValueError):
+                    server_status.status_packets(25565, False, source=bad)
+            connect.assert_not_called()
+            sock = connect.return_value.__enter__.return_value
+            sock.makefile.return_value = BytesIO(b"")
+            with self.assertRaises(EOFError):
+                server_status.status_packets(25565, False, address="127.0.0.2", source="127.0.0.4")
+            connect.assert_called_once_with(("127.0.0.2", 25565), timeout=5, source_address=("127.0.0.4", 0))
+
     def test_reads_multiple_status_packets_before_pong(self):
         local = b'{"angellib":{"wawelauth":{"localAuthSupported":true}}}'
         plain = b'{"angellib":{}}'
@@ -46,7 +60,7 @@ class StatusTest(unittest.TestCase):
         with patch("socket.create_connection") as connect:
             connect.return_value.__enter__.return_value = sock
             self.assertEqual(["local", "none"], server_status.replies(25565, True))
-            connect.assert_called_once_with(("127.0.0.1", 25565), timeout=5)
+            connect.assert_called_once_with(("127.0.0.1", 25565), timeout=5, source_address=("127.0.0.1", 0))
         handshake = sock.sendall.call_args_list[0].args[0]
         self.assertTrue(handshake.endswith(b"127.0.0.1\x00\x00\x01\x01\x00"))
 

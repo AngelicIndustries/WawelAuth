@@ -52,6 +52,41 @@ public class ProxyLoginsTest {
     }
 
     @Test
+    public void denialReleasesOnlyTheMatchingPendingLogin() {
+        Assert.assertEquals("Jack", logins.prepare(a));
+        Assert.assertEquals("Jack_2", logins.prepare(b));
+        logins.discard("a");
+        logins.discard("a");
+        Assert.assertSame(b, logins.attach("b", beta, b.profile.id, "Jack_2"));
+        logins.discard("b");
+        Assert.assertThrows(IllegalStateException.class, () -> logins.prepare(b));
+        Assert.assertEquals("Jack", logins.prepare(a));
+    }
+
+    @Test
+    public void responseReferencesAreSingleUseAndSeparateFromServerIdLogins() {
+        ProxyLogins.ReferencedProfile first = logins.prepareReferenced(a);
+        ProxyLogins.ReferencedProfile second = logins.prepareReferenced(b);
+        Assert.assertNotEquals(first.reference, second.reference);
+        Assert.assertThrows(IllegalStateException.class, () -> logins.attach("a", alpha, a.profile.id, first.name));
+        Assert.assertSame(b, logins.attachReferenced(second.reference, beta, b.profile.id, "Jack_2"));
+        Assert.assertThrows(
+            IllegalStateException.class,
+            () -> logins.attachReferenced(second.reference, alpha, a.profile.id, first.name));
+        Assert.assertSame(a, logins.attachReferenced(first.reference, alpha, a.profile.id, "Jack"));
+    }
+
+    @Test
+    public void expiredReferenceCannotConsumeANewReservationForTheSameProfile() {
+        UUID old = logins.prepareReferenced(a).reference;
+        now = 10;
+        ProxyLogins.ReferencedProfile next = logins.prepareReferenced(a);
+        Assert
+            .assertThrows(IllegalStateException.class, () -> logins.attachReferenced(old, beta, a.profile.id, "Jack"));
+        Assert.assertSame(a, logins.attachReferenced(next.reference, alpha, a.profile.id, "Jack"));
+    }
+
+    @Test
     public void sameNameInReverseLoginOrderKeepsBothProfilesAndProviders() {
         Assert.assertEquals("Jack", logins.prepare(a));
         Assert.assertEquals("Jack_2", logins.prepare(b));

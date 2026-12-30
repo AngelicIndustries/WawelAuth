@@ -14,6 +14,7 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraftforge.common.util.Constants;
 
 import cpw.mods.fml.common.Loader;
+import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 
 /** Read-only inventory of private channels and rooms, including owners absent from playerdata. */
 final class LegacyStorageNames {
@@ -28,11 +29,7 @@ final class LegacyStorageNames {
     }
 
     static UnaryOperator<String> rules(boolean ender, boolean galacticraft) {
-        return name -> {
-            // Station ownership strips dots. EnderStorage uses a literal owner for public channels.
-            String key = galacticraft ? name.replace(".", "") : name;
-            return ender && PUBLIC.equalsIgnoreCase(key) ? "" : key;
-        };
+        return ServerNames.storageRules(ender, galacticraft);
     }
 
     static void collect(File world, BiConsumer<String, String> found) throws IOException {

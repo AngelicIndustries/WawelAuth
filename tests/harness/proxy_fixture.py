@@ -30,6 +30,7 @@ class Velocity(Server):
     @contextmanager
     def running(self, generation):
         self.login_offset = 0
+        self.expected_refusals = 0
         with self.launch(generation):
             wait(lambda: 'Done (' in read(self.log), "Velocity readiness", self.process)
             for expected in (f"Listening on /{HOST}:{self.port}", *self.plugins):
@@ -37,7 +38,10 @@ class Velocity(Server):
             require("ERROR]" not in read(self.log), "Velocity plugin startup error")
             print("Velocity ready")
             yield self
-            require("ERROR]" not in read(self.log), "Velocity plugin error during the run")
+            errors = [line for line in read(self.log).splitlines() if "ERROR]" in line]
+            refusal = "Could not confirm your login with the proxy. Please reconnect."
+            require(len(errors) <= self.expected_refusals and all(refusal in line for line in errors),
+                    "Velocity plugin error during the run")
         require(self.process.returncode == 0, "proxy shutdown")
 
 
@@ -58,8 +62,8 @@ online-mode = {str(online).lower()}
 force-key-authentication = false
 player-info-forwarding-mode = "{mode}"
 [servers]
-first = "{HOST}:{first.port}"
-second = "{HOST}:{second.port}"
+first = "{first.host}:{first.port}"
+second = "{second.host}:{second.port}"
 try = ["first"]
 [forced-hosts]
 "first.invalid" = ["first"]
@@ -89,7 +93,7 @@ def proxy_core(wa):
                 continue
             if name.startswith(core):
                 owner = name[len(core):-6].split("$", 1)[0]
-                if not owner.startswith(("identity/", "ping/")) and owner not in shared:
+                if not owner.startswith(("identity/", "ping/", "admission/")) and owner not in shared:
                     continue
             elif not name.startswith("wawelauth/xyz/wagyourtail/jvmdg/"):
                 continue
@@ -101,7 +105,10 @@ def install_plugin(root, args, name, classpath, descriptor, metadata):
     plugins.mkdir(exist_ok=True)
     source = args.mcharness / "probe/server" / (name + ".java")
     sources = [source]
-    proxy_profile = name in ("VelocityProfile", "TravertineProfile", "VelocityOnline")
+    online = name in ("VelocityOnline", "TravertineOnline")
+    if online:
+        sources.extend(source.with_name(src + ".java") for src in ("FixtureAdmission", "OnlineSessions"))
+    proxy_profile = online or name in ("VelocityProfile", "TravertineProfile")
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         if proxy_profile:
             # Give javac exactly what will be in the plugin, never the full mod.

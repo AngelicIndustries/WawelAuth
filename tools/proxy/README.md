@@ -1,0 +1,167 @@
+# WA proxy tools
+
+## Standalone Velocity plugin
+
+Experimental target for Velocity 4.2.0 build 30 on Java 25 with fresh
+Crucible dev-286 backends. The proxy authenticates and owns the network
+name directory. The backend mod authorizes each transfer before loading
+player data. The old McHarness plugins are test fixtures. Do not install
+them alongside this plugin.
+
+### Build
+
+Use the [pinned PaperMC distribution](https://fill-data.papermc.io/v1/objects/35a5596a5468a035d8a32c8de5ebb0dc6b8d8f0cc3ff5169d514aca762af8aa8/velocity-4.2.0-30.jar).
+The build checks its SHA-256 and uses it only as a compile and test dependency.
+
+```sh
+./gradlew velocityJar -PvelocityJar=/path/to/velocity-4.2.0-30.jar
+```
+
+Copy the resulting `build/velocity/wawelauth-velocity-*.jar` into
+Velocity's `plugins/`. Use the regular WA mod on each Crucible server.
+Follow the private network and issuance steps below before first launch.
+
+### Configure a new network
+
+1. Use one proxy and a dedicated admission CA. Put the proxy bundle in
+   `plugins/wawelauth/admission/`. The server IDs in `peers` must match
+   Velocity's server names and numeric addresses exactly. Every destination
+   needs a guarded backend. Keep server names stable.
+2. Set `online-mode = true`, `player-info-forwarding-mode = "LEGACY"` and
+   `force-key-authentication = false` in `velocity.toml`. Configure the
+   legacy game ports on the private network. A minimal server list follows.
+
+```toml
+[servers]
+survival = "10.77.0.2:25565"
+space = "10.77.0.3:25565"
+try = ["survival"]
+```
+
+3. Create `plugins/wawelauth/velocity.json`. Only list trusted session
+   authorities. Each one can assert player identities. The first successful
+   provider wins and an existing UUID cannot change issuer. Use the same
+   provider fields as the direct server's `fallback-servers.json`. Include
+   `signaturePublicKeyBase64` and `skinDomains` for custom provider textures.
+   Use HTTPS for remote issuers. Plain HTTP is limited to `127.0.0.1`.
+   Enable each storage rule if any backend needs it.
+
+```json
+{
+  "bind": "10.77.0.1",
+  "galacticraft": false,
+  "enderStorage": false,
+  "fallbackServers": [
+    {"name": "Microsoft", "sessionServerUrl": "https://sessionserver.mojang.com"}
+  ]
+}
+```
+
+4. Choose a free loopback port distinct from admission. Start Velocity
+   with its [session service setting](https://docs.papermc.io/velocity/reference/system-properties/#mojangsessionserver)
+   before `-jar`. This endpoint lives inside the plugin. Keep the proxy
+   machine private to trusted operators.
+
+```sh
+java -Dmojang.sessionserver=http://127.0.0.1:24451/session/minecraft/hasJoined \
+    -jar velocity-4.2.0-30.jar
+```
+
+5. Confirm `Wawel Auth ready` with the expected provider and backend
+   counts. Check a join and a transfer before opening access. Restart to
+   apply configuration changes. Back up `plugins/wawelauth/names.db`
+   consistently with the worlds. Keep existing networks offline until
+   their saved owners and holds have been reviewed and reconciled.
+   The comparison tool below does not import them.
+
+WA clients receive provider data after joining each destination. The
+Velocity server-list ping does not offer WA provider discovery. Renamed
+players require WA's assigned-name support. Clients without WA can lose
+custom skins.
+
+## Issue admission certificates offline
+
+For separate hosts, provide a private encrypted network such as WireGuard.
+Allow game connections only from the proxy's tunnel address. Allow the
+reverse admission connection only from the backend addresses. Both paths
+use the same address pair. Only the proxy's public player listener should
+be reachable from the internet. See [Velocity's network guidance](https://docs.papermc.io/velocity/security/).
+
+Run on a private offline machine with Python 3 and `cryptography` 42 or
+newer. Use fresh paths outside the checkout. Each command refuses an
+existing output directory. Keep the signing directory offline.
+
+```sh
+umask 077
+python3 tools/proxy/admission.py init /private/wa-ca
+python3 tools/proxy/admission.py issue /private/wa-01 --ca /private/wa-ca \
+    --proxy 10.77.0.1 --port 24450 survival=10.77.0.2 space=10.77.0.3
+```
+
+Copy only the matching subdirectory of `wa-01` to each host over a
+protected channel. Each contains an unencrypted private key. Restrict
+access to the service user. Keep the CA signing key off all game hosts.
+
+- **Proxy**. The adapter constructs `AdmissionServer` with the proxy
+  directory and private IP. Each `peers` line binds one destination ID
+  to a source address and a public certificate file. The ID must match the
+  configured proxy server name. Never derive it from the player's profile.
+- **Crucible backend**. Use the private `server-ip`, Spigot forwarding,
+  `online-mode=false`, and `wawelAuthEnabled=false` only on the isolated
+  backend. For survival above, put its files in `/etc/wa/admission` and
+  pass the following JVM options before `-jar`.
+
+```text
+-Dwawelauth.proxyBackend=true
+-Dwawelauth.proxyAddress=10.77.0.1
+-Dwawelauth.proxyAdmission=/etc/wa/admission
+```
+
+### Rotation
+
+The default leaf lifetime is 90 days. Issue a new directory with the same
+CA and endpoint list before expiry. Changes take effect on restart.
+
+1. To rotate survival, copy its new **public** `proxy/peer-survival.der`
+   into the current proxy directory as `next-survival.der`. Append
+   `survival 10.77.0.2 next-survival.der` to `peers`. Restart the proxy.
+2. Install the new survival directory on that backend, restart it and
+   check a join. Remove the old row and certificate and restart the proxy.
+3. To rotate the proxy leaf, replace its key and certificate together
+   while stopped. Retain the active peer mappings and CA. A new CA
+   requires coordinated replacement on every endpoint. Retire old keys
+   and any unused bundles. For a compromised key, remove trust in it
+   immediately without an overlap.
+
+Run `python3 -B tools/proxy/test_admission.py "$WA" "$JAVA8" "$JAVA25"`
+with an assembled jar, Java executable paths and JDK 25 on PATH. This
+checks peer binding, certificate overlap, retirement, concurrency and
+timeouts with disposable Linux loopback endpoints.
+
+## Compare existing WA name directories
+
+Use JDK 25 and the assembled WA jar. Supply complete SQLite backups of the
+individual backends. Use a consistent snapshot from a stopped server or
+the SQLite backup API. Copying the main file of a running database can lose
+recent assignments.
+
+```sh
+java -cp "$WA" tools/proxy/ReviewNames.java \
+    survival=survival.db space=space.db \
+    --local=survival=https://survival.example/auth/sessionserver \
+    --galacticraft --enderstorage
+```
+
+Use a unique label for each snapshot. Map each backend's `local` issuer
+explicitly to its reviewed session endpoint. Apply a storage flag if any
+destination uses that mod. Galacticraft removes dots from station owners.
+EnderStorage reserves `global`. Both rules also apply to held names.
+
+The tool reads only `server_names` and `server_name_holds`. It reports
+collisions and lists outstanding holds. Exit 2 means conflicts, 1 means
+the check failed and 0 means the supplied directories agreed under the
+selected rules. It cannot check an unreviewed world or detect a missing
+snapshot. Review the underlying worlds separately. The tool never writes
+a merged directory or selects a winning owner.
+
+Run the synthetic cases with `python3 -B tools/proxy/test_review.py "$WA"`.

@@ -12,9 +12,12 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
+import backend_admission
 import classic_saves
 import dedicated
+import fixture_network
 import forge
+import forwarding
 import inventory_saves
 import proxy_fixture
 import proxy_pair
@@ -29,11 +32,64 @@ class FixtureTest(unittest.TestCase):
         forge.private_game(self.root, self.game)
         self.cfg = self.game / "config/wawelauth"
 
+    def test_release_texture_is_stable_across_transfers_but_fresh_per_login(self):
+        network = Namespace(forwarded_textures={})
+        profile = forwarding.Profile("id", name="Jack")
+        target = Namespace(log=self.root / "backend", process=None, root=self.root)
+        actor = Namespace(output=self.root / "chat", process=None, expect=lambda *args: None,
+                          action=lambda command: "Jack id" if command == "loginreply" else "absent")
+        actor.output.write_text("[CHAT] Jack joined the game.")
+        with patch("forwarding.screen"):
+            def visit(digest):
+                target.log.write_text("Forwarded " + profile.evidence(True, digest))
+                forwarding.verify_visit(actor, network, target, profile, True, 0, 0, announced=True)
+
+            visit("a" * 43 + "=")
+            with self.assertRaisesRegex(RuntimeError, "wrong Bukkit profile"):
+                visit("b" * 43 + "=")
+            network.forwarded_textures.clear()
+            visit("b" * 43 + "=")
+            with self.assertRaisesRegex(RuntimeError, "missing signed texture"):
+                visit("none")
+
+    def test_private_network_requires_two_separate_isolated_namespaces(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(fixture_network.namespaces(), {})
+        for ids in (("21", ""), ("21", "21"), ("pid", "32")):
+            with patch.dict("os.environ", dict(zip(("WA_BACKEND_NS_2", "WA_BACKEND_NS_3"), ids))):
+                with self.assertRaises(ValueError):
+                    fixture_network.namespaces()
+        with (patch.dict("os.environ", WA_BACKEND_NS_2="21", WA_BACKEND_NS_3="32"),
+              patch.object(Path, "read_text", return_value="0 1000 1"),
+              patch("socket.if_nameindex", return_value=list(enumerate(["lo", "wire2", "wire3", "wa-wg"]))),
+              patch("os.readlink", return_value="same") as namespace):
+            with self.assertRaises(ValueError):
+                fixture_network.namespaces()
+            namespace.side_effect = ["proxy", "one", "two"]
+            self.assertEqual(fixture_network.namespaces(), {"first": "21", "second": "32"})
+            with patch.object(Path, "read_text", return_value="0 0 4294967295"):
+                with self.assertRaises(ValueError):
+                    fixture_network.namespaces()
+
+    def test_admission_stages_only_the_current_host_and_does_not_install_an_adapter(self):
+        for name in ("first", "proxy"):
+            server = Namespace(root=self.root / name, jvm_args=())
+            server.root.mkdir()
+            directory = self.root / "tls" / name
+            directory.mkdir(parents=True)
+            (directory / "port").write_text("24450")
+            backend_admission.configure(server)
+            self.assertEqual(list(server.root.iterdir()), [server.root / "admission"])
+            self.assertIn("-Dwawelauth.proxyAdmission=admission", server.jvm_args)
+            self.assertEqual("-Dwawelauth.proxyBackend=true" in server.jvm_args, name != "proxy")
+            self.assertFalse(directory.exists())
+
     def test_proxy_plugin_contains_only_portable_classes_and_notices(self):
         jar = self.root / "wa.jar"
         base = "industries/angelic/wawelauth/"
         core = base + "wawelcore/"
-        included = [core + "WawelCore.class", core + "storage/sqlite/SqliteDatabase$SqlBinder.class",
+        included = [core + "admission/AdmissionServer$Authority.class", core + "WawelCore.class",
+                    core + "storage/sqlite/SqliteDatabase$SqlBinder.class",
                     core + "storage/sqlite/SqliteServerNames.class", "org/sqlite/JDBC.class",
                     "org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", "META-INF/maven/org.xerial/sqlite-jdbc/LICENSE",
                     core + "session/ProxyLogins$Attempt.class", core + "session/SessionVerifier$Verified.class",
@@ -111,6 +167,10 @@ left Jack
 left Jack_2"""
         log = "\n".join("[INFO] WA fixture " + line for line in events.splitlines())
         proxy_pair.verify_lifecycle(log, profiles, order)
+        retry = log.replace("[INFO] WA fixture saved Jack true\n", "")
+        proxy_pair.verify_lifecycle(retry, profiles, order, first_saved=True)
+        with self.assertRaises(RuntimeError):
+            proxy_pair.verify_lifecycle(log, profiles, order, first_saved=True)
         for invalid in ("left Jack_2", "attached Jack blue", "joined Jack_2 first 1"):
             with self.assertRaises(RuntimeError):
                 proxy_pair.verify_lifecycle(log.replace(invalid, "missing event", 1), profiles, order)
@@ -133,6 +193,40 @@ joined Jack first 2
         for invalid in ("cancelled Jack", "reserved Jack_2", "saved Jack true"):
             with self.assertRaises(RuntimeError):
                 proxy_pair.verify_lifecycle(log.replace(invalid, "missing event", 1), profiles, order, overlap_test=True)
+
+    def test_backend_reads_must_follow_commit_on_every_transfer(self):
+        first, second = [Namespace(log=self.root / name) for name in ("first", "second")]
+        players = [(None, Namespace(name=name), None) for name in ("Jack", "Jack_2")]
+        events = []
+        for server, count in ((first, 3), (second, 1)):
+            lines = ["[Backend] Ready for proxy admission"]
+            if server is first:
+                lines.extend(["[Backend] Inspected Jack NEW", "[Backend] Dimension Jack skipped"] * 2)
+            for visit in range(count):
+                for _, player, _ in players:
+                    new = server is first and player.name == "Jack_2" and visit == 0
+                    lines.append(f"[Backend] Inspected {player.name} " + ("NEW" if new else "RETURNING"))
+                    lines.append(f"[Backend] Dimension {player.name} " + ("skipped" if new else "read"))
+                    events.append(f"WA committed {player.name} {server.log.name}")
+                    lines.extend([f"[Backend] Admitted {player.name} (assigned names=true)",
+                                  f"[Backend] Loading data for {player.name}", f"Forwarded {player.name} uuid"])
+            server.log.write_text("\n".join(lines))
+        log = "\n".join(events)
+        backend_admission.check_order(log, first, second, players)
+        with self.assertRaises(RuntimeError):
+            backend_admission.check_order(log.replace("WA committed Jack_2 second", ""), first, second, players)
+        lines[-2], lines[-3] = lines[-3], lines[-2]
+        second.log.write_text("\n".join(lines))
+        with self.assertRaises(RuntimeError):
+            backend_admission.check_order(log, first, second, players)
+
+    def test_early_dimension_read_for_new_owner_fails_the_replay(self):
+        first, second = [Namespace(log=self.root / name) for name in ("first", "second")]
+        players = [(None, Namespace(name="Jack"), None)]
+        first.log.write_text("[Backend] Ready for proxy admission\n[Backend] Inspected Jack NEW\n"
+                             "[Backend] Dimension Jack read\n")
+        with self.assertRaisesRegex(RuntimeError, "dimension order"):
+            backend_admission.check_order("WA committed Jack first\n" * 3, first, second, players)
 
     def test_proxy_directory_matches_only_admitted_players_and_their_issuers(self):
         network = Namespace(root=self.root)

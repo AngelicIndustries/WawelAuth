@@ -19,6 +19,7 @@ import com.mojang.authlib.GameProfile;
 
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.core.ServerPatches;
 import industries.angelic.wawelauth.wawelcore.ping.PlayerProviderSyncPayload;
 import industries.angelic.wawelauth.wawelcore.ping.WawelCapabilitySyncPayload;
 import industries.angelic.wawelauth.wawelserver.LocalSessionVerifier;
@@ -33,7 +34,8 @@ public class MixinServerConfigurationManagerJoinSync {
     @Inject(method = "initializeConnectionToPlayer", at = @At("HEAD"), remap = false, cancellable = true, require = 1)
     private void wawelauth$admit(NetworkManager connection, EntityPlayerMP player, NetHandlerPlayServer handler,
         CallbackInfo ci) {
-        if (!LocalSessionVerifier.admit(connection, player.getGameProfile())) ci.cancel();
+        if (!ServerPatches.PROXY_BACKEND && !LocalSessionVerifier.admit(connection, player.getGameProfile()))
+            ci.cancel();
     }
 
     @Inject(
@@ -43,6 +45,7 @@ public class MixinServerConfigurationManagerJoinSync {
             target = "Lnet/minecraft/server/management/ServerConfigurationManager;playerLoggedIn(Lnet/minecraft/entity/player/EntityPlayerMP;)V"))
     private void wawelauth$sendJoinCapabilities(NetworkManager netManager, EntityPlayerMP player,
         NetHandlerPlayServer netHandler, CallbackInfo ci) {
+        if (ServerPatches.PROXY_BACKEND) return;
         String publicKeyBase64 = null;
         WawelServer server = WawelServer.instance();
         if (server != null && server.getKeyManager() != null) {

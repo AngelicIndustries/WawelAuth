@@ -23,6 +23,16 @@ public final class ProxyRoster<C> {
         final Reservation reservation;
         final String sessionUrl;
         String backend;
+        boolean admitted;
+        boolean supportsAssignedNames;
+        Transfer transfer;
+
+        void admit() {
+            if (!admitted) {
+                reservation.admit();
+                admitted = true;
+            }
+        }
 
         Player(Reservation reservation, String sessionUrl) {
             this.reservation = reservation;
@@ -30,11 +40,36 @@ public final class ProxyRoster<C> {
         }
     }
 
+    private static final class Transfer {
+
+        final UUID attempt = UUID.randomUUID();
+        final String destination;
+        boolean inspected;
+        boolean approved;
+        boolean supportsAssignedNames;
+
+        Transfer(String destination) {
+            this.destination = Objects.requireNonNull(destination);
+        }
+    }
+
     private final ServerNames names;
+    private final boolean requireAdmission;
+    private final Map<UUID, Player> attempts = new LinkedHashMap<>();
     private final Map<C, Player> connections = new IdentityHashMap<>();
 
     public ProxyRoster(ServerNames names) {
+        this(names, false);
+    }
+
+    /** Require the destination to confirm each transfer before reporting it as connected. */
+    public static <C> ProxyRoster<C> guarded(ServerNames names) {
+        return new ProxyRoster<>(names, true);
+    }
+
+    private ProxyRoster(ServerNames names, boolean requireAdmission) {
         this.names = Objects.requireNonNull(names);
+        this.requireAdmission = requireAdmission;
     }
 
     /** A proxy may need the assigned name before it constructs the client connection object. */
@@ -92,14 +127,92 @@ public final class ProxyRoster<C> {
         return pending.entry();
     }
 
-    /** Call only on a successful backend connection. Failed transfers leave the previous backend in place. */
+    /** The legacy forwarding control has no separate backend callback. */
     public synchronized Entry connected(C connection, String backend) {
+        if (requireAdmission) throw new IllegalStateException("Backend admission required");
         Objects.requireNonNull(backend);
-        Player player = connections.get(connection);
-        if (player == null) throw new IllegalStateException("Connection has no reservation");
-        if (player.backend == null) player.reservation.admit();
+        Player player = player(connection);
+        player.admit();
         player.backend = backend;
         return player.reservation.entry;
+    }
+
+    /** One outstanding destination per connection. A retry supersedes the previous attempt. */
+    public synchronized UUID begin(C connection, String destination) {
+        if (!requireAdmission) throw new IllegalStateException("Backend admission disabled");
+        Player player = player(connection);
+        Transfer transfer = new Transfer(destination);
+        clearTransfer(player);
+        player.transfer = transfer;
+        attempts.put(transfer.attempt, player);
+        return transfer.attempt;
+    }
+
+    /** Before Forge asks for the dimension, verify the destination and distinguish existing saves from new players. */
+    public synchronized boolean inspect(UUID attempt, String authenticatedBackend, UUID id, String name) {
+        Player player = transfer(attempt, authenticatedBackend, id, name);
+        if (player.transfer.inspected) throw new IllegalStateException("Duplicate backend inspection");
+        player.transfer.inspected = true;
+        return names.find(id) != null;
+    }
+
+    private Player transfer(UUID attempt, String authenticatedBackend, UUID id, String name) {
+        Player player = attempts.get(attempt);
+        if (player == null || !player.transfer.destination.equals(authenticatedBackend))
+            throw new IllegalStateException("Unknown backend transfer");
+        Entry entry = player.reservation.entry;
+        if (player.transfer.approved || !entry.id.equals(id) || !entry.name.equals(name))
+            throw new IllegalStateException("Unexpected backend profile");
+        return player;
+    }
+
+    /**
+     * The caller must authenticate the backend independently. The attempt ID is only a correlation value.
+     * Confirm durable ownership before acknowledging. Keep the previous roster until the actual switch.
+     */
+    public synchronized Entry admit(UUID attempt, String authenticatedBackend, UUID id, String name,
+        boolean supportsAssignedNames) {
+        Player player = transfer(attempt, authenticatedBackend, id, name);
+        if (!player.transfer.inspected) throw new IllegalStateException("Missing backend inspection");
+        Entry entry = player.reservation.entry;
+        // Velocity may relay the initial FML REGISTER only to the first backend. Carry evidence
+        // from a completed join on this client connection, never from an earlier login of the same UUID.
+        boolean capable = supportsAssignedNames || player.supportsAssignedNames;
+        if (!capable && !entry.original.equals(entry.name))
+            throw new IllegalStateException("Client needs assigned name support");
+        player.admit();
+        player.transfer.supportsAssignedNames = capable;
+        player.transfer.approved = true;
+        return entry;
+    }
+
+    public synchronized Entry connected(C connection, String destination, UUID attempt) {
+        Player player = player(connection);
+        Transfer transfer = player.transfer;
+        if (transfer == null || !transfer.approved
+            || !transfer.attempt.equals(attempt)
+            || !transfer.destination.equals(destination))
+            throw new IllegalStateException("Unconfirmed backend transfer");
+        player.supportsAssignedNames = transfer.supportsAssignedNames;
+        clearTransfer(player);
+        player.backend = destination;
+        return player.reservation.entry;
+    }
+
+    public synchronized void cancel(C connection, UUID attempt) {
+        Player player = connections.get(connection);
+        if (player != null && player.transfer != null && player.transfer.attempt.equals(attempt)) clearTransfer(player);
+    }
+
+    private void clearTransfer(Player player) {
+        if (player.transfer != null) attempts.remove(player.transfer.attempt);
+        player.transfer = null;
+    }
+
+    private Player player(C connection) {
+        Player player = connections.get(connection);
+        if (player == null) throw new IllegalStateException("Connection has no reservation");
+        return player;
     }
 
     public synchronized String backendOf(C connection) {
@@ -140,6 +253,9 @@ public final class ProxyRoster<C> {
     /** Cancellations and final client disconnects both release exactly this reservation. */
     public synchronized void disconnect(C connection) {
         Player player = connections.remove(connection);
-        if (player != null) player.reservation.close();
+        if (player != null) {
+            clearTransfer(player);
+            player.reservation.close();
+        }
     }
 }

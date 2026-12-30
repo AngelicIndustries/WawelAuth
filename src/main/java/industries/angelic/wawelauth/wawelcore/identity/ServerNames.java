@@ -156,6 +156,15 @@ public final class ServerNames {
         return reservation;
     }
 
+    /** A shared directory must apply the union of the storage restrictions on its backends. */
+    public static UnaryOperator<String> storageRules(boolean ender, boolean galacticraft) {
+        return name -> {
+            // Station ownership strips dots. EnderStorage uses a literal owner for public channels.
+            String key = galacticraft ? name.replace(".", "") : name;
+            return ender && "global".equalsIgnoreCase(key) ? "" : key;
+        };
+    }
+
     /** Only for collision checks. Never resolve a command or a profile using a mod's lossy spelling. */
     public String storageKey(String name) {
         return storageKey.apply(name);

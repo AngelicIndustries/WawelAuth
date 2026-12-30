@@ -27,6 +27,7 @@ import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
 import industries.angelic.wawelauth.wawelserver.AssignedNameSupport;
 import industries.angelic.wawelauth.wawelserver.CommandWawelAuth;
 import industries.angelic.wawelauth.wawelserver.JoinedPlayerProviders;
+import industries.angelic.wawelauth.wawelserver.ProxyBackend;
 import industries.angelic.wawelauth.wawelserver.ServerStartup;
 import industries.angelic.wawelauth.wawelserver.WawelPingServerHooks;
 import industries.angelic.wawelauth.wawelserver.WawelServer;
@@ -68,12 +69,14 @@ public class CommonProxy {
             return;
         }
         try {
-            ServerPatches.verify(config.isWawelAuthEnabled());
+            ServerPatches.verify(config.isWawelAuthEnabled() || ServerPatches.PROXY_BACKEND);
+            ProxyBackend.start(server, config.isWawelAuthEnabled());
         } catch (IllegalStateException e) {
             WawelAuth.LOG.error("Unable to apply the required dedicated server patches", e);
             ServerStartup.refuse();
             return;
         }
+        if (ServerPatches.PROXY_BACKEND) return;
         if (!config.isWawelAuthEnabled()) {
             WawelAuth.LOG.info(
                 "Wawel Auth's server module is off, so players log in as on a vanilla server. To host accounts, set wawelAuthEnabled and publicBaseUrl in {}",
@@ -142,6 +145,7 @@ public class CommonProxy {
     }
 
     public void serverStopping(FMLServerStoppingEvent event) {
+        ProxyBackend.stop();
         HqmLegacyNames.clear();
         ServerTaskScheduler.clear();
         HttpsContextProvider.shutdown();

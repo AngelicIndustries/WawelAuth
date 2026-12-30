@@ -79,7 +79,7 @@ def publish(network, profile, service):
 
 
 def check_directory(network, admitted):
-    path = network.root / "fixture.db"
+    path = network.data / "names.db" if hasattr(network, "data") else network.root / "fixture.db"
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         rows = db.execute("SELECT profile_uuid, issuer, original, name FROM server_names").fetchall()
     expected = [(p.identity, f"http://{HOST}:{issuer.port}/auth/sessionserver", p.original, p.name)
@@ -213,12 +213,19 @@ def replay(root, args, network, first, second, issuer, c):
             if args.online:
                 (first.root / "fixture-grant").write_text(players[0][1].identity)
                 network.login_offset = online_controls(network, first, second, players[0])
+                if args.admission:
+                    from backend_admission import refusals
+                    network.login_offset = refusals(network, first, second, players[0], check_directory)
             if overlap_test:
                 overlap(network, first, second, players, arrive, active)
             else:
                 for row in players:
                     arrive(row, first, join=True)
             observe(players, "joined", True)
+            if args.admission:
+                from backend_admission import failed_switch
+                failed_switch(network, second, players[1])
+                check_sources(players, active)
             for row in players:
                 arrive(row, second)
             observe(players, "silent", False)
@@ -243,7 +250,11 @@ def replay(root, args, network, first, second, issuer, c):
         updates = [line.split("WA announcement ", 1)[1].strip() for line in events.splitlines()
                    if "WA announcement " in line]
         require(updates == ["first 1", "first 2", "first 1"] * 3, f"unexpected announcements: {updates}")
-        verify_lifecycle(events, [p for _, p, _ in players], [p.name for _, p, _ in reconnect], overlap_test=overlap_test)
+        verify_lifecycle(events, [p for _, p, _ in players], [p.name for _, p, _ in reconnect],
+                         overlap_test=overlap_test, first_saved=args.admission)
+        if args.admission:
+            from backend_admission import check_order
+            check_order(events, first, second, players)
         if args.online:
             require(not list(network.root.glob("*.profile")), "staged profile in online fixture")
             require(events.count("WA verified ") == 4, "expected four online verifications")
@@ -255,7 +266,7 @@ def replay(root, args, network, first, second, issuer, c):
         print("Verified one admission per identity, backend rosters, transfers, disconnect and reconnect")
 
 
-def verify_lifecycle(events, profiles, reconnect, *, overlap_test=False):
+def verify_lifecycle(events, profiles, reconnect, *, overlap_test=False, first_saved=False):
     names = [p.name for p in profiles]
     identities = {p.name: p.identity for p in profiles}
     expected = []
@@ -265,7 +276,10 @@ def verify_lifecycle(events, profiles, reconnect, *, overlap_test=False):
     for count, name in enumerate(reversed(names) if overlap_test else names, 1):
         if not overlap_test or name != names[0]:
             expected.append(f"reserved {name}")
-        expected.extend([f"attached {name} {identities[name]}", f"saved {name} true", f"joined {name} first {count}"])
+        expected.append(f"attached {name} {identities[name]}")
+        if not first_saved or name != names[0]:
+            expected.append(f"saved {name} true")
+        expected.append(f"joined {name} first {count}")
     for target in ("second", "first"):
         expected.extend(f"joined {name} {target} {count}" for count, name in enumerate(names, 1))
     expected.extend(f"left {name}" for name in names)

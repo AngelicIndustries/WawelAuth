@@ -18,6 +18,7 @@ import uuid
 from urllib.request import urlopen
 
 from catalog import PLATFORMS
+from fixture_network import BACKENDS, CACHE, NETWORKS, seed_client
 from server_status import check_local_status, has_local_player_sample
 
 FORGE = "forge-1.7.10-10.13.4.1614-1.7.10-universal.jar"
@@ -41,8 +42,9 @@ class Distribution:
             require(hashlib.sha256(jar.read_bytes()).hexdigest() == self.digest,
                     f"wrong {self.name} release, expected {self.jar}")
 
-    def check_start(self, log, port):
-        require(f"Starting Minecraft server on {HOST}:{port}\n" in log, "missing loopback bind evidence")
+    def check_start(self, log, port, host=HOST):
+        require(host == HOST or host in BACKENDS.values(), "external test listener")
+        require(f"Starting Minecraft server on {host}:{port}\n" in log, "missing test bind evidence")
         if self.banner:
             require(self.banner in log, "unexpected " + self.name + " build")
 
@@ -180,8 +182,9 @@ def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, r
         "spawn-animals=false\nspawn-npcs=false\nenable-query=false\nenable-rcon=false\nmotd=WA fixture\n")
     private_game(server, server)
     if mode != "stock":
-        if (mods.parent / "falsepattern").is_dir():
-            shutil.copytree(mods.parent / "falsepattern", server / "falsepattern")
+        libraries = CACHE / "server" if NETWORKS else mods.parent / "falsepattern"
+        if libraries.is_dir():
+            shutil.copytree(libraries, server / "falsepattern")
         target = server / "mods"
         target.mkdir()
         for pattern in ("wawelauth-*.jar", "angellib-*.jar", "gtnhlib-*.jar", "modularui2-*.jar", "*unimixins-all*.jar"):
@@ -198,6 +201,8 @@ def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, r
 
 class Server:
     def __init__(self, root, java, port, mode, distribution=FORGE_1614):
+        self.host = HOST
+        self.launch_prefix = ()
         self.distribution = distribution
         self.jvm_args = ("-Xmx1024m",)
         self.start_timeout = 100
@@ -224,7 +229,7 @@ class Server:
         self.log = self.root / f"{dist.name.lower()}-{generation}.log"
         env = environment(self.root)
         preflight(self.root, self.root)
-        cmd = [self.java, *self.jvm_args, "-Duser.home=" + env["HOME"], "-Djava.io.tmpdir=" + env["TMPDIR"],
+        cmd = [*self.launch_prefix, self.java, *self.jvm_args, "-Duser.home=" + env["HOME"], "-Djava.io.tmpdir=" + env["TMPDIR"],
                "-jar", dist.jar, *dist.flags]
         with self.log.open("w") as out:
             self.process = subprocess.Popen(cmd, cwd=self.root, env=env, start_new_session=True,
@@ -245,7 +250,7 @@ class Server:
         dist = self.distribution
         with self.launch(generation):
             wait(lambda: 'Done (' in read(self.log), dist.name + " readiness", self.process, self.start_timeout)
-            dist.check_start(read(self.log), self.port)
+            dist.check_start(read(self.log), self.port, self.host)
             if self.mode == "disabled":
                 wait(lambda: "Wawel Auth's server module is off" in read(self.log), "disabled WA", self.process)
                 require(not self.db.exists(), "disabled server initialized WA database")
@@ -345,6 +350,7 @@ def client(root, args, observer_port=None):
         game = instance / "run/client-java25"
         env = {**base, **environment(instance)}
         private_game(instance, game)
+        seed_client(game)
         for marker in ("menu", "wa-fixture"):
             (game / "harness" / marker).touch()
         cfg = instance / "modpack-local.ini"
