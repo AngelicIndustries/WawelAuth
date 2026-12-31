@@ -175,13 +175,13 @@ def running(root, java, generation):
     require(process.returncode == 0, "unclean server shutdown")
 
 
-def prepare(root, args, providers, *, gui=False, check_ip=True):
+def prepare(root, args, providers, *, gui=False, check_ip=True, port=0):
     shutil.copytree(args.runtime / "libraries", root / "libraries")
     shutil.copyfile(args.eula, root / "eula.txt")
     (root / "mods").mkdir()
     shutil.copyfile(args.wa, root / "mods/wawelauth.jar")
     with socket.socket() as address:
-        address.bind((HOST, 0))
+        address.bind((HOST, port))
         port = address.getsockname()[1]
     (root / "defaultconfigs").mkdir()
     (root / "defaultconfigs/forge-server.toml").write_text("[server]\nadvertiseDedicatedServerToLan=false\n")

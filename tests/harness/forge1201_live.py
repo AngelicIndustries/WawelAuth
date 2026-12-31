@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import time
+from uuid import uuid4
 
 from forge import HOST, read, require
 from forge1201 import arguments, fixture, prepare, running, status
@@ -15,11 +16,17 @@ MICROSOFT = "https://sessionserver.mojang.com"
 
 @contextmanager
 def stage(game, args, port, providers):
-    # This fixture only creates a new game. Never inspect launcher profiles or replace an existing setup.
-    game.mkdir()
-    client_config(game, args, port, providers)
     config = game / "config/wawelauth/client-providers.json"
-    original = config.read_bytes()
+    if args.reuse_port:
+        # Reuse only a prepared test instance. Leave the saved server, options and mods alone.
+        require((game / "mods/wawelauth.jar").read_bytes() == args.wa.read_bytes(), "different client jar")
+        original = json.dumps({"providers": providers}).encode()
+        with config.open("xb") as output:
+            output.write(original)
+    else:
+        game.mkdir()
+        client_config(game, args, port, providers)
+        original = config.read_bytes()
     try:
         yield
     finally:
@@ -28,12 +35,22 @@ def stage(game, args, port, providers):
             config.unlink()
 
 
-def verify(log, owners, client):
+def seed_owner(path, name, issuer):
+    require(re.fullmatch(r"[A-Za-z0-9_]{1,16}", name) and name.lower() not in ("waalpha", "wabeta"),
+            "supply a Minecraft name distinct from the test players")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x") as f:
+        json.dump([dict(name=name, original=name, id=str(uuid4()), issuer=issuer)], f)
+
+
+def verify(log, owners, client, assigned=None):
     # With stock Forge, PlayerList marks broadcasts without a valid, current signature as [Not Secure].
     before = re.search(r"\]: <([A-Za-z0-9_]{1,16})> wa-before$", log, re.MULTILINE)
     if not before:
         return False
     name = before[1]
+    if assigned and name != assigned[:14] + "_2":
+        return False
     after = log[before.end():]
     joined = re.search(r"\]: (WaAlpha|WaBeta) joined the game$", after, re.MULTILINE)
     if not joined:
@@ -48,6 +65,11 @@ def verify(log, owners, client):
         return False
     require(any(row["name"] == name and row["issuer"] == MICROSOFT for row in owners),
             "the launcher player was not verified by Microsoft")
+    if assigned:
+        owner = next(row for row in owners if row["name"] == name)
+        require(owner["original"] == assigned and any(
+            row["name"] == assigned and row["id"] != owner["id"] and row["issuer"].startswith(f"http://{HOST}:")
+            for row in owners), "missing separate owners for the collision")
     require(any(row["name"] == joined[1] and row["issuer"].startswith(f"http://{HOST}:") for row in owners),
             "missing fixture player")
     return True
@@ -55,10 +77,15 @@ def verify(log, owners, client):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--game", type=Path, required=True, help="new, nonexistent .minecraft directory")
+    parser.add_argument("--game", type=Path, required=True, help="fresh .minecraft directory unless reusing a test instance")
+    parser.add_argument("--reuse-port", type=int, help="reuse the existing test instance and saved loopback port")
+    parser.add_argument("--assigned", help="reserve this launcher name in the disposable world before login")
     parser.add_argument("--minutes", type=int, default=30)
     args = arguments(parser)
-    require(not args.game.exists() and args.game.parent.is_dir(), "supply a fresh game directory")
+    if args.reuse_port is not None:
+        require(1 <= args.reuse_port <= 65535 and args.game.is_dir(), "invalid test instance or saved port")
+    else:
+        require(not args.game.exists() and args.game.parent.is_dir(), "supply a fresh game directory")
     require(1 <= args.minutes <= 90, "invalid time limit")
     with fixture(LoginFixture) as (root, issuer):
         providers, servers = local_providers(issuer)
@@ -66,19 +93,21 @@ def main():
         # The client reaches the test server on loopback and Microsoft via its public address.
         # Use vanilla's default for this fresh local world. The protocol replay tests IP forwarding.
         issuer.expected_ip = None
-        port = prepare(root, args, servers, gui=True, check_ip=False)
+        port = prepare(root, args, servers, gui=True, check_ip=False, port=args.reuse_port or 0)
+        owners = root / "world/data/wawelauth-names.json"
+        if args.assigned:
+            seed_owner(owners, args.assigned, servers[0]["sessionServerUrl"])
         with (root / "server.properties").open("a") as properties:
             properties.write("enforce-secure-profile=true\n")
         with running(root, args.java, 1) as (server, log), stage(args.game, args, port, providers):
             require(status(port, False).get("enforcesSecureChat") is True, "secure chat unavailable")
             print(f"Ready at {HOST}:{port} for {args.minutes} minutes", flush=True)
             deadline = time.monotonic() + 60 * args.minutes
-            owners = root / "world/data/wawelauth-names.json"
             while time.monotonic() < deadline:
                 require(server.poll() is None, "server stopped early")
                 text = read(log)
                 if "wa-after" in text and verify(text, json.loads(owners.read_text()),
-                                                  read(args.game / "logs/latest.log")):
+                                                  read(args.game / "logs/latest.log"), args.assigned):
                     print("PASS: signed launcher chat before and after provider switching", flush=True)
                     return
                 time.sleep(1)

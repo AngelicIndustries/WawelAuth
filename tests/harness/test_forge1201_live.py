@@ -1,7 +1,11 @@
 """Synthetic log checks for the manual signed launcher replay."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
-from forge1201_live import MICROSOFT, verify
+from forge1201_live import MICROSOFT, seed_owner, stage, verify
 
 
 class LauncherChatTest(unittest.TestCase):
@@ -34,3 +38,44 @@ class LauncherChatTest(unittest.TestCase):
     def test_wrong_issuer_fails(self):
         with self.assertRaises(RuntimeError):
             verify(self.log(self.events), self.owners[1:], self.client)
+
+    def test_assigned_launcher_needs_both_owners_and_the_suffix_on_both_messages(self):
+        original = "LongLauncherName"
+        name = original[:14] + "_2"
+        log = self.log(self.events).replace("Launch", name)
+        client = self.client.replace("Launch", name)
+        with TemporaryDirectory() as root:
+            path = Path(root) / "world/data/wawelauth-names.json"
+            seed_owner(path, original, "http://127.0.0.1:1234/first/sessionserver")
+            with self.assertRaises(FileExistsError):
+                seed_owner(path, original, MICROSOFT)
+            owners = json.loads(path.read_text())
+        owners.extend([dict(name=name, original=original, id="launcher", issuer=MICROSOFT), self.owners[1]])
+        self.assertTrue(verify(log, owners, client, original))
+        self.assertFalse(verify(self.log(self.events), self.owners, self.client, original))
+        self.assertFalse(verify(log, owners, self.client, original))
+        with self.assertRaises(RuntimeError):
+            verify(log, owners[1:], client, original)
+        owners[0]["id"] = "launcher"
+        with self.assertRaises(RuntimeError):
+            verify(log, owners, client, original)
+
+    def test_reused_instance_preserves_existing_settings_and_removes_temporary_trust(self):
+        with TemporaryDirectory() as root:
+            game = Path(root)
+            config = game / "config/wawelauth/client-providers.json"
+            config.parent.mkdir(parents=True)
+            wa = game / "mods/wawelauth.jar"
+            wa.parent.mkdir()
+            wa.write_bytes(b"test")
+            args = SimpleNamespace(reuse_port=1234, wa=wa)
+            with self.assertRaises(TimeoutError):
+                with stage(game, args, 1234, []):
+                    self.assertTrue(config.exists())
+                    raise TimeoutError()
+            self.assertFalse(config.exists())
+            config.write_text("existing")
+            with self.assertRaises(FileExistsError):
+                with stage(game, args, 1234, []):
+                    self.fail()
+            self.assertEqual(config.read_text(), "existing")

@@ -80,6 +80,11 @@ final class ProviderTextures {
             if (!textures.has(type.name())) continue;
             var entry = textures.getAsJsonObject(type.name());
             URI uri = URI.create(entry.get("url").getAsString());
+            // Some signed payloads (including Ely.by) still spell the asset URL with http.
+            // Change only the transport after signature verification. Never retry in cleartext.
+            if ("https".equals(root.getScheme()) && "http".equalsIgnoreCase(uri.getScheme()) && uri.getPort() == -1) {
+                uri = URI.create("https" + uri.toString().substring(4));
+            }
             if (!allowed(uri)) continue;
             var metadata = entry.getAsJsonObject("metadata");
             boolean slim = type == Type.SKIN && metadata != null && metadata.has("model")
@@ -107,7 +112,7 @@ final class ProviderTextures {
         if (header.getLong() != 0x89504e470d0a1a0aL || header.getInt() != 13 || header.getInt() != 0x49484452) return false;
         int width = header.getInt(), height = header.getInt();
         if (type == Type.SKIN) return width == 64 && (height == 32 || height == 64);
-        return type == Type.CAPE && width >= 64 && width <= 1024 && width == 2 * height && height > 0;
+        return type == Type.CAPE && width >= 64 && width <= 1280 && width == 2 * height && height > 0;
     }
 
     private static JsonObject json(byte[] bytes) {

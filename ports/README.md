@@ -53,7 +53,7 @@ The prototype supports password login with one selected profile. Account session
 
 For players on a WA server, the client can render signed Yggdrasil skins and capes from providers already in `client-providers.json`. The client reads `signaturePublickey` and `skinDomains` from the configured API root. It checks the texture signature, profile ID, original provider name and download host. Each viewer needs the provider configured. A server announcement alone cannot authorize downloads. Microsoft profiles use Minecraft's own skin loader.
 
-The port supports standard 64×32 and 64×64 skins, slim metadata and static 2:1 capes up to 1024×512. Texture downloads require HTTPS, except for same-origin loopback fixtures. Missing or invalid provider data leaves the default appearance. Animated capes and custom skulls are outside this replay.
+The port supports standard 64×32 and 64×64 skins, slim metadata and static 2:1 capes up to 1280×640. For signed HTTP URLs without an explicit port, WA tries HTTPS on the same allowed host and path. Only same-origin loopback fixtures use plain HTTP. Missing or invalid provider data leaves the default appearance. Animated capes and custom skulls are outside this replay.
 
 ### Secure chat and No Chat Reports
 
@@ -118,3 +118,7 @@ Use the dedicated server command above with `tests/harness/forge1201_live.py` an
 3. Disconnect, select **Launcher**, join again and send `wa-after`.
 
 The fixture checks the two trusted chat broadcasts, intervening provider join and issuer ownership. It exits on success or after `--minutes` (default 30). It removes the world and its temporary provider settings. The launcher instance remains local.
+
+Add `--assigned <Microsoft profile name>` to reserve that name for a synthetic owner in the disposable world. Both signed messages must use the suffixed name. Follow the same steps in one game process.
+
+To rerun in a prepared test instance, use `--reuse-port <saved loopback port>` with its existing `--game` directory. The runner checks that `mods/wawelauth.jar` matches the supplied jar and refuses to overwrite existing provider settings. It leaves the server list, mods and options alone.

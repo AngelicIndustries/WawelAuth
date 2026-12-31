@@ -60,10 +60,21 @@ public class ProviderTexturesTest {
     }
 
     @Test
+    public void legacySkinUrlUsesOnlyHttpsOnTheSignedHost() throws Exception {
+        var pair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+        var authority = authority(ROOT, pair);
+        var property = textures(pair, "http://textures.example.org/skin%20file.png?v=1");
+        var assets = authority.verify(ID, "Alpha", property);
+        assertEquals("https://textures.example.org/skin%20file.png?v=1", assets.get(0).uri().toString());
+        assertTrue(property.isSignatureValid(pair.getPublic()));
+    }
+
+    @Test
     public void restrictSourcesToDeclaredDomainsAndFixtureOrigin() throws Exception {
         var pair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
         var authority = authority(ROOT, pair);
-        for (var url : List.of("http://textures.example.org/skin", "https://other.example.org/skin",
+        for (var url : List.of("http://textures.example.org:80/skin", "https://other.example.org/skin",
+                "http://other.example.org/skin", "http://user@textures.example.org/skin",
                 "https://notcdn.example.org/skin", "https://textures.example.org:8080/skin")) {
             var assets = authority.verify(ID, "Alpha", textures(pair, url));
             assertEquals(1, assets.size());
@@ -82,6 +93,10 @@ public class ProviderTexturesTest {
         assertTrue(ProviderTextures.validPngHeader(header.array(), Type.CAPE));
         header.putInt(20, 64);
         assertTrue(ProviderTextures.validPngHeader(header.array(), Type.SKIN));
+        assertFalse(ProviderTextures.validPngHeader(header.array(), Type.CAPE));
+        header.putInt(16, 1280).putInt(20, 640);
+        assertTrue(ProviderTextures.validPngHeader(header.array(), Type.CAPE));
+        header.putInt(16, 1282).putInt(20, 641);
         assertFalse(ProviderTextures.validPngHeader(header.array(), Type.CAPE));
         header.putInt(20, Integer.MAX_VALUE);
         assertFalse(ProviderTextures.validPngHeader(header.array(), Type.SKIN));
