@@ -40,14 +40,14 @@ def check_owner(primary, owner_id, refused_id):
     require(not player_file(primary, refused_id).exists(), "refused player has player data")
 
 
-def approve_review(report, ids, names):
+def approve_review(report, ids, names, *, original=NAME):
     require(report["approved"] is False, "review already approved")
     rows = report["players"]
     expected = {uid: issuer for issuer, uid in ids.items()}
     require(len(rows) == len(expected) and {row["uuid"]: row["provider"] for row in rows} == expected,
             "wrong players or providers in review")
     for row in rows:
-        row.update(original=NAME, name=names[expected[row["uuid"]]])
+        row.update(original=original, name=names[expected[row["uuid"]]])
     report["approved"] = True
 
 

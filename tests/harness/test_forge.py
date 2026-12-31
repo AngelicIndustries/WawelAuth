@@ -20,9 +20,12 @@ import fixture_network
 import forge
 import forwarding
 import inventory_saves
+import pack_migration
 import proxy_fixture
 import proxy_pair
 import velocity_release
+import velocity_worlds
+import world_mods
 
 
 class FixtureTest(unittest.TestCase):
@@ -273,6 +276,27 @@ joined Jack first 2
         with self.assertRaisesRegex(RuntimeError, "dimension order"):
             backend_admission.check_order("WA committed Jack first\n" * 3, first, second, players)
 
+    def test_stopped_wal_inspection_allows_rollback_after_a_failed_trial(self):
+        network = Namespace(data=self.root)
+        proxy = self.root / "names.db"
+        staged = self.root / "staged.db"
+        for path in (proxy, staged):
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("CREATE TABLE server_names(profile_uuid, issuer, original, name)")
+                db.execute("CREATE TABLE server_name_holds(name, source)")
+                if path == staged:
+                    db.execute("INSERT INTO server_name_holds VALUES ('Test', 'trial')")
+        with self.assertRaisesRegex(RuntimeError, "simulated failure"):
+            with velocity_worlds.trial_names_database(self.root, network, staged):
+                previous = (self.root / "previous.db").read_bytes()
+                self.assertEqual(velocity_worlds.directory(proxy), (set(), {"Test": "trial"}))
+                self.assertFalse(list(self.root.glob("names.db-*")))
+                raise RuntimeError("simulated failure")
+        self.assertEqual(proxy.read_bytes(), previous)
+        self.assertEqual(velocity_worlds.directory(proxy), (set(), {"PriorHold": "before cutover"}))
+        self.assertEqual((self.root / "trial.db").read_bytes(), staged.read_bytes())
+
     def test_proxy_directory_matches_only_admitted_players_and_their_issuers(self):
         network = Namespace(root=self.root)
         profile = Namespace(name="Jack_2", original="Jack", identity="orange")
@@ -393,6 +417,68 @@ joined Jack first 2
             self.assertIs(config["wawelAuthEnabled"], mode == "local")
             self.assertIs(config["enableLocalAuth"], mode == "local")
             self.assertEqual(config["registration"]["policy"], policy)
+
+        (mods / "modularui2-test.jar").unlink()
+        bare = self.root / "bare"
+        forge.prepare_server(runtime, bare, 12345, mods, "local")
+        self.assertEqual({p.name for p in (bare / "mods").glob("*.jar")},
+                         {"wawelauth-test.jar", "angellib-test.jar", "gtnhlib-test.jar", "unimixins-all-test.jar"})
+
+    def test_pack_review_distinguishes_owner_guest_and_private_channel(self):
+        first, second, crew = pack_migration.FIRST, pack_migration.SECOND, pack_migration.CREW
+        rows = [dict(source="spacestation_901.dat/" + kind, name=name, assigned_uuid=uid)
+                for kind, name, uid in (("owner", "Jack_2", second), ("invite", "Crew", crew),
+                                        ("invite", "Jack_2", second))]
+        for name, uid in (("Jack", first), ("Jack_2", second)):
+            for kind in ("item", "liquid"):
+                rows.append(dict(source=f"EnderStorage/data2.dat#123|{name}|{kind}", name=name, assigned_uuid=uid))
+        pack_migration.review(rows)
+        for index in (0, 1, -1):
+            wrong = rows.copy()
+            wrong[index] = dict(rows[index], assigned_uuid=first)
+            self.assertRaisesRegex(RuntimeError, "wrong pack ownership", pack_migration.review, wrong)
+
+    def test_permissions_ex_checks_the_current_join_by_uuid(self):
+        server = Namespace(root=self.game, log=self.game / "server.log")
+        jar = self.game / velocity_worlds.PEX_JAR
+        jar.parent.mkdir()
+        jar.touch()
+        old = "Forwarded Jack a true 1 old\n"
+        server.log.write_text(old + "Forwarded Jack b false 1 fresh\n")
+        check = velocity_worlds.check_permission
+        check(server, len(old), "Jack", "b", True)
+        self.assertRaisesRegex(RuntimeError, "PermissionsEx", check, server, len(old), "Jack", "a", False)
+        self.assertRaisesRegex(RuntimeError, "PermissionsEx", check, server, len(old), "Jack", "b", False)
+
+    def test_combined_world_requires_the_registered_starter_book(self):
+        server = Namespace(root=self.game)
+        self.assertEqual(world_mods.starter_items(server), [])
+        (self.game / "wa-world-step").write_text("read 1")
+        level = self.game / "world/level.dat"
+        level.parent.mkdir()
+        # The numeric ID varies with the mod list. Ignore a different item with a familiar ID.
+        def item(key, number):
+            return (b"\x08\0\x01K" + len(key).to_bytes(2, "big") + key + b"\x03\0\x01V"
+                    + number.to_bytes(4, "big") + b"\0")
+
+        level.write_bytes(gzip.compress(b"\x0a\0\0\x0a\0\x03FML\x09\0\x08ItemData\x0a\0\0\0\x02"
+                                        + item(b"\x02other:manualBook", 4105)
+                                        + item(b"\x02TConstruct:manualBook", 5010) + b"\0\0"))
+        self.assertEqual(world_mods.starter_items(server), [dict(id=5010, Count=1)])
+
+    def test_combined_world_detects_swapped_station_and_missing_liquid(self):
+        players = [(None, forwarding.Profile(uid, name=name), None)
+                   for uid, name in (("a", "Jack"), ("b", "Jack_2"))]
+        rows = [dict(source="spacestation_901.dat/" + part, name="Jack", assigned_uuid="a")
+                for part in ("owner", "invite")]
+        for _, p, _ in players:
+            for kind in ("item", "liquid"):
+                rows.append(dict(source=f"EnderStorage/data1.dat#123|{p.name}|{kind}",
+                                 name=p.name, assigned_uuid=p.identity))
+        first, second = velocity_worlds.WORLDS
+        world_mods.check_plan(rows, first, players)
+        self.assertRaisesRegex(RuntimeError, "ownership", world_mods.check_plan, rows, second, players)
+        self.assertRaisesRegex(RuntimeError, "ownership", world_mods.check_plan, rows[:-1], first, players)
 
     def test_pack_replay_checks_space_and_archive_before_extraction(self):
         archive = self.root / "server.zip"

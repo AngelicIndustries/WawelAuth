@@ -1,4 +1,5 @@
 """Offline checks for refusal and legacy name review in server_names.py."""
+from argparse import Namespace
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -8,6 +9,7 @@ from unittest.mock import Mock, patch
 
 from collisions import LOCAL, OTHER, player_file
 from forge import Server
+from velocity_worlds import STATION, approve_fixture
 from server_names import approve_review, check_owner, expect_refusal
 
 
@@ -31,6 +33,25 @@ class ServerNamesTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 approve_review(review, {LOCAL: "a", OTHER: "b"}, {LOCAL: "WaTwin", OTHER: "WaTwin_2"})
             self.assertIs(review["approved"], False)
+
+    def test_station_owner_requires_known_uuids_and_a_complete_review(self):
+        def player(uid, name, issuer):
+            return None, Namespace(identity=uid, name=name), Namespace(root=Path(issuer))
+
+        pending = [player("b", "Jack_2", "other"), player("a", "Jack", "issuer")]
+        players = [{"uuid": "a", "provider": "issuer"}, {"uuid": "b", "provider": "other"}]
+        station = dict(name="Jack", source=STATION, uuid="", original="", provider="")
+        invite = dict(station, name="Jack_3", source="Galacticraft station invite")
+        for rows in ([station], [station, invite, invite], [dict(station, uuid="b"), invite]):
+            review = dict(approved=False, players=players, legacyNames=rows)
+            with self.assertRaises(RuntimeError):
+                approve_fixture(review, pending)
+            self.assertFalse(review["approved"])
+        review = dict(approved=False, players=players, legacyNames=[invite, station])
+        approve_fixture(review, pending)
+        self.assertEqual(station["uuid"], "a")
+        self.assertEqual(invite["uuid"], "")
+        self.assertEqual([(p["original"], p["name"]) for p in players], [("Jack", "Jack"), ("Jack", "Jack_2")])
 
     def test_disconnect_requires_the_expected_message_and_no_new_admission(self):
         login = "[Server thread/INFO]: WaTwin[/127.0.0.1:55000] logged in with entity id 1 at (1, 2, 3)"

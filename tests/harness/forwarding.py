@@ -100,12 +100,18 @@ def backend(root, args, name, operator, mods):
     (server.root / "spigot.yml").write_text("config-version: 8\nsettings:\n  bungeecord: true\n")
     if operator:
         (server.root / "ops.json").write_text(json.dumps([dict(uuid=operator, name=NAME, level=1)]))
+    install_observer(server, args)
+    return server
+
+
+def install_observer(server, args):
     cp = [server.root / CRUCIBLE.jar, *server.root.glob("libraries/net/minecraft/server/*/*.jar"),
           *server.root.glob("libraries/com/google/guava/guava/*/*.jar")]
+    dependency = "depend: [PermissionsEx]\n" if args.permissions_ex else ""
     install_plugin(server.root, args, "ForwardingObserver", cp, "plugin.yml",
                    "name: ForwardingObserver\nversion: '1'\nmain: harness.ForwardingObserver\n"
+                   f"{dependency}"
                    "permissions:\n  wa.fixture:\n    default: op\n")
-    return server
 
 
 class Travertine(Server):
@@ -162,7 +168,7 @@ servers:
     return server
 
 
-def visit(c, network, target, profile, allowed, join, *, selected=None, announced=False, issuer=None):
+def visit(c, network, target, profile, allowed, join, *, selected=None, announced=False, issuer=None, xp=0):
     name = profile.name
     start = len(read(c.output))
     offset = len(read(target.log))
@@ -174,12 +180,13 @@ def visit(c, network, target, profile, allowed, join, *, selected=None, announce
     else:
         network.console(f"send {name} {target.root.name}")
 
-    verify_visit(c, network, target, profile, allowed, start, offset, selected=selected, announced=announced, issuer=issuer)
+    verify_visit(c, network, target, profile, allowed, start, offset, selected=selected,
+                 announced=announced, issuer=issuer, xp=xp)
     if join and isinstance(network, Velocity):
         network.next_login = time.monotonic() + 3
 
 
-def verify_visit(c, network, target, profile, allowed, start, offset, *, selected=None, announced=False, issuer=None):
+def verify_visit(c, network, target, profile, allowed, start, offset, *, selected=None, announced=False, issuer=None, xp=0):
     name = profile.name
 
     def arrived():
@@ -200,7 +207,7 @@ def verify_visit(c, network, target, profile, allowed, start, offset, *, selecte
         verified = verified_texture(read(network.log)[network.login_offset:], profile, issuer)
     require(evidence == profile.evidence(allowed, verified), "wrong Bukkit profile or permission: " + evidence)
     wait(lambda: f"[CHAT] {name} joined the game." in read(c.output)[start:], "new client world", c.process)
-    c.expect(name, 0, selected or profile.identity)
+    c.expect(name, xp, selected or profile.identity)
     reply = c.action("loginreply")
     require(reply == name + " " + profile.identity, "wrong proxy login reply: " + reply)
     if not announced:
@@ -223,6 +230,10 @@ def roundtrip(c, network, first, second, profile, privileged):
 
 
 def scenario(root, args, c, dist):
+    if args.existing_worlds:
+        from velocity_worlds import replay
+        return replay(root, args, c, dist)
+
     issuer = Server(root / "issuer", args.java, port(), "local", dist)
     prepare_server(args.runtime, issuer.root, issuer.port, c.game / "mods", "local", dist)
     if args.admission:
@@ -285,7 +296,23 @@ if __name__ == "__main__":
     parser.add_argument("--online", action="store_true", help="authenticate both clients through the proxy and WA")
     parser.add_argument("--admission", action="store_true", help="require confirmation before loading backend data")
     parser.add_argument("--split-hosts", action="store_true", help="exercise three distinct loopback addresses")
+    parser.add_argument("--existing-worlds", action="store_true",
+                        help="rehearse a Velocity cutover on stopped copies of two standalone worlds")
+    parser.add_argument("--permissions-ex", type=lambda path: Path(path).resolve(strict=True),
+                        help="check PermissionsEx 1.22.10 UUID grants before and after the existing-world cutover")
+    parser.add_argument("--world-mods", type=lambda path: Path(path).resolve(strict=True),
+                        help="directory of pinned Galacticraft, EnderStorage and dependency jars for the cutover")
+    parser.add_argument("--orbit", action="store_true",
+                        help="move station owners to orbit and check saved dimensions through cutover and rollback")
     options = parser.parse_args()
+    if options.orbit and not options.world_mods:
+        parser.error("--orbit requires --world-mods")
+    if options.permissions_ex and not options.existing_worlds:
+        parser.error("--permissions-ex requires --existing-worlds")
+    if options.world_mods and not options.permissions_ex:
+        parser.error("--world-mods requires --permissions-ex and --existing-worlds")
+    if options.existing_worlds and not options.velocity_plugin:
+        parser.error("--existing-worlds requires --velocity-plugin")
     if options.velocity_plugin and (options.proxy != "velocity" or not options.admission or not options.same_name):
         parser.error("--velocity-plugin requires --proxy velocity --admission --same-name")
     if options.split_hosts and not options.admission:
@@ -298,4 +325,7 @@ if __name__ == "__main__":
         parser.error("--same-name requires --tabfaces")
     if options.tabfaces:
         options.extra_mods = [options.tabfaces]
+    if options.world_mods:
+        from world_mods import jars
+        options.extra_mods.extend(jars(options.world_mods))
     run(options, stage_libraries if CACHE and not NETWORKS else scenario)

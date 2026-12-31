@@ -276,6 +276,113 @@ The final check reads the UUID inside each player save on both servers
 and compares it with the assigned profile.
 Keep the fixture run for injected errors and the silent backend control.
 
+Add `--existing-worlds` to the standalone two-client command to run a
+separate migration rehearsal. It creates two independent Crucible worlds
+with the same two players, different inventories, XP and opposite operator
+grants. Both players are named Jack at their respective issuers. One world
+uses unique names from the start. The other begins with both players named
+Jack and goes through WA's operator review using known fixture UUIDs.
+The [migration planner](../../tools/proxy/README.md#plan-a-migration-from-stopped-worlds)
+must block both unassigned saves before review. After approval it must
+retain both owners and both holds, and flag the stale operator label.
+The runner checks conflicting assignments, issuers and holds on extra
+database copies.
+
+The runner approves the verified fixture report by digest. A whitespace
+change to a separate copy of `ops.json` must invalidate approval. The
+[staging tool](../../tools/proxy/README.md#stage-an-approved-directory-offline)
+then builds a fresh database from the unchanged inputs. The runner checks
+the receipt and exact rows before starting the trial network.
+
+It copies each world and its `ops.json` to a separate backend, joins
+Jack_2 first, switches both players and returns them to the first world.
+It checks the live clients, Bukkit permissions, saved player data and
+unchanged source files. Compare operator UUIDs with the effective Bukkit
+permission. The old `ops.json` label can still say Jack for Jack_2.
+
+After shutdown the runner restores the previous proxy database byte for
+byte and checks its original hold after restarting Velocity. Both clients
+then join each restored standalone world directly. The same UUID, name,
+inventory and XP checks apply after rollback.
+
+Add `--permissions-ex "$PEX_JAR"` with
+[PermissionsEx 1.22.10](https://github.com/PEXPlugins/PermissionsEx/releases/tag/STABLE-1.22.10)
+to exercise the file backend. Each world grants the non-operator
+`wa.fixture` and denies the operator by UUID. The observer checks the
+effective permission on standalone joins, transfers and restored joins.
+This variant changes a copy of `permissions.yml` for the stale approval
+check and copies each stopped plugin store alongside its world.
+
+The default rehearsal uses synthetic Galacticraft and EnderStorage NBT
+for the legacy name review. The runner accepts no existing world or
+database paths.
+
+#### Modded transfers
+
+Add `--world-mods "$MOD_DIR"` alongside `--existing-worlds` and
+`--permissions-ex "$PEX_JAR"` to run the two clients and both worlds with
+real mods. Use McHarness with `probe/server/WorldTransferProbe.java`
+and the `wagc stations` action in `probe/src/harness/WawelGcVerbs.java`.
+Supply the six release jars named in [world_mods.py](world_mods.py).
+The runner verifies their SHA-256 hashes. Galacticraft 3.4.41-GTNH and
+EnderStorage 1.8.9 come from GTNH 2.9.3. The four dependencies match the
+multiplayer Galacticraft replay below.
+
+Both worlds assign unique names from the start. The station owner,
+Galacticraft equipment, XP, inventory and private frequency 123 differ
+by player and world. The server probe seeds the station and channels on
+the original standalone joins. On transfers and rollback it reads them
+using the logged-in player. It checks the orbit provider and Galacticraft's
+list of possible destinations. Both clients inspect the synchronized
+oxygen mask and thermal boots slots. They must register only the current
+world's station (901 or 902) after each transfer. After shutdown the runner
+reads the active EnderStorage bank because the mod can rotate files
+during a save. The inventory check looks up the Tinkers' Construct
+starter manual in the saved Forge registry.
+
+Add `--orbit` with McHarness's `wagc dimension` action to exercise
+Galacticraft travel and saved-dimension recovery. The standalone owner
+travels via `WorldUtil.transferEntityToDimension` in creative mode to
+avoid suffocation during the test. The server places a marker block
+in the station chunk and the owner disconnects there. The other player
+stays in the overworld. Before staging, both players rejoin independent
+copies directly to check that a fresh connection restores the saved
+dimension without Velocity. Each stopped save must retain the right
+`Dimension` tag before staging, after transfers and after rollback.
+On the first, second and first backends in sequence, Jack must see
+901, 0, 901 and Jack_2 must see 0, 902, 0. Both the client and server
+check the player, world provider and station block. The restored
+standalone joins repeat the checks without another teleport.
+These IDs exceed the signed byte in the 1.7.10 join packet. A client
+reading `-123/901/57` has found the right world and marker but assigned
+the truncated dimension to the player.
+
+The pinned Velocity 4.2.0 build 30 fails this optional case on the first
+switch to station 902. It copies the signed byte (`-122`) into the final
+respawn packet. An isolated trial with a patched proxy restored the full
+Forge dimension on both transfers. The stock `--world-mods` run omits
+orbital travel and still checks station ownership and synchronization.
+
+#### Full-pack persistence
+
+Run the complementary mod-save test on Forge 1614 with the GTNH 2.9.3
+Java 8 server archive and McHarness's updated `EnderStorageProbe`.
+
+```sh
+python3 -Bu tests/harness/pack_migration.py --mcharness "$MCH" \
+  --runtime "$FORGE_RUNTIME" --java "$JAVA8" --proxy-java "$JAVA25" \
+  --wa "$WA" --angel "$ANGEL" --gtnh "$SERVER_ZIP"
+```
+
+Pass `--dependencies "$MODS"` to reuse the adjacent FalsePattern cache.
+The pack supplies the mods and configs. The probe uses Forge fake players,
+Galacticraft's station data API and actual EnderStorage chests and tanks.
+It reopens a copy with the staged directory and visits the suffix owner
+first. This checks server persistence separately from the two-client
+Velocity run. Allow 6 GiB of heap and 18 GiB of free disk before starting.
+
+#### Status only
+
 For startup and status checks without game clients, run the following
 command. Only the marked 1.7.10 status request should receive WA data.
 
