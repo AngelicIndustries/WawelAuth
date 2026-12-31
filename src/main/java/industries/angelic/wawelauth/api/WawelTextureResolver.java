@@ -1,7 +1,10 @@
 package industries.angelic.wawelauth.api;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -13,6 +16,9 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+
+import javax.imageio.ImageIO;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.ITextureObject;
@@ -33,6 +39,7 @@ import industries.angelic.wawelauth.client.render.IProviderAwareSkinManager;
 import industries.angelic.wawelauth.client.render.LocalTextureLoader;
 import industries.angelic.wawelauth.client.render.ModernRenderers;
 import industries.angelic.wawelauth.client.render.SkinTextureState;
+import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTexture;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.SessionBridge;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -68,6 +75,8 @@ public class WawelTextureResolver {
 
     private final SessionBridge sessionBridge;
     private final TextureResolverCache cache;
+    // Owned by the render thread. A replacement for the same UUID gets a different cache entry.
+    private final Map<TextureEntry, AnimatedCapeTexture> offlineAnimations = new HashMap<>();
     /**
      * Textures decoded from a profile's textures property, by the property's identity: a player head asks for them
      * every frame, and the property stays the same object as long as its profile does.
@@ -214,9 +223,21 @@ public class WawelTextureResolver {
     // Lifecycle
     // =========================================================================
 
-    /** Sweep expired entries. Call once per client tick. */
+    /** Advance offline animations and sweep expired entries on the client thread. */
     public void tick() {
         cache.tick();
+        if (offlineAnimations.isEmpty()) return;
+        offlineAnimations.entrySet()
+            .removeIf(animation -> {
+                if (!cache.isCurrent(animation.getKey())) {
+                    animation.getValue()
+                        .delete();
+                    return true;
+                }
+                animation.getValue()
+                    .tick();
+                return false;
+            });
     }
 
     /** Shut down worker pool and clear state. */
@@ -517,14 +538,18 @@ public class WawelTextureResolver {
 
     private void resolveOfflineLocalTexture(TextureEntry entry, UUID profileId,
         SessionBridge.OfflineLocalSkin offlineLocalSkin) {
-        final BufferedImage texImage;
+        final Supplier<ResourceLocation> register;
         try {
+            ResourceLocation location = new ResourceLocation(
+                "wawelauth",
+                entry.kind.offlinePathPrefix + "/" + UuidUtil.toUnsigned(profileId));
             if (entry.kind.isSkin()) {
-                texImage = ModernRenderers.uploaded(
+                BufferedImage skin = ModernRenderers.uploaded(
                     SkinImageUtil
                         .convertLegacySkin(LocalTextureLoader.readImage(new File(offlineLocalSkin.getSkinPath()))));
+                register = () -> LocalTextureLoader.registerBufferedImage(location, skin);
             } else {
-                texImage = LocalTextureLoader.readImage(new File(offlineLocalSkin.getCapePath()));
+                register = prepareOfflineCape(entry, location, new File(offlineLocalSkin.getCapePath()));
             }
         } catch (Exception e) {
             logFetchFailure(
@@ -539,13 +564,10 @@ public class WawelTextureResolver {
         Minecraft.getMinecraft()
             .func_152344_a(() -> {
                 try {
-                    TextureFetchState completedState = cache.completeReadyTextureIfCurrent(entry, () -> {
-                        ResourceLocation location = new ResourceLocation(
-                            "wawelauth",
-                            entry.kind.offlinePathPrefix + "/" + UuidUtil.toUnsigned(profileId));
-
-                        return LocalTextureLoader.registerBufferedImage(location, texImage);
-                    }, WawelTextureResolver::hasUsableRegisteredTexture);
+                    TextureFetchState completedState = cache.completeReadyTextureIfCurrent(
+                        entry,
+                        register,
+                        WawelTextureResolver::hasUsableRegisteredTexture);
                     if (completedState != null && completedState != TextureFetchState.RESOLVED) {
                         WawelAuth.debug("Local offline texture registration was not usable yet for " + profileId);
                     }
@@ -555,6 +577,24 @@ public class WawelTextureResolver {
                         "Failed to register local offline texture for " + profileId + ": " + e.getMessage());
                 }
             });
+    }
+
+    /** Decode once on the resolver worker. Only the current cache entry may install its frames on the client. */
+    private Supplier<ResourceLocation> prepareOfflineCape(TextureEntry entry, ResourceLocation location, File file)
+        throws IOException {
+        byte[] data = Files.readAllBytes(file.toPath());
+        AnimatedCapeTexture.DecodedGif frames = AnimatedCapeTexture.decodeAnimated(data);
+        if (frames == null) {
+            BufferedImage still = ImageIO.read(new ByteArrayInputStream(data));
+            if (still == null) throw new IOException("Failed to decode offline cape");
+            return () -> LocalTextureLoader.registerBufferedImage(location, still);
+        }
+        return () -> {
+            AnimatedCapeTexture animation = AnimatedCapeTexture.createFromDecoded(frames, location);
+            if (animation == null) return null;
+            offlineAnimations.put(entry, animation);
+            return location;
+        };
     }
 
     private static boolean hasUsableRegisteredTexture(ResourceLocation texLocation) {

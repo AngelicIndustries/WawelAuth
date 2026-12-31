@@ -12,7 +12,6 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.client.renderer.texture.ITextureObject;
 import net.minecraft.util.ResourceLocation;
 
 import org.w3c.dom.Node;
@@ -22,6 +21,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.angellib.util.ApngUtil;
 import industries.angelic.angellib.util.GifUtil;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.client.render.LocalTextureLoader;
 
 /**
  * Wraps a {@link DynamicTexture} and cycles through GIF animation frames.
@@ -78,9 +78,11 @@ public class AnimatedCapeTexture {
         return resourceLocation;
     }
 
-    /** Unregisters and frees the GL texture. Main thread only. */
+    /** Release this frame's GL allocation even if the location has since been reused. Client thread only. */
     public void delete() {
-        Minecraft.getMinecraft().renderEngine.deleteTexture(resourceLocation);
+        // 1.7.10 TextureManager.deleteTexture leaves a stale GL id on the object in its map.
+        // Reset the id as well, or a later replacement can delete a newly allocated texture.
+        dynamicTexture.deleteGlTexture();
     }
 
     /**
@@ -249,13 +251,9 @@ public class AnimatedCapeTexture {
         if (decoded == null) return null;
 
         try {
-            DynamicTexture frameTex = new DynamicTexture(decoded.frameWidth, decoded.frameHeight);
-
             Minecraft mc = Minecraft.getMinecraft();
-            ITextureObject existing = mc.renderEngine.getTexture(location);
-            if (existing != null) {
-                mc.renderEngine.deleteTexture(location);
-            }
+            LocalTextureLoader.unregisterBufferedImage(location);
+            DynamicTexture frameTex = new DynamicTexture(decoded.frameWidth, decoded.frameHeight);
             mc.renderEngine.loadTexture(location, frameTex);
 
             AnimatedCapeTexture result = new AnimatedCapeTexture(

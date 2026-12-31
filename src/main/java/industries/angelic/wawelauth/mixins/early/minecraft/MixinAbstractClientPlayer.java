@@ -25,12 +25,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.mojang.authlib.GameProfile;
 
 import industries.angelic.wawelauth.api.WawelTextureResolver;
-import industries.angelic.wawelauth.client.render.LocalTextureLoader;
 import industries.angelic.wawelauth.client.render.NameSkinTexture;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTexture;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTracker;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
-import industries.angelic.wawelauth.wawelclient.SessionBridge;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
@@ -84,16 +82,16 @@ public class MixinAbstractClientPlayer {
         UUID uuid = self.getUniqueID();
         if (uuid == null) return;
 
-        AnimatedCapeTexture animated = AnimatedCapeTracker.get(uuid);
-        if (animated != null) {
-            cir.setReturnValue(animated.getResourceLocation());
-            return;
-        }
-
         WawelClient client = WawelClient.instance();
         if (client == null) return;
-
         ClientProvider provider = wawelauth$resolveProvider(client, uuid);
+        if (provider == null || !BuiltinProviders.isOfflineProvider(provider.getName())) {
+            AnimatedCapeTexture animated = AnimatedCapeTracker.get(uuid);
+            if (animated != null) {
+                cir.setReturnValue(animated.getResourceLocation());
+                return;
+            }
+        }
         if (provider == null) return;
 
         ResourceLocation resolved = client.getTextureResolver()
@@ -119,21 +117,7 @@ public class MixinAbstractClientPlayer {
 
         ResourceLocation resolved = client.getTextureResolver()
             .getCape(uuid, self.getCommandSenderName(), provider, false);
-        if (resolved != null) {
-            cir.setReturnValue(true);
-            return;
-        }
-
-        // Check for animated GIF cape from offline local skin
-        if (BuiltinProviders.isOfflineProvider(provider.getName())) {
-            SessionBridge.OfflineLocalSkin local = client.getSessionBridge()
-                .resolveOfflineLocalSkin(uuid, provider);
-            if (local != null && local.getCapePath() != null) {
-                if (LocalTextureLoader.getOfflineAnimatedCape(uuid, local.getCapePath()) != null) {
-                    cir.setReturnValue(true);
-                }
-            }
-        }
+        if (resolved != null) cir.setReturnValue(true);
     }
 
     @Inject(method = "getLocationSkin", at = @At("RETURN"), cancellable = true)
