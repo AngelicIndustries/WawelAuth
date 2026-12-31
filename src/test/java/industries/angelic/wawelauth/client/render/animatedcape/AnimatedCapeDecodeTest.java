@@ -18,7 +18,7 @@ public class AnimatedCapeDecodeTest {
         }
         byte[] apng = ApngUtil.write(frames, new int[] { 60, 60, 60 }, 0);
 
-        AnimatedCapeTexture.DecodedGif decoded = AnimatedCapeTexture.decodeAnimated(apng);
+        CapeAnimation.DecodedGif decoded = CapeAnimation.decodeAnimated(apng);
         Assert.assertNotNull(decoded);
         Assert.assertEquals(3, decoded.frameCount);
         Assert.assertEquals(60, decoded.frameDelayMs);
@@ -31,6 +31,6 @@ public class AnimatedCapeDecodeTest {
     public void stillPngsAreNotAnimated() throws Exception {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB), "png", out);
-        Assert.assertNull(AnimatedCapeTexture.decodeAnimated(out.toByteArray()));
+        Assert.assertNull(CapeAnimation.decodeAnimated(out.toByteArray()));
     }
 }

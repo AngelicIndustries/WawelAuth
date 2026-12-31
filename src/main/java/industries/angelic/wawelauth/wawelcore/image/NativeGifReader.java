@@ -46,6 +46,8 @@ final class NativeGifReader {
             int canvasWidth = reader.getWidth(0);
             int canvasHeight = reader.getHeight(0);
 
+            if (frameCount > 4096 || (long) canvasWidth * canvasHeight * frameCount > 32L * 1024 * 1024)
+                throw new IOException("GIF frame budget exceeded");
             BufferedImage canvas = new BufferedImage(canvasWidth, canvasHeight, BufferedImage.TYPE_INT_ARGB);
             Graphics2D canvasG = canvas.createGraphics();
             try {
@@ -55,6 +57,8 @@ final class NativeGifReader {
                 List<Integer> delays = new ArrayList<>();
 
                 for (int i = 0; i < frameCount; i++) {
+                    if ((long) reader.getWidth(i) * reader.getHeight(i) > 16L * 1024 * 1024)
+                        throw new IOException("GIF frame too large");
                     BufferedImage rawFrame = reader.read(i);
                     IIOMetadata metadata = reader.getImageMetadata(i);
                     FrameMeta meta = parseFrameMeta(metadata);

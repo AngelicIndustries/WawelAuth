@@ -11,7 +11,7 @@ import net.minecraft.network.chat.Component;
 
 abstract class AccountPopup extends Screen {
     protected final Screen parent;
-    protected int left, top, inner, bottom;
+    protected int left, top, inner, bottom, mouseX, mouseY;
 
     AccountPopup(Screen parent, String title) {
         super(Component.literal(title));
@@ -26,7 +26,11 @@ abstract class AccountPopup extends Screen {
     }
 
     protected Button button(int x, int y, int w, String label, boolean primary, Runnable action) {
-        return addRenderableWidget(new Button(x, y, w, CONTROL_HEIGHT, Component.literal(label),
+        return button(x, y, w, CONTROL_HEIGHT, label, primary, action);
+    }
+
+    protected Button button(int x, int y, int w, int h, String label, boolean primary, Runnable action) {
+        return addRenderableWidget(new Button(x, y, w, h, Component.literal(label),
             ignored -> action.run(), supplier -> supplier.get()) {
             @Override
             public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
@@ -36,7 +40,7 @@ abstract class AccountPopup extends Screen {
                 g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), color);
                 var font = Minecraft.getInstance().font;
                 g.drawCenteredString(font, font.plainSubstrByWidth(getMessage().getString(), getWidth() - 6),
-                    getX() + getWidth() / 2, getY() + 5, active ? TEXT_PRIMARY : TEXT_DISABLED);
+                    getX() + getWidth() / 2, getY() + (h - 8) / 2, active ? TEXT_PRIMARY : TEXT_DISABLED);
             }
         });
     }
@@ -52,16 +56,34 @@ abstract class AccountPopup extends Screen {
         minecraft.setScreen(parent);
     }
 
+    protected String heading() { return title.getString(); }
+
+    protected void small(GuiGraphics g, String value, int x, int y, int w, int color) {
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(.8f, .8f, 1);
+        String text = font.width(value) <= w / .8f ? value
+            : font.plainSubstrByWidth(value, (int) (w / .8f) - font.width("...")) + "...";
+        g.drawString(font, text, 0, 0, color, false);
+        g.pose().popPose();
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        this.mouseX = mouseX;
+        this.mouseY = mouseY;
+        drawPanel(g, partialTick);
+        content(g);
+        super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    protected void drawPanel(GuiGraphics g, float partialTick) {
         renderBackground(g);
         g.fill(0, 0, width, height, 0x80000000);
         int x = left - FORM_PADDING, y = top - FORM_PADDING;
         g.fill(x, y, left + inner + FORM_PADDING, bottom + FORM_PADDING, BORDER);
         g.fill(x + 1, y + 1, left + inner + FORM_PADDING - 1, bottom + FORM_PADDING - 1, SURFACE);
-        g.drawString(font, font.plainSubstrByWidth(title.getString(), inner), left, top, THEME_LIGHTER);
-        content(g);
-        super.render(g, mouseX, mouseY, partialTick);
+        g.drawString(font, font.plainSubstrByWidth(heading(), inner), left, top, THEME_LIGHTER);
     }
 
     protected abstract void content(GuiGraphics graphics);

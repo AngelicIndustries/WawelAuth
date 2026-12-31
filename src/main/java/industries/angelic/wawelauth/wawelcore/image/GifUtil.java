@@ -10,6 +10,17 @@ public final class GifUtil {
 
     private GifUtil() {}
 
+    public static boolean isGif(byte[] data) {
+        if (data == null || data.length < 6) {
+            return false;
+        }
+        return data[0] == 'G' && data[1] == 'I'
+            && data[2] == 'F'
+            && data[3] == '8'
+            && (data[4] == '7' || data[4] == '9')
+            && data[5] == 'a';
+    }
+
     public static class GifData {
 
         private final BufferedImage[] frames;

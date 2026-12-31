@@ -95,7 +95,7 @@ public class CapeComposerTest {
             new int[] { 50, 120, 200 });
         CapeExport export = CapeExport.create(source, null, new CapeComposer.Options(1, 0xFF0000, true), null);
         Assert.assertTrue(export.animated);
-        Assert.assertTrue(CapeSource.isGif(export.data));
+        Assert.assertTrue(GifUtil.isGif(export.data));
 
         GifUtil.GifData gif = GifUtil.readGif(export.data);
         Assert.assertEquals(3, gif.getFrameCount());

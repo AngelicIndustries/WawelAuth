@@ -22,6 +22,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.authlib.properties.Property;
+import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 
 /** Client-owned provider metadata and verified cosmetics. Never use a ping or player property as an API root. */
@@ -32,11 +33,13 @@ final class ProviderTextures {
         .maximumWeight(8 * 1024 * 1024).weigher((Asset asset, byte[] bytes) -> bytes.length)
         .expireAfterWrite(2, TimeUnit.MINUTES).build();
 
+    static void invalidate() { images.invalidateAll(); }
+
     record Asset(String issuer, Type type, URI uri, boolean slim) {
         byte[] pixels() throws Exception {
             return images.get(this, () -> {
                 byte[] data = fetch(uri, 1024 * 1024);
-                if (!validPngHeader(data, type)) throw new IOException("Invalid player texture");
+                if (!validImage(data, type)) throw new IOException("Invalid player texture");
                 return data;
             });
         }
@@ -105,6 +108,16 @@ final class ProviderTextures {
         }
         return "https".equalsIgnoreCase(uri.getScheme()) && (uri.getPort() == -1 || uri.getPort() == 443
             || (host.equals(root.getHost()) && uri.getPort() == root.getPort()));
+    }
+
+    static boolean validImage(byte[] data, Type type) {
+        if (type == Type.CAPE && data.length >= 10
+            && GifUtil.isGif(data)) {
+            var header = ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int width = Short.toUnsignedInt(header.getShort(6)), height = Short.toUnsignedInt(header.getShort(8));
+            return width >= 64 && width <= 1280 && width == 2 * height;
+        }
+        return validPngHeader(data, type);
     }
 
     static boolean validPngHeader(byte[] data, Type type) {

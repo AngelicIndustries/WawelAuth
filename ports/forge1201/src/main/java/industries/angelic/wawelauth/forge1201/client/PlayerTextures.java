@@ -1,6 +1,9 @@
 package industries.angelic.wawelauth.forge1201.client;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -10,8 +13,11 @@ import com.mojang.authlib.minecraft.MinecraftProfileTexture;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
+import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 import industries.angelic.wawelauth.forge1201.ServerProfile;
 import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.client.render.animatedcape.CapeAnimation;
+import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -52,7 +58,7 @@ public final class PlayerTextures {
             try {
                 for (var asset : ProviderTextures.resolve(issuer, id, original, property)) {
                     try {
-                        byte[] data = asset.pixels();
+                        var data = decode(asset.type(), asset.pixels());
                         mc.execute(() -> {
                             if (connection == mc.getConnection() && connection.getPlayerInfo(id) == player) {
                                 var location = upload(mc, asset.type(), data);
@@ -74,10 +80,34 @@ public final class PlayerTextures {
         return true;
     }
 
-    static ResourceLocation upload(Minecraft mc, Type type, byte[] data) {
+    record Image(byte[] data, CapeAnimation.DecodedGif frames) {}
+
+    static Image read(Type type, Path path) throws IOException {
+        if (!Files.isRegularFile(path)) throw new IOException("Missing image");
+        try (var stream = Files.newInputStream(path)) {
+            int max = 16 * 1024 * 1024;
+            byte[] data = stream.readNBytes(max + 1);
+            if (data.length > max) throw new IOException("Image exceeds 16 MiB");
+            return decode(type, data);
+        }
+    }
+
+    static Image decode(Type type, byte[] data) throws IOException {
+        if (!ProviderTextures.validImage(data, type)) throw new IOException("Unsupported image format or dimensions");
+        if (type == Type.CAPE && (GifUtil.isGif(data) || ApngUtil.isAnimated(data))) {
+            var frames = CapeAnimation.decodeAnimated(data);
+            if (frames == null) throw new IOException("Invalid animated cape");
+            return new Image(data, frames);
+        }
+        return new Image(data, null);
+    }
+
+    static ResourceLocation upload(Minecraft mc, Type type, Image source) {
+        if (source.frames() != null)
+            return mc.getTextureManager().register("wawelauth/cape", new CapeTexture(source.frames()));
         NativeImage image = null;
         try {
-            image = NativeImage.read(new ByteArrayInputStream(data));
+            image = NativeImage.read(new ByteArrayInputStream(source.data()));
             if (type == Type.SKIN) {
                 // Use Minecraft's own legacy arm conversion and transparency rules.
                 var processor = new HttpTexture(null, "", DefaultPlayerSkin.getDefaultSkin(), true, null);

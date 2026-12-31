@@ -30,7 +30,7 @@ public final class AnimatedCapeLoader {
     /** After a cape's bytes arrive, on the downloading thread. */
     public static void animateIfApng(ResourceLocation location, byte[] bytes) {
         if (location == null || !ApngUtil.isAnimated(bytes)) return;
-        AnimatedCapeTexture.DecodedGif decoded = AnimatedCapeTexture.decodeApng(bytes);
+        CapeAnimation.DecodedGif decoded = CapeAnimation.decodeApng(bytes);
         if (decoded == null) return;
         Minecraft.getMinecraft()
             .func_152344_a(() -> { // Minecraft.addScheduledTask

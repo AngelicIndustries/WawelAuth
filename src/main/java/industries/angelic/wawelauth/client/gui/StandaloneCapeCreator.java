@@ -1,12 +1,8 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
+import static industries.angelic.wawelauth.client.gui.CapeEditor.*;
+
 import java.util.Locale;
-import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
@@ -16,39 +12,28 @@ import net.minecraft.util.ResourceLocation;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.client.capecreator.CapeCreator;
 import industries.angelic.wawelauth.client.capecreator.CapeExport;
 import industries.angelic.wawelauth.client.capecreator.CapePreviewTexture;
-import industries.angelic.wawelauth.client.capecreator.CapeSource;
 import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTracker;
-import industries.angelic.wawelauth.wawelclient.CapeUploadInfo;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
-import industries.angelic.wawelauth.wawelcore.data.TextureType;
 
 /** Edit and export a cape even if there is no selected account. */
 final class StandaloneCapeCreator extends GuiScreen {
 
-    private static final String KEY = "wawelauth.gui.cape_creator.";
-    private static final int CLOSE = 0, IMAGE = 1, BACKGROUND = 2, COLOR = 3, CLEAR = 4, ELYTRA = 5, APNG = 6, GIF = 7,
-        SAVE = 8, APPLY = 9, PREVIEW_MODE = 10;
-    private static final int HEIGHT = 212, PAD = 9, STEP = 23, PREVIEW = 218;
     private final StandaloneBackdrop backdrop;
     private final ClientProvider provider;
     private final ClientAccount account;
     private final Runnable back;
-    private final CapeCreator creator = new CapeCreator();
+    private final CapeEditor editor;
+    private final CapeCreator creator;
     private final CapePreviewTexture previewTexture = new CapePreviewTexture();
-    private CapeUploadInfo uploadInfo;
-    private CapeExport.Format saveFormat = CapeExport.Format.APNG;
-    private File lastDirectory;
-    private String status = "";
-    private boolean busy, previewRunning, previewDirty, closed, started, dragging, openingColor;
+    private boolean started, dragging, openingColor;
     private GuiButton previewMode;
     private final StandaloneManagerPreview playerPreview = new StandaloneManagerPreview();
     private int x, y, inner;
@@ -59,6 +44,30 @@ final class StandaloneCapeCreator extends GuiScreen {
         this.provider = provider;
         this.account = account;
         this.back = back;
+        WawelClient client = WawelClient.instance();
+        editor = new CapeEditor(
+            client.getAccountManager(),
+            client.getDataDir(),
+            account,
+            Minecraft.getMinecraft()::func_152344_a,
+            () -> Minecraft.getMinecraft().currentScreen == this,
+            () -> account != null && client == WawelClient.instance()
+                && ManagerPanel.sameAccount(
+                    account,
+                    client.getAccountManager()
+                        .getAccount(account.getId()))
+                && StandaloneManagerSelection.sameProvider(
+                    provider,
+                    client.getProviderRegistry()
+                        .getProvider(provider.getName())),
+            previewTexture::show,
+            () -> {
+                client.getTextureResolver()
+                    .invalidate(account.getProfileUuid());
+                if (!industries.angelic.wawelauth.wawelclient.BuiltinProviders
+                    .isOfflineProvider(account.getProviderName())) AnimatedCapeTracker.remove(account.getProfileUuid());
+            });
+        creator = editor.creator;
     }
 
     @Override
@@ -68,7 +77,7 @@ final class StandaloneCapeCreator extends GuiScreen {
         x = (width - inner) / 2;
         y = (height - HEIGHT) / 2 + 27;
         dragging = false;
-        closed = false;
+        editor.closed = false;
         image = button(IMAGE, 62, 0, 52, GuiText.tr(KEY + "choose"));
         background = button(BACKGROUND, 62, STEP, 52, GuiText.tr(KEY + "choose"));
         clear = button(CLEAR, 194, STEP, 16, "x");
@@ -144,10 +153,10 @@ final class StandaloneCapeCreator extends GuiScreen {
                 GuiText.tr(KEY + "upload"),
                 ButtonStyle.NORMAL));
         if (!started) {
-            probeUpload();
+            editor.probeUpload();
             started = true;
         }
-        if (previewTexture.getLocation() == null) requestPreview();
+        if (previewTexture.getLocation() == null) editor.requestPreview();
         updateButtons();
     }
 
@@ -158,13 +167,13 @@ final class StandaloneCapeCreator extends GuiScreen {
     }
 
     private void updateButtons() {
-        image.enabled = background.enabled = !busy;
+        image.enabled = background.enabled = !editor.busy;
         clear.visible = creator.getBackgroundName() != null;
-        apng.selected = saveFormat == CapeExport.Format.APNG;
+        apng.selected = editor.saveFormat == CapeExport.Format.APNG;
         gif.selected = !apng.selected;
-        save.enabled = apply.enabled = canExport();
-        apply.visible = uploadInfo != null && uploadInfo.isAllowed();
-        if (apply.visible) apply.displayString = GuiText.tr(KEY + (uploadInfo.isOffline() ? "set" : "upload"));
+        save.enabled = apply.enabled = editor.canExport();
+        apply.visible = editor.uploadInfo != null && editor.uploadInfo.isAllowed();
+        if (apply.visible) apply.displayString = GuiText.tr(KEY + (editor.uploadInfo.isOffline() ? "set" : "upload"));
         save.xPosition = x + inner - (apply.visible ? 240 : 150);
     }
 
@@ -174,7 +183,7 @@ final class StandaloneCapeCreator extends GuiScreen {
     }
 
     void releasePreview() {
-        closed = true;
+        editor.closed = true;
         previewTexture.delete();
     }
 
@@ -185,41 +194,41 @@ final class StandaloneCapeCreator extends GuiScreen {
                 back.run();
                 break;
             case IMAGE:
-                chooseImage();
+                editor.chooseImage();
                 break;
             case BACKGROUND:
-                chooseBackground();
+                editor.chooseBackground();
                 break;
             case COLOR:
                 openingColor = true;
                 try {
-                    mc.displayGuiScreen(new StandaloneCapeColorPicker(this, creator.getColor(), this::colorPicked));
+                    mc.displayGuiScreen(new StandaloneCapeColorPicker(this, creator.getColor(), editor::colorPicked));
                 } finally {
                     openingColor = false;
                 }
                 break;
             case CLEAR:
                 creator.clearBackground();
-                requestPreview();
+                editor.requestPreview();
                 break;
             case ELYTRA:
                 creator.setOnElytra(!creator.isOnElytra());
-                requestPreview();
+                editor.requestPreview();
                 break;
             case APNG:
-                saveFormat = CapeExport.Format.APNG;
+                editor.saveFormat = CapeExport.Format.APNG;
                 break;
             case GIF:
-                saveFormat = CapeExport.Format.GIF;
+                editor.saveFormat = CapeExport.Format.GIF;
                 break;
             case PREVIEW_MODE:
                 playerPreview.cycle();
                 break;
             case SAVE:
-                if (canExport()) save();
+                if (editor.canExport()) editor.save();
                 break;
             case APPLY:
-                if (canExport()) upload();
+                if (editor.canExport()) editor.upload();
                 break;
         }
     }
@@ -232,17 +241,8 @@ final class StandaloneCapeCreator extends GuiScreen {
     @Override
     protected void mouseClicked(int mx, int my, int button) {
         dragging = button == 0 && mx >= x + 62 && mx < x + 154 && my >= y + 69 && my < y + 85;
-        if (dragging) scale(mx);
+        if (dragging) editor.scale(mx - x);
         else super.mouseClicked(mx, my, button);
-    }
-
-    private void scale(int mx) {
-        float fraction = Math.max(0, Math.min(1, (mx - x - 64) / 88f));
-        int scale = CapeCreator.MIN_SCALE + Math.round(fraction * (CapeCreator.MAX_SCALE - CapeCreator.MIN_SCALE));
-        if (scale != creator.getScale()) {
-            creator.setScale(scale);
-            requestPreview();
-        }
     }
 
     private void label(String key, int row) {
@@ -262,7 +262,7 @@ final class StandaloneCapeCreator extends GuiScreen {
     public void drawScreen(int mx, int my, float ticks) {
         backdrop.draw(this);
         PopupFrame.draw(x - PAD, y - 27, inner + 2 * PAD, HEIGHT);
-        if (dragging && Mouse.isButtonDown(0)) scale(mx);
+        if (dragging && Mouse.isButtonDown(0)) editor.scale(mx - x);
         else dragging = false;
         updateButtons();
         fontRendererObj.drawString(GuiText.tr(KEY + "title"), x, y - 15, PopupFrame.THEME_LIGHTER);
@@ -288,7 +288,7 @@ final class StandaloneCapeCreator extends GuiScreen {
                 88f * (creator.getScale() - CapeCreator.MIN_SCALE) / (CapeCreator.MAX_SCALE - CapeCreator.MIN_SCALE));
         drawRect(knob, y + 71, knob + 4, y + 83, 0xFFFFFFFF);
         small(CapeCreator.sizeLabel(creator.getScale()), x + 160, y + 74, 50);
-        small(statusLine(), x, y + 140, inner);
+        small(editor.statusLine(), x, y + 140, inner);
         drawPreview(mx, my);
         super.drawScreen(mx, my, ticks);
         String tooltip = null;
@@ -298,7 +298,7 @@ final class StandaloneCapeCreator extends GuiScreen {
                 .translationKey());
         else if (apng.mousePressed(mc, mx, my)) tooltip = GuiText.tr(KEY + "format_apng");
         else if (gif.mousePressed(mc, mx, my)) tooltip = GuiText.tr(KEY + "format_gif");
-        else if (mx >= x && mx < x + inner && my >= y + 138 && my < y + 148) tooltip = statusLine();
+        else if (mx >= x && mx < x + inner && my >= y + 138 && my < y + 148) tooltip = editor.statusLine();
         else if (mx >= x + 118 && mx < x + 210 && my >= y && my < y + 16) tooltip = source;
         else if (mx >= x + 118 && mx < x + 192 && my >= y + STEP && my < y + STEP + 16) tooltip = backgroundName;
         if (tooltip != null && !tooltip.isEmpty()) drawHoveringText(
@@ -334,296 +334,4 @@ final class StandaloneCapeCreator extends GuiScreen {
             my);
     }
 
-    /** Makes the preview again; while one is being made, the next waits for it, so dragging stays smooth. */
-    private void requestPreview() {
-        if (closed) return;
-        if (previewRunning) {
-            previewDirty = true;
-            return;
-        }
-        previewRunning = true;
-        previewDirty = false;
-        CapeCreator.Snapshot snapshot = creator.snapshot();
-        runInBackground(() -> {
-            CapeCreator.PreviewFrames frames = snapshot.preview();
-            onClientThread(() -> {
-                previewRunning = false;
-                if (closed) return;
-                if (previewDirty) requestPreview();
-                else previewTexture.show(frames);
-            });
-        }, () -> previewRunning = false);
-    }
-
-    private void colorPicked(int rgb) {
-        if ((rgb & 0xFFFFFF) == creator.getColor()) return;
-        creator.setColor(rgb);
-        requestPreview();
-    }
-
-    // -- Files --
-
-    private void chooseImage() {
-        pick(true, file -> {
-            CapeSource source = CapeCreator.loadImage(file);
-            onClientThread(() -> {
-                creator.setImage(source, file.getName());
-                status = source.animated()
-                    ? GuiText.tr("wawelauth.gui.cape_creator.loaded_animated", source.frameCount())
-                    : GuiText.tr("wawelauth.gui.cape_creator.loaded_still");
-                requestPreview();
-            });
-        });
-    }
-
-    private void chooseBackground() {
-        pick(false, file -> {
-            java.awt.image.BufferedImage background = CapeCreator.loadBackground(file);
-            onClientThread(() -> {
-                creator.setBackground(background, file.getName());
-                requestPreview();
-            });
-        });
-    }
-
-    private interface FileTask {
-
-        void run(File file) throws IOException;
-    }
-
-    private void pick(boolean artwork, FileTask task) {
-        String title = GuiText.tr(KEY + (artwork ? "pick_image" : "pick_background"));
-        File directory = lastDirectory;
-        TextureFileDialogs.show(this, () -> TextureFileDialogs.pickArtwork(title, directory, !artwork), file -> {
-            lastDirectory = file.getParentFile();
-            busy = true;
-            runInBackground(() -> {
-                try {
-                    task.run(file);
-                    onClientThread(() -> busy = false);
-                } catch (IOException | RuntimeException e) {
-                    onClientThread(() -> {
-                        busy = false;
-                        status = GuiText.tr(KEY + "load_failed", file.getName(), message(e));
-                    });
-                }
-            }, () -> busy = false);
-        }, error -> status = error);
-    }
-
-    private void save() {
-        CapeCreator.Snapshot snapshot = creator.snapshot();
-        CapeExport.Format format = saveFormat;
-        String extension = creator.isAnimated() && format == CapeExport.Format.GIF ? "gif" : "png";
-        String title = GuiText.tr(KEY + "save_title");
-        String suggested = baseName(creator.getImageName()) + "-cape." + extension;
-        File directory = lastDirectory;
-        TextureFileDialogs
-            .show(this, () -> TextureFileDialogs.pickSaveFile(title, directory, suggested, extension), file -> {
-                lastDirectory = file.getParentFile();
-                busy = true;
-                runInBackground(() -> {
-                    try {
-                        CapeExport export = snapshot.export(this::reportProgress, format);
-                        StandaloneManagerTexture.saveNew(file, export.getData());
-                        onClientThread(() -> {
-                            busy = false;
-                            status = GuiText.tr(KEY + "saved", file.getAbsolutePath(), size(export));
-                        });
-                    } catch (IOException | RuntimeException e) {
-                        onClientThread(() -> {
-                            busy = false;
-                            status = GuiText.tr(KEY + "save_failed", message(e));
-                        });
-                    }
-                }, () -> busy = false);
-            }, error -> status = error);
-    }
-
-    // -- Upload --
-
-    private void probeUpload() {
-        WawelClient client = WawelClient.instance();
-        if (account == null || client == null) return;
-        client.getAccountManager()
-            .probeCapeUpload(account.getId())
-            .thenAccept(info -> onClientThread(() -> uploadInfo = info));
-    }
-
-    private boolean canExport() {
-        return creator.hasImage() && !busy;
-    }
-
-    /** What keeps the cape from this server, or null when it fits. Checked again after the file is made. */
-    private String limitProblem(CapeUploadInfo info, int width, int height, int frames, boolean animated, int bytes) {
-        if (info.isOffline()) return null;
-        if (width > info.getMaxCapeWidth() || height > info.getMaxCapeHeight()) {
-            return GuiText.tr("wawelauth.gui.cape_creator.too_big", info.getMaxCapeWidth(), info.getMaxCapeHeight());
-        }
-        if (animated && !info.allowsAnimatedCapes()) {
-            return GuiText.tr("wawelauth.gui.cape_creator.no_animated");
-        }
-        if (animated && frames > info.getMaxFrames()) {
-            return GuiText.tr("wawelauth.gui.cape_creator.too_many_frames", info.getMaxFrames());
-        }
-        int maxBytes = animated ? info.getMaxAnimatedBytes() : info.getMaxFileSizeBytes();
-        if (bytes > maxBytes) {
-            return GuiText.tr("wawelauth.gui.cape_creator.file_too_big", megabytes(bytes), megabytes(maxBytes));
-        }
-        return null;
-    }
-
-    /** The last thing that happened, or else why this account gets no Upload button. */
-    private String statusLine() {
-        if (status != null && !status.isEmpty()) return status;
-        CapeUploadInfo info = uploadInfo;
-        return info != null && !info.isAllowed() && info.getReason() != null ? GuiText.tr(info.getReason()) : "";
-    }
-
-    private void upload() {
-        CapeUploadInfo info = uploadInfo;
-        WawelClient client = WawelClient.instance();
-        if (info == null || !info.isAllowed() || account == null || client == null) return;
-        String problem = limitProblem(
-            info,
-            CapeCreator.width(creator.getScale()),
-            CapeCreator.height(creator.getScale()),
-            creator.getFrameCount(),
-            creator.isAnimated(),
-            0);
-        if (problem != null) {
-            status = problem;
-            return;
-        }
-        CapeCreator.Snapshot snapshot = creator.snapshot();
-        long accountId = account.getId();
-        UUID profileId = account.getProfileUuid();
-        busy = true;
-        runInBackground(() -> {
-            CapeExport export = snapshot
-                .export(this::reportProgress, info.takesApng() ? CapeExport.Format.APNG : CapeExport.Format.GIF);
-            String afterExport = limitProblem(
-                info,
-                export.getWidth(),
-                export.getHeight(),
-                export.getFrameCount(),
-                export.isAnimated(),
-                export.getData().length);
-            if (afterExport != null) {
-                onClientThread(() -> {
-                    busy = false;
-                    status = afterExport;
-                });
-                return;
-            }
-            File file = writeCape(client, info, profileId, export);
-            onClientThread(() -> status = GuiText.tr(KEY + "uploading"));
-            CompletableFuture<String> upload;
-            try {
-                upload = client.getAccountManager()
-                    .uploadTexture(accountId, TextureType.CAPE, file, false);
-            } catch (RuntimeException | LinkageError e) {
-                if (!info.isOffline()) file.delete();
-                throw e;
-            }
-            upload.whenComplete((result, error) -> {
-                if (!info.isOffline()) file.delete();
-                else if (error == null) {
-                    // Only retire the previous format once the account points at its new file.
-                    String alternate = export.extension()
-                        .equals("gif") ? ".png" : ".gif";
-                    new File(file.getParentFile(), baseName(file.getName()) + alternate).delete();
-                }
-                onClientThread(() -> {
-                    busy = false;
-                    if (error != null) {
-                        Throwable cause = error.getCause() != null ? error.getCause() : error;
-                        status = GuiText.tr("wawelauth.gui.cape_creator.upload_failed", message(cause));
-                        return;
-                    }
-                    status = GuiText.tr(
-                        info.isOffline() ? "wawelauth.gui.cape_creator.set_done"
-                            : "wawelauth.gui.cape_creator.upload_done");
-                    client.getTextureResolver()
-                        .invalidate(profileId);
-                    if (!info.isOffline()) AnimatedCapeTracker.remove(profileId);
-                });
-            });
-        }, () -> busy = false);
-    }
-
-    /** Stage a complete file before replacing an offline account's current cape. */
-    private static File writeCape(WawelClient client, CapeUploadInfo info, UUID profileId, CapeExport export)
-        throws IOException {
-        File directory = info.isOffline() ? new File(client.getDataDir(), "offline-capes") : null;
-        if (directory != null) Files.createDirectories(directory.toPath());
-        String suffix = "." + export.extension();
-        File staged = File.createTempFile("wawelauth-cape-", suffix, directory);
-        try {
-            Files.write(staged.toPath(), export.getData());
-            if (!info.isOffline()) return staged;
-            File target = new File(directory, (profileId == null ? "cape" : profileId.toString()) + suffix);
-            Files.move(staged.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            return target;
-        } catch (IOException | RuntimeException e) {
-            staged.delete();
-            throw e;
-        }
-    }
-
-    // -- Threads --
-
-    private interface Work {
-
-        void run() throws Exception;
-    }
-
-    private void runInBackground(Work work, Runnable onFailure) {
-        try {
-            CompletableFuture.runAsync(() -> {
-                try {
-                    work.run();
-                } catch (Exception | LinkageError e) {
-                    WawelAuth.LOG.warn("Cape creator failed: {}", e.toString());
-                    onClientThread(() -> {
-                        onFailure.run();
-                        status = GuiText.tr("wawelauth.gui.cape_creator.failed", message(e));
-                    });
-                }
-            });
-        } catch (java.util.concurrent.RejectedExecutionException e) {
-            onFailure.run();
-        }
-    }
-
-    private void reportProgress(int done, int total) {
-        if (total > 1) {
-            onClientThread(() -> status = GuiText.tr("wawelauth.gui.cape_creator.writing", done, total));
-        }
-    }
-
-    private static void onClientThread(Runnable action) {
-        Minecraft.getMinecraft()
-            .func_152344_a(action); // Minecraft.addScheduledTask
-    }
-
-    private static String message(Throwable e) {
-        return e.getMessage() != null ? e.getMessage()
-            : e.getClass()
-                .getSimpleName();
-    }
-
-    private static String baseName(String name) {
-        if (name == null || name.isEmpty()) return "cape";
-        int dot = name.lastIndexOf('.');
-        return dot > 0 ? name.substring(0, dot) : name;
-    }
-
-    private static String size(CapeExport export) {
-        return export.getWidth() + "x" + export.getHeight() + ", " + megabytes(export.getData().length);
-    }
-
-    private static String megabytes(int bytes) {
-        return String.format(Locale.ROOT, "%.2f MB", bytes / 1048576.0);
-    }
 }

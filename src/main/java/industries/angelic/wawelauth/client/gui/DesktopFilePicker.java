@@ -16,7 +16,7 @@ import java.util.Locale;
  * Desktop parts adapted from AngelLib FileUtil (2157406, LGPL-3.0, 2026-12-30).
  * Open and Save share dispatch, native buffer lifetime and cancellation handling.
  */
-final class DesktopFilePicker implements TextureFileDialogs.Backend {
+public final class DesktopFilePicker implements TextureFileDialogs.Backend {
 
     static boolean isAndroidLauncher() {
         try {
@@ -29,7 +29,7 @@ final class DesktopFilePicker implements TextureFileDialogs.Backend {
         }
     }
 
-    static void openFolder(File directory) {
+    public static void openFolder(File directory) {
         if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) return;
         String url = directory.toURI()
             .toASCIIString();
@@ -58,7 +58,8 @@ final class DesktopFilePicker implements TextureFileDialogs.Backend {
                 if (!Boolean.FALSE.equals(result)) return;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
         }
-        industries.angelic.wawelauth.WawelAuth.LOG.warn("Could not open the configuration directory");
+        industries.angelic.wawelauth.wawelclient.platform.ClientPlatform
+            .debug("Could not open the configuration directory");
     }
 
     @Override

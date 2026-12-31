@@ -40,6 +40,7 @@ import industries.angelic.wawelauth.client.render.LocalTextureLoader;
 import industries.angelic.wawelauth.client.render.ModernRenderers;
 import industries.angelic.wawelauth.client.render.SkinTextureState;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTexture;
+import industries.angelic.wawelauth.client.render.animatedcape.CapeAnimation;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.SessionBridge;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -583,7 +584,7 @@ public class WawelTextureResolver {
     private Supplier<ResourceLocation> prepareOfflineCape(TextureEntry entry, ResourceLocation location, File file)
         throws IOException {
         byte[] data = Files.readAllBytes(file.toPath());
-        AnimatedCapeTexture.DecodedGif frames = AnimatedCapeTexture.decodeAnimated(data);
+        CapeAnimation.DecodedGif frames = CapeAnimation.decodeAnimated(data);
         if (frames == null) {
             BufferedImage still = ImageIO.read(new ByteArrayInputStream(data));
             if (still == null) throw new IOException("Failed to decode offline cape");

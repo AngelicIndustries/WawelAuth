@@ -39,18 +39,8 @@ import industries.angelic.wawelauth.wawelcore.data.TextureType;
 final class StandaloneAccountManagerScreen extends GuiScreen {
 
     private static final ResourceLocation MENU_ICON = new ResourceLocation("wawelauth", "textures/gui/menu.png");
-    private static final ResourceLocation SKIN_MODEL = new ResourceLocation(
-        "wawelauth",
-        "textures/player_model_wide.png");
-    private static final ResourceLocation RESET_CAPE = new ResourceLocation(
-        "wawelauth",
-        "textures/player_model_wide_cape_grey.png");
     private static final ResourceLocation GEAR = new ResourceLocation("wawelauth", "textures/gui/gears-sodium.png");
     private static final ResourceLocation LOGO = new ResourceLocation("wawelauth", "textures/gui/logo_2_outline.png");
-    private static final ResourceLocation MODEL = new ResourceLocation(
-        "wawelauth",
-        "textures/player_model_wide_cape.png");
-
     private final GuiScreen parent;
     private final AccountActionQuery actions = new AccountActionQuery();
     private final WawelClient client = WawelClient.instance();
@@ -133,7 +123,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
     }
 
     private int allowedTextures() {
-        return StandaloneTextureScreen.allowedActions(selection.provider, selection.account);
+        return TextureEditor.allowedActions(client.getAccountManager(), selection.provider, selection.account);
     }
 
     private void rebuild() {
@@ -162,8 +152,6 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
         buttonList
             .add(new Icon(MENU, panel.detailsX + 3, panel.previewBottom - 19, ACTION, MANAGER + "menu", MENU_ICON));
         if (selection.account == null) return;
-        boolean offline = panel.offline();
-        int x, y;
         buttonList.add(
             new Icon(
                 TOGGLE_CAPE,
@@ -173,19 +161,15 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 playerPreview.mode()
                     .translationKey(),
                 playerPreview.icon()));
-        x = panel.detailsX;
-        y = panel.accountsY + 19 + (offline ? 0 : 10);
-        for (int id = SET_SKIN; id <= REMOVE_CAPE; id++) {
-            if ((textureActions & (1 << (id - SET_SKIN))) == 0) continue;
-            String key = switch (id) {
-                case SET_SKIN -> offline ? "offline_set_skin_title" : "upload_skin_title";
-                case SET_CAPE -> offline ? "offline_set_cape_title" : "upload_cape_title";
-                case RESET_SKIN -> "reset_skin";
-                default -> "remove_cape";
-            };
-            ResourceLocation image = id == SET_CAPE ? MODEL : id == REMOVE_CAPE ? RESET_CAPE : SKIN_MODEL;
-            buttonList.add(new Icon(id, x, y, 24, MANAGER + key, image));
-            x += 29;
+        for (TextureEditor.Action action : TextureEditor.actions(panel, textureActions)) {
+            buttonList.add(
+                new Icon(
+                    action.id,
+                    action.x,
+                    action.y,
+                    24,
+                    action.key,
+                    new ResourceLocation("wawelauth", action.image)));
         }
     }
 
@@ -523,11 +507,16 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
             boolean skin = id == SET_SKIN;
             String title = GuiText.tr(MANAGER + "select_texture_image", GuiText.tr(MANAGER + (skin ? "skin" : "cape")));
             File directory = textureDirectory;
-            TextureFileDialogs.show(this, () -> TextureFileDialogs.pickTexture(title, directory, skin), file -> {
-                if (subject != selection.account) return;
-                textureDirectory = file.getParentFile();
-                editor.selected(skin ? TextureType.SKIN : TextureType.CAPE, file);
-            }, this::textureStatus);
+            TextureFileDialogs.show(
+                mc::func_152344_a,
+                () -> mc.currentScreen == this,
+                () -> TextureFileDialogs.pickTexture(title, directory, skin),
+                file -> {
+                    if (subject != selection.account) return;
+                    textureDirectory = file.getParentFile();
+                    editor.selected(skin ? TextureType.SKIN : TextureType.CAPE, file);
+                },
+                this::textureStatus);
         } else if (id == TOGGLE_CAPE) {
             playerPreview.cycle();
             rebuild();

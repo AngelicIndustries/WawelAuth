@@ -2,16 +2,17 @@ package industries.angelic.wawelauth.client.gui;
 
 import java.io.File;
 import java.util.Locale;
+import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiScreen;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
 /**
  * Shared by the account manager and cape creator. Adapted from AngelLib FileUtil (2157406, LGPL-3.0, 2026-12-30).
  */
-final class TextureFileDialogs {
+public final class TextureFileDialogs {
 
     interface Backend {
 
@@ -84,11 +85,11 @@ final class TextureFileDialogs {
         return new File(".");
     }
 
-    static FilePickerResult pickTexture(String title, File directory, boolean skin) {
+    public static FilePickerResult pickTexture(String title, File directory, boolean skin) {
         return skin ? pickFile(title, directory, "png") : pickFile(title, directory, "png", "gif");
     }
 
-    static FilePickerResult pickArtwork(String title, File directory, boolean background) {
+    public static FilePickerResult pickArtwork(String title, File directory, boolean background) {
         return background ? pickFile(title, directory, "png") : pickFile(title, directory, "gif", "png", "jpg", "jpeg");
     }
 
@@ -96,7 +97,7 @@ final class TextureFileDialogs {
         return choose(title, directory, null, extensions);
     }
 
-    static FilePickerResult pickSaveFile(String title, File directory, String name, String extension) {
+    public static FilePickerResult pickSaveFile(String title, File directory, String name, String extension) {
         return choose(title, directory, name, new String[] { extension });
     }
 
@@ -109,9 +110,10 @@ final class TextureFileDialogs {
                 extensions);
             if (file == null) return FilePickerResult.cancelled();
             if (saveName == null) {
-                if (!file.isFile()) return FilePickerResult.error(GuiText.tr("wawelauth.gui.file_picker.not_a_file"));
+                if (!file.isFile())
+                    return FilePickerResult.error(ClientPlatform.tr("wawelauth.gui.file_picker.not_a_file"));
                 if (!file.canRead())
-                    return FilePickerResult.error(GuiText.tr("wawelauth.gui.file_picker.not_readable"));
+                    return FilePickerResult.error(ClientPlatform.tr("wawelauth.gui.file_picker.not_readable"));
             }
             String lower = file.getName()
                 .toLowerCase(Locale.ROOT);
@@ -120,32 +122,31 @@ final class TextureFileDialogs {
             }
             if (saveName != null)
                 return FilePickerResult.selected(new File(file.getParentFile(), file.getName() + "." + extensions[0]));
-            return FilePickerResult
-                .error(GuiText.tr("wawelauth.gui.file_picker.unsupported_type", "." + String.join(", .", extensions)));
+            return FilePickerResult.error(
+                ClientPlatform.tr("wawelauth.gui.file_picker.unsupported_type", "." + String.join(", .", extensions)));
         } catch (UnsupportedOperationException e) {
-            return FilePickerResult.unavailable(GuiText.tr("wawelauth.gui.file_picker.unavailable"));
+            return FilePickerResult.unavailable(ClientPlatform.tr("wawelauth.gui.file_picker.unavailable"));
         } catch (InterruptedException e) {
             Thread.currentThread()
                 .interrupt();
-            return FilePickerResult.error(GuiText.tr("wawelauth.gui.file_picker.interrupted"));
+            return FilePickerResult.error(ClientPlatform.tr("wawelauth.gui.file_picker.interrupted"));
         } catch (Exception | LinkageError e) {
             String detail = e.getMessage() == null ? e.getClass()
                 .getSimpleName() : e.getMessage();
-            return FilePickerResult.error(GuiText.tr("wawelauth.gui.common.failed_message", detail));
+            return FilePickerResult.error(ClientPlatform.tr("wawelauth.gui.common.failed_message", detail));
         }
     }
 
     /** Standalone screens stay in place during the native dialog. Only the owning screen can use the result. */
-    static void show(GuiScreen owner, Supplier<FilePickerResult> dialog, Consumer<File> selected,
-        Consumer<String> error) {
+    public static void show(Executor ui, BooleanSupplier active, Supplier<FilePickerResult> dialog,
+        Consumer<File> selected, Consumer<String> error) {
         if (showing) return;
         showing = true;
-        Minecraft mc = Minecraft.getMinecraft();
         Thread picker = new Thread(() -> {
             FilePickerResult result = dialog.get();
-            mc.func_152344_a(() -> {
+            ui.execute(() -> {
                 showing = false;
-                if (mc.currentScreen != owner) return;
+                if (!active.getAsBoolean()) return;
                 if (result.status == FilePickerResult.Status.SELECTED) selected.accept(result.file);
                 else if (result.status != FilePickerResult.Status.CANCELLED) error.accept(result.message);
             });

@@ -4,11 +4,19 @@ import static industries.angelic.wawelauth.client.gui.ManagerPanel.*;
 import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 import static net.minecraft.client.resources.language.I18n.get;
 
+import java.io.File;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.function.LongConsumer;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import industries.angelic.wawelauth.client.gui.AccountActionIcon;
 import industries.angelic.wawelauth.client.gui.ManagerPanel;
+import industries.angelic.wawelauth.client.gui.ManagerMenu;
+import industries.angelic.wawelauth.client.gui.TextureEditor;
+import industries.angelic.wawelauth.client.gui.TextureFileDialogs;
+import industries.angelic.wawelauth.client.gui.TextureSave;
+import industries.angelic.wawelauth.wawelcore.data.TextureType;
 import industries.angelic.wawelauth.client.gui.StatusColors;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
@@ -52,9 +60,14 @@ public final class ManagerScreen extends Screen {
     private TrustedProvider destination;
     private boolean loginAvailable;
     private long copiedUntil;
-    private String notice;
+    private String notice, fileStatus;
+    private final TextureSave export = new TextureSave();
+    private ManagerMenu menu;
+    private File directory;
+    private int textureActions;
+    private ClientAccount lastQuery;
 
-    private static ResourceLocation icon(String path) {
+    static ResourceLocation icon(String path) {
         return ResourceLocation.fromNamespaceAndPath("wawelauth", path);
     }
 
@@ -109,6 +122,18 @@ public final class ManagerScreen extends Screen {
 
     private void rebuild() {
         clearWidgets();
+        menu = null;
+        if (lastQuery != panel.account()) {
+            lastQuery = panel.account();
+            fileStatus = null;
+            if (lastQuery != null && lastQuery.getProfileUuid() != null && !panel.offline()
+                && !BuiltinProviders.isMojangProvider(panel.providerName()))
+                store.manager.refreshUploadSupport(panel.accountId());
+        }
+        textureActions = rights();
+        action(MENU, panel.detailsX + 3, panel.previewBottom - 19, ACTION, MANAGER + "menu", "textures/gui/menu.png");
+        for (var item : TextureEditor.actions(panel, textureActions))
+            action(item.id, item.x, item.y, 24, item.key, item.image);
         copiedUntil = 0;
         destination = ClientAccounts.providers().stream().filter(p -> p.name().equals(panel.providerName()))
             .findFirst().orElse(null);
@@ -122,7 +147,7 @@ public final class ManagerScreen extends Screen {
             var image = icon(mode.icon());
             var title = Component.translatable(mode.translationKey());
             var toggle = Button.builder(title, b -> {
-                preview.mode = mode.next(false);
+                preview.cycle();
                 rebuild();
             }).bounds(panel.right - 25, panel.previewBottom - 25, 22, 22).build(builder -> new Button(builder) {
                 @Override public void renderWidget(GuiGraphics g, int x, int y, float tick) {
@@ -133,6 +158,116 @@ public final class ManagerScreen extends Screen {
             toggle.setTooltip(Tooltip.create(title));
             addRenderableWidget(toggle);
         }
+    }
+
+    private int rights() {
+        return TextureEditor.allowedActions(store.manager, panel.provider(), panel.account());
+    }
+
+    @Override public void tick() {
+        if (menu == null && rights() != textureActions) rebuild();
+    }
+
+    boolean current(ManagerPanel subject) {
+        return subject == panel && store == ClientAccounts.store()
+            && subject.current(store.registry.getProvider(subject.providerName()))
+            && subject.currentAccount(store.manager.getAccount(subject.accountId()));
+    }
+
+    private void action(int id, int x, int y, int size, String key, String path) {
+        var title = Component.translatable(key);
+        var image = icon(path);
+        var button = Button.builder(title, b -> activate(id)).bounds(x, y, size, size).build(builder -> new Button(builder) {
+            @Override public void renderWidget(GuiGraphics g, int mx, int my, float tick) {
+                boolean hover = isHovered();
+                g.fill(x, y, x + size, y + size, hover ? BUTTON_HOVER : BUTTON_IDLE);
+                if (id == MENU) g.blit(image, x + 2, y + 2, 0, 0, 12, 12, 12, 12);
+                else {
+                    float tint = hover ? 1f : .72f;
+                    RenderSystem.setShaderColor(tint, tint, tint, 1);
+                    g.blit(image, x + 8, y + 4, 0, 0, 8, 16, 8, 16);
+                    if (id >= RESET_SKIN) {
+                        RenderSystem.setShaderColor(1, .25f, .25f, .65f);
+                        RenderSystem.enableBlend();
+                        g.blit(image, x + 8, y + 4, 0, 0, 8, 16, 8, 16);
+                        RenderSystem.disableBlend();
+                    }
+                    RenderSystem.setShaderColor(1, 1, 1, 1);
+                }
+            }
+        });
+        button.setTooltip(Tooltip.create(title));
+        addRenderableWidget(button);
+    }
+
+    private void texture(int id) {
+        ManagerPanel subject = panel;
+        ClientAccount row = panel.account();
+        if (row == null || !current(subject)) {
+            reopen(panel.providerName(), -1);
+            return;
+        }
+        var type = id == SET_SKIN || id == RESET_SKIN ? TextureType.SKIN : TextureType.CAPE;
+        var editor = new TextureScreen(this, subject);
+        if (id >= RESET_SKIN) {
+            editor.reset(type);
+            return;
+        }
+        boolean skin = type == TextureType.SKIN;
+        String title = get(MANAGER + "select_texture_image", get(MANAGER + (skin ? "skin" : "cape")));
+        File start = directory;
+        TextureFileDialogs.show(minecraft, () -> minecraft.screen == this && panel == subject && panel.account() == row,
+            () -> TextureFileDialogs.pickTexture(title, start, skin), file -> {
+                directory = file.getParentFile();
+                if (current(subject)) editor.select(type, file);
+            }, error -> fileStatus = error);
+    }
+
+    @Override public void onFilesDrop(List<Path> files) {
+        if (menu == null && files.size() == 1 && textureActions != 0 && current(panel))
+            new TextureScreen(this, panel).offer(files.get(0).toFile());
+    }
+
+    private Runnable save(boolean skin) {
+        byte[] bytes = preview.source(panel, skin);
+        if (bytes == null) return null;
+        ClientAccount row = panel.account();
+        return () -> export.saveAs(minecraft, () -> bytes, panel.name(), skin ? TextureType.SKIN : TextureType.CAPE,
+            () -> minecraft.screen == this && row == panel.account(), directory, message -> fileStatus = message);
+    }
+
+    private void menu() {
+        menu = new ManagerMenu(width, height, panel.detailsX + 3, panel.previewBottom - 19, font::width,
+            () -> menu = null, () -> Util.getPlatform().openFile(store.dataDir), null,
+            () -> minecraft.setScreen(new CapeScreen(this, panel)), save(true), save(false));
+    }
+
+    private void drawMenu(GuiGraphics g, int mx, int my) {
+        var m = menu;
+        int x = m.x, y = m.y, w = m.width;
+        int selected = m.selected(mx, my);
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 250);
+        g.fill(x, y, x + w, y + m.height, SURFACE);
+        g.renderOutline(x, y, w, m.height, BORDER);
+        int divider = m.top(ManagerMenu.SAVE_START) - 3;
+        g.fill(x + 4, divider, x + w - 4, divider + 1, 0x40ffffff);
+        for (int i = 0; i < m.entries.length; i++) {
+            var entry = m.entries[i];
+            int top = m.top(i);
+            boolean enabled = entry.action != null;
+            if (i == selected && enabled) g.fill(x + 2, top, x + w - 2, top + 16, ManagerMenu.HOVER);
+            g.blit(icon(entry.icon), x + 6, top + 2, 0, 0, 12, 12, 12, 12);
+            if (!enabled) g.fill(x + 6, top + 2, x + 18, top + 14, 0x99000000);
+            g.drawString(font, fit(entry.label, w - 25), x + 23, top + 4, enabled ? TEXT_PRIMARY : TEXT_SECONDARY, false);
+        }
+        g.pose().popPose();
+    }
+
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        if (menu == null) return super.mouseClicked(x, y, button);
+        menu.mouseClicked((int) x, (int) y, button);
+        return true;
     }
 
     private void login(boolean reauth) {
@@ -155,6 +290,8 @@ public final class ManagerScreen extends Screen {
     private void activate(int id) {
         if (panel.select(id)) rebuild();
         else if (id == DONE) onClose();
+        else if (id == MENU) menu();
+        else if (id >= SET_SKIN && id <= REMOVE_CAPE) texture(id);
         else if (id == ADD) minecraft.setScreen(new ProviderScreen(this, null));
         else if (id >= SETTINGS) minecraft.setScreen(new ProviderScreen(this, panel.providerAt(id)));
         else if (id == LOGIN || id == REAUTH) login(id == REAUTH);
@@ -169,12 +306,21 @@ public final class ManagerScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double x, double y, double delta) {
+        if (menu != null) return true;
         if (!panel.scroll((int) x, (int) y, -(int) Math.signum(delta))) return false;
         rebuild();
         return true;
     }
 
     @Override public boolean keyPressed(int key, int scan, int mods) {
+        if (menu != null) {
+            switch (key) {
+                case GLFW.GLFW_KEY_ESCAPE -> menu = null;
+                case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> menu.enter();
+                case GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_DOWN -> menu.move(key == GLFW.GLFW_KEY_UP ? -1 : 1);
+            }
+            return true;
+        }
         Move move = switch (key) {
             case GLFW.GLFW_KEY_TAB -> Move.TAB;
             case GLFW.GLFW_KEY_LEFT -> Move.LEFT;
@@ -249,7 +395,9 @@ public final class ManagerScreen extends Screen {
             }
         }
         notice = null;
-        super.render(g, x, y, tick);
+        if (fileStatus != null) text(g, fit(fileStatus, span), left, panel.bottom - 30, .8f, TEXT_SECONDARY);
+        super.render(g, menu == null ? x : -1, menu == null ? y : -1, tick);
+        if (menu != null) drawMenu(g, x, y);
         if (notice != null) setTooltipForNextRenderPass(Component.literal(notice));
     }
 

@@ -103,6 +103,9 @@ public final class ApngUtil {
         if (header == null) throw new IOException("PNG without a header.");
         int width = readInt(header.data, 0);
         int height = readInt(header.data, 4);
+        if (width <= 0 || height <= 0 || (long) width * height > 16L * 1024 * 1024) {
+            throw new IOException("Invalid APNG canvas size");
+        }
         if (frames.isEmpty()) {
             BufferedImage still = toArgb(ImageIO.read(new ByteArrayInputStream(data)));
             if (still == null) throw new IOException("Unreadable PNG.");
@@ -114,11 +117,18 @@ public final class ApngUtil {
         double scale = Math.min(1.0, Math.min((double) maxWidth / width, (double) maxHeight / height));
         int outWidth = Math.max(1, (int) Math.round(width * scale));
         int outHeight = Math.max(1, (int) Math.round(height * scale));
+        if (frames.size() > 4096 || (long) outWidth * outHeight * frames.size() > 32L * 1024 * 1024)
+            throw new IOException("APNG frame budget exceeded");
         BufferedImage canvas = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         BufferedImage[] images = new BufferedImage[frames.size()];
         int[] delays = new int[frames.size()];
         for (int i = 0; i < frames.size(); i++) {
             Frame frame = frames.get(i);
+            if (frame.width <= 0 || frame.height <= 0
+                || frame.x < 0
+                || frame.y < 0
+                || frame.x > width - frame.width
+                || frame.y > height - frame.height) throw new IOException("APNG frame outside canvas");
             BufferedImage image = decodeFrame(header, shared, frame);
             int dispose = i == 0 && frame.dispose == DISPOSE_PREVIOUS ? DISPOSE_BACKGROUND : frame.dispose;
             BufferedImage saved = dispose == DISPOSE_PREVIOUS ? copy(canvas, frame) : null;

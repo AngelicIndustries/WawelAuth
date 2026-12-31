@@ -143,11 +143,14 @@ public final class ManagerPanel {
 
     /** A confirmation can outlive the selected row in the shared store. */
     public boolean currentAccount(ClientAccount live) {
-        ClientAccount selected = account();
+        return sameAccount(account(), live);
+    }
+
+    public static boolean sameAccount(ClientAccount selected, ClientAccount live) {
         return live != null && selected != null
             && live.getId() == selected.getId()
             && live.getCreatedAt() == selected.getCreatedAt()
-            && Objects.equals(providerName(), live.getProviderName())
+            && Objects.equals(selected.getProviderName(), live.getProviderName())
             && Objects.equals(selected.getUserUuid(), live.getUserUuid())
             && Objects.equals(selected.getProfileUuid(), live.getProfileUuid());
     }

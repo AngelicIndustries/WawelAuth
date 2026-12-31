@@ -5,9 +5,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.StandardOpenOption;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -21,7 +18,6 @@ import net.minecraft.util.ResourceLocation;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.client.render.IProviderAwareSkinManager;
 import industries.angelic.wawelauth.client.render.ProviderThreadDownloadImageData;
-import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTexture;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -34,7 +30,7 @@ final class StandaloneManagerTexture {
     private static final String KEY = "wawelauth.gui.account_manager.";
     private final File file;
     private final BufferedImage image;
-    private boolean busy;
+    private final TextureSave save = new TextureSave();
 
     private StandaloneManagerTexture(File file, BufferedImage image) {
         this.file = file;
@@ -89,61 +85,16 @@ final class StandaloneManagerTexture {
         return out.toByteArray();
     }
 
-    static String suggestedName(String profile, TextureType type, byte[] data) {
-        String name = profile == null || profile.isEmpty() ? "player" : profile.replaceAll("[^A-Za-z0-9_-]", "_");
-        return name + (type == TextureType.SKIN ? "-skin." : "-cape.")
-            + (AnimatedCapeTexture.isGif(data) ? "gif" : "png");
-    }
-
-    static void saveNew(File file, byte[] data) throws IOException {
-        Files.write(file.toPath(), data, StandardOpenOption.CREATE_NEW);
-    }
-
     void saveAs(GuiScreen parent, String name, TextureType type, BooleanSupplier current, File directory,
         Consumer<String> status) {
-        if (busy) return;
-        busy = true;
         Minecraft mc = Minecraft.getMinecraft();
-        CompletableFuture.supplyAsync(() -> {
-            try {
-                return read();
-            } catch (IOException e) {
-                throw new CompletionException(e);
-            }
-        })
-            .whenComplete((bytes, error) -> mc.func_152344_a(() -> {
-                busy = false;
-                if (!current.getAsBoolean() || mc.currentScreen != parent) return;
-                if (error != null) {
-                    status.accept(GuiText.tr(KEY + "texture_save_failed", error.getMessage()));
-                    return;
-                }
-                String suggested = suggestedName(name, type, bytes);
-                String extension = suggested.substring(suggested.lastIndexOf('.') + 1);
-                String title = GuiText.tr(KEY + (type == TextureType.SKIN ? "save_skin_title" : "save_cape_title"));
-                TextureFileDialogs.show(
-                    parent,
-                    () -> TextureFileDialogs.pickSaveFile(title, directory, suggested, extension),
-                    destination -> {
-                        if (!current.getAsBoolean()) return;
-                        busy = true;
-                        CompletableFuture.runAsync(() -> {
-                            try {
-                                saveNew(destination, bytes);
-                            } catch (IOException e) {
-                                throw new CompletionException(e);
-                            }
-                        })
-                            .whenComplete((ignored, failure) -> mc.func_152344_a(() -> {
-                                busy = false;
-                                if (current.getAsBoolean()) status.accept(
-                                    failure == null ? GuiText.tr(KEY + "texture_saved", destination.getAbsolutePath())
-                                        : failure.getCause() instanceof java.nio.file.FileAlreadyExistsException
-                                            ? GuiText.tr(KEY + "file_exists")
-                                            : GuiText.tr(KEY + "texture_save_failed", failure.getMessage()));
-                            }));
-                    },
-                    status);
-            }));
+        save.saveAs(
+            mc::func_152344_a,
+            this::read,
+            name,
+            type,
+            () -> mc.currentScreen == parent && current.getAsBoolean(),
+            directory,
+            status);
     }
 }

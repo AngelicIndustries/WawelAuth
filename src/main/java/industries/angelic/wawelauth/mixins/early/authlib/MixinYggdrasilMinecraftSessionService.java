@@ -30,6 +30,7 @@ import com.mojang.authlib.yggdrasil.response.MinecraftTexturesPayload;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTexture;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTracker;
+import industries.angelic.wawelauth.client.render.animatedcape.CapeAnimation;
 import industries.angelic.wawelauth.compat.authlibinjector.AuthlibInjectorCompat;
 import industries.angelic.wawelauth.compat.elyauthlib.ElyAuthlibCompat;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
@@ -272,7 +273,7 @@ public class MixinYggdrasilMinecraftSessionService {
                     try {
                         // A Wawel Auth server's animated cape: a GIF, or an APNG from newer servers.
                         byte[] capeBytes = wawelauth$downloadBytes(capeUrl, downloadProvider);
-                        return AnimatedCapeTexture.decodeAnimated(capeBytes);
+                        return CapeAnimation.decodeAnimated(capeBytes);
                     } catch (Exception e) {
                         WawelAuth.debug("Failed to download animated cape for " + uuid + ": " + e.getMessage());
                         return null;

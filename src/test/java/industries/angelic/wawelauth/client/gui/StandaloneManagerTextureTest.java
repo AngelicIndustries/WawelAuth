@@ -30,12 +30,12 @@ public class StandaloneManagerTextureTest {
         StandaloneManagerTexture cape = StandaloneManagerTexture.capture(null, account, TextureType.CAPE);
         byte[] data = cape.read();
         Assert.assertArrayEquals(gif, data);
-        String name = StandaloneManagerTexture.suggestedName("jack", TextureType.CAPE, data);
+        String name = TextureSave.suggestedName("jack", TextureType.CAPE, data);
         Assert.assertEquals("jack-cape.gif", name);
         File destination = new File(tmp.getRoot(), name);
-        StandaloneManagerTexture.saveNew(destination, data);
+        TextureSave.saveNew(destination, data);
         try {
-            StandaloneManagerTexture.saveNew(destination, new byte[] { 5 });
+            TextureSave.saveNew(destination, new byte[] { 5 });
             Assert.fail("An existing file must not be replaced");
         } catch (FileAlreadyExistsException expected) {
             Assert.assertArrayEquals(gif, Files.readAllBytes(destination.toPath()));
@@ -45,8 +45,8 @@ public class StandaloneManagerTextureTest {
     @Test
     public void suggestionsAlwaysStayInTheSelectedFolder() {
         byte[] data = { 0, 1, 2 };
-        Assert.assertEquals("player-skin.png", StandaloneManagerTexture.suggestedName(null, TextureType.SKIN, data));
-        String name = StandaloneManagerTexture.suggestedName("../other\\player", TextureType.CAPE, data);
+        Assert.assertEquals("player-skin.png", TextureSave.suggestedName(null, TextureType.SKIN, data));
+        String name = TextureSave.suggestedName("../other\\player", TextureType.CAPE, data);
         Assert.assertFalse(name.contains("/"));
         Assert.assertFalse(name.contains("\\"));
         Assert.assertTrue(name.endsWith("-cape.png"));

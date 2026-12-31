@@ -129,7 +129,7 @@ public final class CapeCreator {
             return source != null;
         }
 
-        /** Every frame at up to 256x128, as pixels for {@link CapePreviewTexture}. */
+        /** Every frame at up to 256x128, as pixels for the game renderer. */
         public PreviewFrames preview() {
             int previewScale = Math.min(options.scale, PREVIEW_MAX_SCALE);
             int width = CapeLayout.width(previewScale);
@@ -162,10 +162,10 @@ public final class CapeCreator {
     /** A preview's frames as ARGB pixels, each {@code width} x {@code height}. */
     public static final class PreviewFrames {
 
-        final int width;
-        final int height;
-        final int[][] pixels;
-        final int[] delaysMs;
+        public final int width;
+        public final int height;
+        public final int[][] pixels;
+        public final int[] delaysMs;
 
         PreviewFrames(int width, int height, int[][] pixels, int[] delaysMs) {
             this.width = width;

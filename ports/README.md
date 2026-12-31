@@ -11,7 +11,7 @@ The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for
 
 ## Sharing code
 
-The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects use the same account store, provider registry, picker model, login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
+The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects use the same account store, provider registry, picker model, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
 
 Keep loader events, mixin targets, Minecraft types and rendering in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
@@ -41,7 +41,9 @@ Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this 
 
 The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Browsing in the manager leaves the server choice alone.
 
-Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Texture editing, proxy settings and hosted account management still use the 1.7.10 UI.
+Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Proxy settings and hosted account management still use the 1.7.10 UI.
+
+Select an account to see which skin and cape actions its provider supports. Choose a file or drop a PNG or GIF on the manager, preview it and confirm. Offline accounts keep local file paths. The menu below the preview opens **Cape Creator** and can save available textures to disk. The preview button cycles through cape, Elytra and hidden. **Show on Elytra** controls whether the artwork is included on the wings when you export.
 
 Two configured API roots use browser sign-in. Set the server's `sessionServerUrl` to the corresponding root followed by `/sessionserver`.
 
@@ -58,7 +60,7 @@ An assigned name applies only while connected to that server. The picker keeps t
 
 For players on a WA server, the client can render signed Yggdrasil skins and capes from providers in the WA registry. The client reads `signaturePublickey` and `skinDomains` from the configured API root. It checks the texture signature, profile ID, original provider name and download host. Each viewer needs the provider configured. A server announcement alone cannot authorize downloads. Microsoft profiles use Minecraft's own skin loader.
 
-The port supports standard 64×32 and 64×64 skins, slim metadata and static 2:1 capes up to 1280×640. For signed HTTP URLs without an explicit port, WA tries HTTPS on the same allowed host and path. Only same-origin loopback fixtures use plain HTTP. Missing or invalid provider data leaves the default appearance. Animated capes and custom skulls are outside this replay.
+The port supports standard 64×32 and 64×64 skins, slim metadata and 2:1 capes from 64×32 to 1280×640 in PNG, GIF or APNG format. For signed HTTP URLs without an explicit port, WA tries HTTPS on the same allowed host and path. Only same-origin loopback fixtures use plain HTTP. Missing or invalid provider data leaves the default appearance. The texture replay checks animation in the manager. The signed multiplayer replay uses static capes.
 
 ### Secure chat and No Chat Reports
 
@@ -93,6 +95,8 @@ python3 -B tests/harness/forge1201_gui.py \
 ```
 
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
+
+Pass `--textures` to test drag and drop, native file selection, model choice, GIF and APNG playback, cape creation, export and resets with a disposable offline account. This Linux replay needs Zenity, xclip, Python GTK 3 bindings and Pillow.
 
 Pass `--manager` to exercise the manager in a disposable instance. This checks both ways in from multiplayer, the signed skin and cape, cape visibility, offline account removal and cancellation, and the full custom provider lifecycle. Browsing must preserve the server selection without joining.
 

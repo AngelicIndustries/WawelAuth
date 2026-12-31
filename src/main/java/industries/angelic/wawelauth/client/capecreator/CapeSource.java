@@ -7,9 +7,10 @@ import java.nio.file.Files;
 
 import javax.imageio.ImageIO;
 
+import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 
-/** The picture a cape is made from: the frames of a GIF with their delays, or a single still image. */
+/** The picture a cape is made from: the frames of a GIF or APNG with their delays, or a single still image. */
 public final class CapeSource {
 
     /** Used when a GIF frame has no delay, as browsers do. */
@@ -35,13 +36,13 @@ public final class CapeSource {
         return frames.length > 1;
     }
 
-    /** Reads a GIF, PNG or JPEG. */
+    /** Reads a GIF, PNG, APNG or JPEG. */
     static CapeSource load(File file) throws IOException {
         byte[] data = Files.readAllBytes(file.toPath());
-        if (isGif(data)) {
-            GifUtil.GifData gif = GifUtil.readGif(data);
+        if (GifUtil.isGif(data) || ApngUtil.isAnimated(data)) {
+            GifUtil.GifData gif = GifUtil.isGif(data) ? GifUtil.readGif(data) : ApngUtil.read(data);
             if (gif == null || gif.getFrameCount() == 0) {
-                throw new IOException("The GIF has no frames.");
+                throw new IOException("The image has no frames.");
             }
             BufferedImage[] frames = new BufferedImage[gif.getFrameCount()];
             int[] delays = new int[frames.length];
@@ -82,12 +83,4 @@ public final class CapeSource {
                     && width % CapeLayout.LEGACY_WIDTH == 0);
     }
 
-    static boolean isGif(byte[] data) {
-        return data.length >= 6 && data[0] == 'G'
-            && data[1] == 'I'
-            && data[2] == 'F'
-            && data[3] == '8'
-            && (data[4] == '7' || data[4] == '9')
-            && data[5] == 'a';
-    }
 }

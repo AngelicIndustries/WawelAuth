@@ -315,10 +315,10 @@ class Window:
               "and /list succeeded", flush=True)
         self.shot("chat-" + str(index))
 
-    def popup(self, top):
+    def popup(self, top, x=230):
         # Wait for the WA border and panel at the expected row count before entering text.
         def visible():
-            strip = subprocess.check_output(["import", "-window", self.window, "-crop", f"1x5+230+{top}",
+            strip = subprocess.check_output(["import", "-window", self.window, "-crop", f"1x5+{x}+{top}",
                                              "-depth", "8", "rgb:-"], env=self.env, timeout=6)
             return strip == bytes.fromhex("666a6d" * 2 + "222426" * 3)
         wait(visible, "WA popup", self.runner, 8)
@@ -405,6 +405,181 @@ class Window:
         self.click(580, 393)
 
 
+def texture_fixtures(folder):
+    from PIL import Image
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "skin.png").write_bytes(texture_png(COLORS["first"][0], 64))
+    frames = [Image.new("RGB", (64, 32), "#" + colors[1]) for colors in COLORS.values()]
+    for ext in ("gif", "png"):
+        frames[0].save(folder / ("cape." + ext), save_all=True, append_images=frames[1:], duration=450, loop=0)
+
+
+def textures(ui):
+    game = ui.client_log.parents[1]
+    db = game / "config/wawelauth/client/accounts.db"
+    folder = game / "art"
+    texture_fixtures(folder)
+
+    def selected():
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT local_skin_path, local_skin_model, local_cape_path FROM accounts "
+                                "WHERE profile_name='Preview'").fetchone()
+
+    def dialog(file, save=False):
+        def find():
+            result = subprocess.run(["xdotool", "search", "--onlyvisible", "--name",
+                                     "(Select .* Image|Choose the picture|Save the cape|Save .* [Aa]s|Save Skin)"],
+                                    env=ui.env, capture_output=True, text=True, timeout=4)
+            return result.stdout.splitlines()
+        wait(find, "native image dialog", ui.runner, 10)
+        window = find()[-1]
+        time.sleep(.4)
+        def send(*args):
+            subprocess.run(["xdotool", "windowfocus", window, *args], check=True, env=ui.env, timeout=6)
+            time.sleep(.3)
+        # Paste the whole absolute path on the private X display, avoiding GTK's inline completion.
+        send("key", "ctrl+a" if save else "ctrl+l")
+        subprocess.run(["xclip", "-selection", "clipboard"], input=str(file).encode(), env=ui.env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6, check=True)
+        send("key", "ctrl+a", "ctrl+v")
+        time.sleep(.6)
+        send("key", "Return")
+        time.sleep(.6)
+        if window in find():
+            send("key", "Return")
+        wait(lambda: window not in find(), "native dialog closed", ui.runner, 7)
+        ui.x("mousemove", "--window", ui.window, "460", "100")
+        time.sleep(.8)
+
+    def drop(file):
+        # Send a real text/uri-list drag from a small GTK window on McHarness's Xvfb display.
+        source = """import gi, sys
+gi.require_version('Gtk','3.0')
+from gi.repository import Gtk, Gdk
+w = Gtk.Window(title="Fixture drag")
+w.move(10, 20)
+w.set_decorated(False)
+w.set_default_size(90, 68)
+w.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY)
+w.drag_source_add_uri_targets()
+w.connect("drag-data-get", lambda _, ctx, data, info, t: data.set_uris([sys.argv[1]]))
+w.show_all()
+Gtk.main()"""
+        with subprocess.Popen(["python3", "-c", source, file.as_uri()], env=dict(ui.env, GDK_BACKEND="x11")) as widget:
+            try:
+                time.sleep(.9)
+                require(widget.poll() is None, "GTK drag fixture could not start")
+                steps = ["mousemove", "50", "55", "mousedown", "1"]
+                for i in range(1, 21):
+                    steps.extend(["mousemove", str(50 + i * 25), str(55 + i * 15), "sleep", ".05"])
+                ui.x(*steps, "sleep", ".2", "mouseup", "1")
+            finally:
+                widget.terminate()
+
+    def animated(name, region="26x42+664+145"):
+        for i, colors in enumerate(COLORS.values()):
+            ui.check_color(region, colors[1], name + " frame " + str(i))
+            ui.shot(name + "-" + str(i))
+
+    ui.click(928, 30)
+    ui.click(240, 190)
+    ui.click(384, 482)
+    ui.popup(156)
+    ui.x("type", "Preview")
+    ui.x("key", "Return")
+    time.sleep(.6)
+    ui.shot("offline")
+    drop(folder / "skin.png")
+    ui.popup(180, 250)
+    ui.shot("drop")
+    ui.click(374, 290)
+    ui.popup(68)
+    ui.shot("drop-preview")
+    ui.x("key", "Escape")
+    require(selected()[0] is None, "drop applied before confirmation")
+    ui.click(392, 366)
+    dialog(folder / "skin.png")
+    ui.shot("preview-slim")
+    ui.click(450, 380)
+    ui.shot("preview-classic")
+    ui.click(392, 380)
+    ui.click(600, 434)
+    wait(lambda: selected()[:2] == (str(folder / "skin.png"), "SLIM"), "slim skin saved", ui.runner, 6)
+    ui.check_color("102x154+472+84", COLORS["first"][0], "applied skin")
+    ui.shot("applied")
+    ui.click(804, 238)
+    ui.shot("default-elytra")
+    ui.click(804, 238)
+    ui.click(804, 238)
+    for ext in ("gif", "png"):
+        ui.click(450, 366)
+        dialog(folder / ("cape." + ext))
+        ui.shot(ext + "-preview")
+        if ext == "gif":
+            ui.click(692, 312)
+            # Sample outside the narrow cape, where only a wing can have the artwork color.
+            animated("draft-elytra", "22x56+505+218")
+        ui.click(600, 404)
+        wait(lambda: selected()[2] == str(folder / ("cape." + ext)), "cape saved", ui.runner, 6)
+        animated(ext)
+        if ext == "png":
+            ui.click(804, 238)
+            animated("manager-elytra", "22x56+633+145")
+            ui.click(804, 238)
+            ui.check_color("28x44+664+144", COLORS["first"][0], "wings hidden")
+            ui.click(804, 238)
+        ui.click(566, 366)
+        ui.shot("remove")
+        ui.click(600, 306)
+        wait(lambda: selected()[2] is None, "cape reset", ui.runner, 6)
+    ui.click(390, 244)
+    ui.shot("menu")
+    ui.click(467, 346)
+    ui.shot("creator")
+    ui.click(237, 128)
+    dialog(folder / "cape.gif")
+    time.sleep(.5)
+    ui.shot("artwork")
+    ui.click(235, 220)
+    ui.popup(146, 586)  # The player model must stay behind the picker.
+    ui.shot("color")
+    ui.click(608, 174)
+    ui.click(461, 282)
+    ui.shot("rgb")
+    ui.click(579, 364)
+    ui.click(257, 264)
+    ui.shot("scaled")
+    ui.click(850, 346)
+    animated("creator-elytra", "28x78+726+207")
+    ui.click(112, 310)
+    ui.check_color("28x78+726+207", "ff7500", "plain wings")
+    ui.shot("plain-elytra")
+    ui.click(112, 310)
+    ui.click(482, 446)
+    dialog(folder / "result.png", save=True)
+    from PIL import Image
+    result = folder / "result.png"
+    wait(result.is_file, "creator export", ui.runner, 8)
+    with Image.open(result) as image:
+        require(image.n_frames == 2 and image.width > 64, "incorrect animated export")
+    ui.click(668, 446)
+    wait(lambda: selected()[2] is not None, "creator applied", ui.runner, 8)
+    ui.shot("created")
+    ui.x("key", "Escape")
+    time.sleep(.5)
+    ui.shot("back")
+    ui.click(508, 366)
+    ui.x("key", "Escape")
+    require(selected()[0] is not None, "cancel reset cleared skin")
+    ui.click(508, 366)
+    ui.click(600, 306)
+    wait(lambda: selected()[0] is None, "skin reset", ui.runner, 6)
+    ui.x("key", "Escape")
+    ui.x("key", "Escape")
+    time.sleep(.6)
+    ui.click(580, 412)
+
+
 def manager(ui, issuer):
     # Query only counts in this replay's disposable instance. Never open the OS account store.
     db = ui.client_log.parents[1] / "config/wawelauth/client/accounts.db"
@@ -427,6 +602,9 @@ def manager(ui, issuer):
         ui.check_color("102x154+630+84", COLORS["first"][1], "preview cape")
     finally:
         ui.shot("manager")
+    ui.click(804, 238)
+    ui.check_color("22x56+633+145", COLORS["first"][1], "signed cape on elytra")
+    ui.shot("signed-elytra")
     ui.click(804, 238)
     ui.check_color("28x44+664+144", COLORS["first"][0], "cape hidden")
     ui.click(804, 238)
@@ -678,6 +856,13 @@ def replay(root, issuer, args):
                 return stack.enter_context(client(root, args, port, providers, label, server, log))
 
             first = launch("first")
+            if args.textures:
+                try:
+                    textures(first)
+                except Exception:
+                    first.shot("last")
+                    raise
+                return
             if args.manager:
                 manager(first, issuer)
                 return
@@ -707,6 +892,7 @@ def main():
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
+    parser.add_argument("--textures", action="store_true", help="exercise native image dialogs and the cape editor")
     parser.add_argument("--manager", action="store_true", help="exercise the WA manager and signed previews")
     parser.add_argument("--accounts", action="store_true", help="check global accounts, local server choices and renewal across three launches")
     parser.add_argument("--collisions", action="store_true", help="join simultaneously with two same-name accounts")
@@ -714,8 +900,10 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    if args.manager and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
-        parser.error("--manager is a separate account manager check")
+    if args.textures and args.manager:
+        parser.error("choose one GUI replay")
+    if (args.manager or args.textures) and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
+        parser.error("--manager and --textures run separately from the sign-in and join checks")
     if args.accounts and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
@@ -733,7 +921,7 @@ def main():
             print("PASS: Forge 1.20.1 browser prompts")
             return
         replay(root, issuer, args)
-    mode = "account manager" if args.manager else "simultaneous assigned names" if args.collisions else "account switching"
+    mode = "texture editors" if args.textures else "account manager" if args.manager else "simultaneous assigned names" if args.collisions else "account switching"
     print("PASS: Forge 1.20.1", "shared accounts" if args.accounts else mode, "and cleanup")
 
 

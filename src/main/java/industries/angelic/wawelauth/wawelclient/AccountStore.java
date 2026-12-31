@@ -15,6 +15,7 @@ import industries.angelic.wawelauth.wawelcore.config.LocalConfig;
 /** Both clients open the same providers and accounts. Server choices belong to the game instance. */
 public final class AccountStore implements AutoCloseable {
 
+    public final File dataDir;
     final ClientDatabase database;
     final ClientAccountDAO accounts;
     final ClientProviderDAO providers;
@@ -33,6 +34,7 @@ public final class AccountStore implements AutoCloseable {
     }
 
     public AccountStore(File dataDir, File configDir, Consumer<AccountManager> onRemoval) {
+        this.dataDir = dataDir;
         database = new ClientDatabase(new File(dataDir, "accounts.db"));
         try {
             database.initialize();

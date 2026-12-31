@@ -1,6 +1,5 @@
 package industries.angelic.wawelauth.forge1201.client;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,6 +25,7 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.model.ElytraModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.LightTexture;
@@ -37,7 +37,10 @@ import net.minecraft.world.entity.LivingEntity;
 
 /** Independent of the active world, player, and connection texture lifetime. */
 final class ManagerPreview {
+    private static final ResourceLocation DEFAULT_ELYTRA = new ResourceLocation("textures/entity/elytra.png");
+    private ElytraModel<LivingEntity> wings;
     PreviewBackMode mode = PreviewBackMode.CAPE;
+
     private final Minecraft mc = Minecraft.getInstance();
     private final Map<Long, Look> rows = new HashMap<>();
     private final Set<ResourceLocation> owned = new HashSet<>();
@@ -45,6 +48,7 @@ final class ManagerPreview {
 
     private static final class Look {
         ResourceLocation skin, cape;
+        byte[] skinBytes, capeBytes;
         boolean slim;
 
         Look(UUID id) {
@@ -60,9 +64,14 @@ final class ManagerPreview {
         }
     }
 
+    void cycle() {
+        mode = mode.next(true);
+    }
+
     void close() {
         rows.clear();
         models.clear();
+        wings = null;
         owned.forEach(mc.getTextureManager()::release);
         owned.clear();
     }
@@ -90,13 +99,7 @@ final class ManagerPreview {
         if (path == null || path.isBlank()) return;
         Util.ioPool().execute(() -> {
             try {
-                Path file = Path.of(path);
-                if (!Files.isRegularFile(file)) return;
-                try (var input = Files.newInputStream(file)) {
-                    byte[] data = input.readNBytes(1048577);
-                    if (data.length <= 1048576 && ProviderTextures.validPngHeader(data, type))
-                        upload(key, look, type, data, slim);
-                }
+                upload(key, look, type, PlayerTextures.read(type, Path.of(path)), slim);
             } catch (Exception unavailable) {
                 // The selected file may only exist on a different machine.
             }
@@ -117,7 +120,7 @@ final class ManagerPreview {
                 var property = new Property("textures", prop.get("value").getAsString(), prop.get("signature").getAsString());
                 for (var asset : ProviderTextures.resolve(trusted.issuer(), id, name, property)) {
                     try {
-                        upload(key, look, asset.type(), asset.pixels(), asset.slim());
+                        upload(key, look, asset.type(), PlayerTextures.decode(asset.type(), asset.pixels()), asset.slim());
                     } catch (Exception unavailable) {
                         // A missing cape must not prevent the skin from rendering.
                     }
@@ -129,12 +132,14 @@ final class ManagerPreview {
         }
     }
 
-    private void upload(long key, Look look, Type type, byte[] data, boolean slim) {
+    private void upload(long key, Look look, Type type, PlayerTextures.Image data, boolean slim) {
         mc.execute(() -> {
             if (rows.get(key) != look) return;
             var location = PlayerTextures.upload(mc, type, data);
             if (location != null) {
                 owned.add(location);
+                if (type == Type.SKIN) look.skinBytes = data.data();
+                else look.capeBytes = data.data();
                 look.set(type, location, slim);
             }
         });
@@ -144,17 +149,34 @@ final class ManagerPreview {
         PlayerFaceRenderer.draw(g, look(row, provider).skin, x, y, 8);
     }
 
+    byte[] source(ManagerPanel panel, boolean skin) {
+        var row = rows.get(panel.accountId());
+        return row == null ? null : skin ? row.skinBytes : row.capeBytes;
+    }
+
     void draw(GuiGraphics g, ManagerPanel panel, int mouseX, int mouseY) {
-        var look = look(panel.account(), panel.provider());
-        var layout = new PreviewLayout(PreviewLayout.View.MANAGER, panel.detailsX, panel.providersY,
-            panel.right - panel.detailsX, ManagerPanel.PREVIEW_HEIGHT, mouseX, mouseY);
+        draw(g, panel, PreviewLayout.View.MANAGER, panel.detailsX, panel.providersY, panel.right - panel.detailsX,
+            ManagerPanel.PREVIEW_HEIGHT, mouseX, mouseY, null, null, false);
+    }
+
+    void draw(GuiGraphics g, ManagerPanel panel, PreviewLayout.View view, int x, int y, int width, int height,
+              int mouseX, int mouseY, ResourceLocation skin, ResourceLocation cape, boolean slimModel) {
+        var base = panel.account() == null ? new Look(new UUID(0, 0)) : look(panel.account(), panel.provider());
+        var look = new Look(new UUID(0, 0));
+        look.skin = skin == null ? base.skin : skin;
+        look.slim = skin == null ? base.slim : slimModel;
+        look.cape = cape == null ? base.cape : cape;
+        // Minecraft only ticks the texture manager in-world. Menus have their own render clock.
+        if (look.cape != null && mc.getTextureManager().getTexture(look.cape) instanceof CapeTexture animation)
+            animation.tick();
+        var layout = new PreviewLayout(view, x, y, width, height, mouseX, mouseY);
         var model = models.computeIfAbsent(look.slim, slim -> new PlayerModel<>(mc.getEntityModels()
             .bakeLayer(slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), slim));
-        g.enableScissor(panel.detailsX, panel.providersY, panel.right, panel.previewBottom);
+        g.enableScissor(x, y, x + width, y + height);
         g.flush();
         Lighting.setupForFlatItems();
         try {
-            render(g, model, look, layout, false);
+            if (layout.both) render(g, model, look, layout, false);
             render(g, model, look, layout, true);
             g.flush();
         } finally {
@@ -183,7 +205,15 @@ final class ManagerPreview {
             var buffers = mc.renderBuffers().bufferSource();
             model.renderToBuffer(pose, buffers.getBuffer(RenderType.entityCutoutNoCull(look.skin)),
                 LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
-            if (mode == PreviewBackMode.CAPE && look.cape != null) {
+            if (mode == PreviewBackMode.ELYTRA) {
+                // The baked wings already have the standing pose. No world or player is required.
+                if (wings == null) wings = new ElytraModel<>(mc.getEntityModels().bakeLayer(ModelLayers.ELYTRA));
+                model.copyPropertiesTo(wings);
+                pose.translate(0, 0, .125);
+                var texture = look.cape == null ? DEFAULT_ELYTRA : look.cape;
+                wings.renderToBuffer(pose, buffers.getBuffer(RenderType.armorCutoutNoCull(texture)),
+                    LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
+            } else if (mode == PreviewBackMode.CAPE && look.cape != null) {
                 pose.translate(0, 0, .125);
                 pose.mulPose(Axis.XP.rotationDegrees(9 + 3 * wave));
                 pose.mulPose(Axis.YP.rotationDegrees(180));
