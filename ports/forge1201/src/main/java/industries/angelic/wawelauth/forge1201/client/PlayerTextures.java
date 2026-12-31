@@ -10,7 +10,8 @@ import com.mojang.authlib.minecraft.MinecraftProfileTexture;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
-import industries.angelic.wawelauth.forge1201.LoginDirectory;
+import industries.angelic.wawelauth.forge1201.ServerProfile;
+import industries.angelic.wawelauth.forge1201.WawelForge;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -34,8 +35,8 @@ public final class PlayerTextures {
     private PlayerTextures() {}
 
     public static boolean register(GameProfile profile, SkinManager.SkinTextureCallback callback) {
-        var issuers = profile.getProperties().get(LoginDirectory.TEXTURE_ISSUER);
-        if (issuers.size() != 1 || profile.getId() == null || callback == null) return false;
+        String issuer = ServerProfile.issuer(profile);
+        if (issuer == null || profile.getId() == null || callback == null) return false;
         var mc = Minecraft.getInstance();
         var connection = mc.getConnection();
         if (connection == null || !mc.isSameThread()) return false;
@@ -44,11 +45,12 @@ public final class PlayerTextures {
         if (player == null || player.getProfile() != profile) return false;
         var properties = profile.getProperties().get("textures");
         if (properties.size() != 1) return true;
-        String issuer = issuers.iterator().next().getValue();
+        String original = ServerProfile.original(profile, WawelForge.assignedNames(connection.getConnection()));
+        if (original == null) return true;
         var property = properties.iterator().next();
         Util.ioPool().execute(() -> {
             try {
-                for (var asset : ProviderTextures.resolve(issuer, id, profile.getName(), property)) {
+                for (var asset : ProviderTextures.resolve(issuer, id, original, property)) {
                     try {
                         byte[] data = asset.pixels();
                         mc.execute(() -> {

@@ -15,19 +15,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class PlayingAccount {
     @Inject(method = {"getUser", "m_91094_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$user(CallbackInfoReturnable<User> ci) {
-        var account = ClientAccounts.playing((Minecraft) (Object) this);
-        if (account != null) ci.setReturnValue(account.identity());
+        var connection = ClientAccounts.playing((Minecraft) (Object) this);
+        if (connection != null && connection.wawelauth$user() != null) ci.setReturnValue(connection.wawelauth$user());
     }
 
     @Inject(method = {"getProfileProperties", "m_91095_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$properties(CallbackInfoReturnable<PropertyMap> ci) {
         var mc = (Minecraft) (Object) this;
-        if (ClientAccounts.playing(mc) != null) ci.setReturnValue(mc.getConnection().getLocalGameProfile().getProperties());
+        var connection = ClientAccounts.playing(mc);
+        if (connection != null && connection.wawelauth$user() != null) {
+            ci.setReturnValue(mc.getConnection().getLocalGameProfile().getProperties());
+        }
     }
 
     @Inject(method = {"getProfileKeyPairManager", "m_231465_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$keys(CallbackInfoReturnable<ProfileKeyPairManager> ci) {
         // External Yggdrasil accounts have no Microsoft chat key. Never sign as the launcher account.
-        if (ClientAccounts.playing((Minecraft) (Object) this) != null) ci.setReturnValue(ProfileKeyPairManager.EMPTY_KEY_MANAGER);
+        var connection = ClientAccounts.playing((Minecraft) (Object) this);
+        if (connection != null && connection.wawelauth$account() != null) {
+            ci.setReturnValue(ProfileKeyPairManager.EMPTY_KEY_MANAGER);
+        }
     }
 }

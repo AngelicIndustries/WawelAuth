@@ -77,6 +77,28 @@ public class LoginDirectoryTest {
     }
 
     @Test
+    public void suffixSurvivesReloadAndAProviderRename() throws IOException {
+        var store = new WorldNames(names);
+        store.initialize();
+        var directory = new ServerNames(store);
+        UUID second = UUID.randomUUID();
+        try (var owner = directory.reserve(UUID.randomUUID(), ISSUER, "LongPlayerName01");
+             var other = directory.reserve(second, "another", "longplayername01")) {
+            owner.admit();
+            other.admit();
+            assertEquals("longplayername_2", other.entry.name);
+        }
+        var reloaded = new ServerNames(new WorldNames(names));
+        try (var returning = reloaded.reserve(second, "another", "NewName")) {
+            assertEquals("longplayername_2", returning.entry.name);
+            returning.admit();
+        }
+        var saved = new ServerNames(new WorldNames(names)).find(second);
+        assertEquals("NewName", saved.original);
+        assertEquals("longplayername_2", saved.name);
+    }
+
+    @Test
     public void incompleteAndDuplicateEntriesStopStartup() throws IOException {
         configure(ISSUER);
         Files.createDirectories(names.getParent());

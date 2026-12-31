@@ -24,7 +24,6 @@ import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 public final class LoginDirectory {
-    public static final String TEXTURE_ISSUER = "wawelauth:issuer";
     private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
     private final SessionVerifier sessions = SessionVerifier.forProxy(ignored -> {});
     private final List<FallbackServer> providers;
@@ -101,13 +100,7 @@ public final class LoginDirectory {
             super(hit.profile.id, hit.profile.name);
             issuer = hit.issuer;
             for (var item : hit.profile.properties) {
-                if (!TEXTURE_ISSUER.equals(item.getName())) {
-                    getProperties().put(item.getName(), new Property(item.getName(), item.getValue(), item.getSignature()));
-                }
-            }
-            // This is a routing hint, never a source of client trust. Leave Mojang profiles to Minecraft.
-            if (getProperties().containsKey("textures") && !"https://sessionserver.mojang.com".equals(issuer)) {
-                getProperties().put(TEXTURE_ISSUER, new Property(TEXTURE_ISSUER, issuer));
+                getProperties().put(item.getName(), new Property(item.getName(), item.getValue(), item.getSignature()));
             }
         }
     }

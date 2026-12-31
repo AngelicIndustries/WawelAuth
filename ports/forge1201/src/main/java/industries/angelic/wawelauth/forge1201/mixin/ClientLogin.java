@@ -4,9 +4,12 @@ import java.time.Duration;
 import java.util.function.Consumer;
 
 import com.mojang.authlib.exceptions.AuthenticationException;
+import industries.angelic.wawelauth.forge1201.ServerProfile;
+import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.forge1201.client.ClientAccount;
 import industries.angelic.wawelauth.forge1201.client.ClientAccounts;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.User;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl;
 import net.minecraft.client.multiplayer.ServerData;
@@ -23,6 +26,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = ClientHandshakePacketListenerImpl.class, remap = false)
 abstract class ClientLogin {
     @Unique private ClientAccount wawelauth$account;
+    @Unique private User wawelauth$identity;
     @Unique private Connection wawelauth$connection;
     @Unique private volatile boolean wawelauth$joined;
 
@@ -31,6 +35,7 @@ abstract class ClientLogin {
                                   boolean newWorld, Duration loadDuration, Consumer<Component> update, CallbackInfo ci) {
         wawelauth$connection = connection;
         wawelauth$account = ClientAccounts.attach((ClientAccounts.AccountConnection) connection, server);
+        wawelauth$identity = wawelauth$account == null ? mc.getUser() : wawelauth$account.identity();
     }
 
     @Inject(method = {"authenticateServer", "m_104531_"}, at = @At("HEAD"), cancellable = true, allow = 1)
@@ -47,10 +52,23 @@ abstract class ClientLogin {
 
     @Inject(method = {"handleGameProfile", "m_7056_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$checkProfile(ClientboundGameProfilePacket packet, CallbackInfo ci) {
-        if (wawelauth$account == null) return;
-        if (!wawelauth$joined || !wawelauth$account.matches(packet.getGameProfile())) {
+        var profile = packet.getGameProfile();
+        boolean renamed = ServerProfile.renamed(profile);
+        if (wawelauth$account == null && !renamed) return;
+        var user = wawelauth$identity;
+        String issuer = wawelauth$account == null ? null : wawelauth$account.issuer();
+        if ((wawelauth$account != null && !wawelauth$joined)
+            || !ServerProfile.matches(profile, WawelForge.assignedNames(wawelauth$connection),
+                user.getProfileId(), user.getName(), issuer)) {
             wawelauth$connection.disconnect(Component.literal("Server did not confirm the selected Wawel Auth account."));
             ci.cancel();
+            return;
+        }
+        if (renamed) {
+            var assigned = new User(profile.getName(), user.getUuid(), user.getAccessToken(),
+                user.getXuid(), user.getClientId(), user.getType());
+            assigned.setProperties(profile.getProperties());
+            ((ClientAccounts.AccountConnection) wawelauth$connection).wawelauth$assign(assigned);
         }
     }
 }

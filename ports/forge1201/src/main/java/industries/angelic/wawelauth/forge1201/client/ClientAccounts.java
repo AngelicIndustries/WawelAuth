@@ -13,6 +13,7 @@ import industries.angelic.wawelauth.client.auth.LoginStep;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.User;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 
@@ -22,6 +23,8 @@ public final class ClientAccounts {
     public interface AccountConnection {
         void wawelauth$bind(ClientAccount account);
         ClientAccount wawelauth$account();
+        void wawelauth$assign(User user);
+        User wawelauth$user();
     }
 
     private static final Map<ServerAddress, ClientAccount> bindings = new ConcurrentHashMap<>();
@@ -56,9 +59,9 @@ public final class ClientAccounts {
         return selected;
     }
 
-    public static ClientAccount playing(Minecraft minecraft) {
+    public static AccountConnection playing(Minecraft minecraft) {
         var listener = minecraft.getConnection();
-        return listener == null ? null : ((AccountConnection) listener.getConnection()).wawelauth$account();
+        return listener == null ? null : (AccountConnection) listener.getConnection();
     }
 
     static LoginFlow login(TrustedProvider provider, LoginFlow.View view, Consumer<ClientAccount> success) {

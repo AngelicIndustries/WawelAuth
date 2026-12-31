@@ -29,7 +29,9 @@ Use a fresh dedicated server with `online-mode=true`. With no provider config or
 
 List every trusted provider, including Microsoft if wanted. WA checks enabled session servers in order and accepts the first positive response. Use HTTPS. Loopback HTTP is supported for tests. Provider details are public through marked server-list pings. Minecraft's optional IP check forwards the client address to each queried provider.
 
-Back up `world/data/wawelauth-names.json` with the world. The server refuses to load a managed world without its config or player files without matching ownership records. A conflicting issuer for the same UUID is refused. Players who need a different assigned name receive an explanation and cannot enter yet.
+Back up `world/data/wawelauth-names.json` with the world. The server refuses to load a managed world without its config or player files without matching ownership records. A conflicting issuer for the same UUID is refused.
+
+The first admitted player keeps the name. Another player with that name gets `_2`, then `_3`, with the base shortened to fit 16 characters. Each player keeps their assignment across reconnects and provider name changes. Only clients that need a different name must support WA's `wawelauth:assigned_names` Forge channel. Other clients can still join under their original name.
 
 ## Forge 1.20.1 client prototype
 
@@ -45,11 +47,11 @@ Install the same remapped jar on the client. List trusted Yggdrasil API roots in
 
 Select a saved server in **Multiplayer**, click **Wawel Auth**, and sign in to a matching provider. The picker checks the advertised `/authserver` and `/sessionserver` against the local configuration. Use **Join Server** or **Done** followed by the ordinary multiplayer join. Choose the launcher row to clear the binding. The **x** forgets the account across servers in this game session.
 
-The prototype supports password login with one selected profile. Account sessions and bindings live in memory until exit. It leaves the launcher's account intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, OAuth and two-step prompts on the modern client remain open.
+The prototype supports password login with one selected profile. Account sessions and bindings live in memory until exit. An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, OAuth and two-step prompts on the modern client remain open.
 
 ### Provider skins and capes
 
-For players on a WA server, the client can render signed Yggdrasil skins and capes from providers already in `client-providers.json`. The client reads `signaturePublickey` and `skinDomains` from the configured API root. It checks the texture signature, profile ID, name and download host. Each viewer needs the provider configured. A server announcement alone cannot authorize downloads. Microsoft profiles use Minecraft's own skin loader.
+For players on a WA server, the client can render signed Yggdrasil skins and capes from providers already in `client-providers.json`. The client reads `signaturePublickey` and `skinDomains` from the configured API root. It checks the texture signature, profile ID, original provider name and download host. Each viewer needs the provider configured. A server announcement alone cannot authorize downloads. Microsoft profiles use Minecraft's own skin loader.
 
 The port supports standard 64×32 and 64×64 skins, slim metadata and static 2:1 capes up to 1024×512. Texture downloads require HTTPS, except for same-origin loopback fixtures. Missing or invalid provider data leaves the default appearance. Animated capes and custom skulls are outside this replay.
 
@@ -86,6 +88,8 @@ python3 -B tests/harness/forge1201_gui.py \
 ```
 
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
+
+Pass `--collisions` to launch two clients on separate private displays. Both providers issue `WaAlpha` with distinct UUIDs. The replay checks each player’s view of the other’s skin, cape, tab face and chat name, then reconnects `WaAlpha_2` alone. This mode uses optional secure profiles so both synthetic accounts can send chat.
 
 ### Chat policy replay
 

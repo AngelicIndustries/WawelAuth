@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import industries.angelic.wawelauth.forge1201.client.ClientAccount;
 import industries.angelic.wawelauth.forge1201.client.ClientAccounts.AccountConnection;
+import net.minecraft.client.User;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
@@ -15,10 +16,22 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(value = Connection.class, remap = false)
 public abstract class ClientHello implements AccountConnection {
     @Unique private volatile ClientAccount wawelauth$selected;
+    @Unique private volatile User wawelauth$user;
+
+    @Override
+    public void wawelauth$assign(User user) {
+        wawelauth$user = user;
+    }
+
+    @Override
+    public User wawelauth$user() {
+        return wawelauth$user;
+    }
 
     @Override
     public void wawelauth$bind(ClientAccount account) {
         wawelauth$selected = account;
+        wawelauth$user = account == null ? null : account.identity();
     }
 
     @Override

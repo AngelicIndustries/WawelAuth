@@ -1,6 +1,7 @@
 """Drive a private Forge 1.20.1 client through two synthetic issuers with McHarness and Xvfb."""
 import argparse
 import base64
+from contextlib import contextmanager, ExitStack
 import json
 from pathlib import Path
 import re
@@ -22,7 +23,7 @@ PLAYERS = {"first": ("WaAlpha", ALPHA), "second": ("WaBeta", BETA)}
 
 
 # Both issuers deliberately use the same filenames. Give each a different skin and cape.
-COLORS = {"WaAlpha": ("18ea7c", "dc217f"), "WaBeta": ("f58b1e", "285bf4")}
+COLORS = {"first": ("18ea7c", "dc217f"), "second": ("f58b1e", "285bf4")}
 
 
 def texture_png(color, height):
@@ -36,10 +37,10 @@ def texture_png(color, height):
 
 class LoginFixture(Provider):
     def properties(self, name, identity):
-        route = next(key for key, player in PLAYERS.items() if player == (name, identity))
+        route = next(key for key, player in self.server.players.items() if player == (name, identity))
         root = f"http://{HOST}:{self.server.server_port}/{route}"
         skin = {"url": root + "/skin.png"}
-        if name == "WaBeta":
+        if route == "second":
             skin["metadata"] = {"model": "slim"}
         payload = {"profileId": identity.hex, "profileName": name,
                    "textures": {"SKIN": skin, "CAPE": {"url": root + "/cape.png"}}}
@@ -57,7 +58,7 @@ class LoginFixture(Provider):
                 body = json.dumps({"signaturePublickey": pem.decode(), "skinDomains": [HOST]}).encode()
             else:
                 cape = path == "cape.png"
-                body = texture_png(COLORS[PLAYERS[route][0]][cape], 32 if cape else 64)
+                body = texture_png(COLORS[route][cape], 32 if cape else 64)
             self.send_response(200)
             self.send_header("Content-Type", "image/png" if path else "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -80,7 +81,7 @@ class LoginFixture(Provider):
             self.send_error(400)
             return
         body = json.loads(self.rfile.read(size))
-        name, uid = PLAYERS[route]
+        name, uid = self.server.players[route]
         token = "fixture-" + route
         if (self.path == f"/{route}/authserver/authenticate" and body.get("username") == name
                 and body.get("password") == "synthetic"):
@@ -160,182 +161,281 @@ def client_files(instance, args, port, providers):
     return game
 
 
-def drive(args, instance, game, env, runner, server, log):
-    client_log = game / "logs/latest.log"
-    wait(lambda: "textures/atlas/mob_effects.png-atlas" in read(client_log), "client resources", runner, 90)
+@contextmanager
+def client(root, args, port, providers, label, server, log):
+    instance = root / "instances" / (root.name + "-" + label)
+    game = client_files(instance, args, port, providers)
+    env = environment(instance)
+    env["MC_HARNESS_HOME"] = str(root)
     if args.ncr_client:
-        require("NoChatReports" in read(client_log), "client did not load No Chat Reports")
-    display, auth = (read(instance / name).strip() for name in ("display", "auth"))
-    require(re.fullmatch(r":[1-9]\d{2,}", display) and Path(auth).is_file()
-            and Path(auth).parent.name.startswith("xvfb-run."), "missing private Xvfb display")
-    env = dict(env, DISPLAY=display, XAUTHORITY=auth)
-    time.sleep(5)
-    window = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name", "Minecraft"],
-                                     env=env, text=True, timeout=5).splitlines()[-1]
+        shutil.copyfile(args.ncr_client, game / "mods/nochatreports.jar")
+    commands = instance / "empty"
+    commands.touch()
+    runner = subprocess.Popen([args.mcharness / "scripts/run.sh", instance.name, commands], start_new_session=True,
+                              env=env, stdout=subprocess.DEVNULL)
+    try:
+        yield Window(args, instance, game, env, runner, server, log, label)
+    finally:
+        with (game / "harness/log.txt").open("a") as f:
+            f.write("1 quit\n")
+        try:
+            runner.wait(timeout=75)
+        finally:
+            stop_group(runner)
+    require(runner.returncode == 0, "McHarness failed")
 
-    def x(*params):
-        subprocess.run(["xdotool", "windowfocus", window, *params], check=True, env=env, timeout=6)
+
+class Window:
+    def __init__(self, args, instance, game, env, runner, server, log, label):
+        client_log = game / "logs/latest.log"
+        wait(lambda: "textures/atlas/mob_effects.png-atlas" in read(client_log), "client resources", runner, 90)
+        if args.ncr_client:
+            require("NoChatReports" in read(client_log), "client did not load No Chat Reports")
+        display, auth = (read(instance / name).strip() for name in ("display", "auth"))
+        require(re.fullmatch(r":[1-9]\d{2,}", display) and Path(auth).is_file()
+                and Path(auth).parent.name.startswith("xvfb-run."), "missing private Xvfb display")
+        env = dict(env, DISPLAY=display, XAUTHORITY=auth)
+        time.sleep(5)
+        window = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--name", "Minecraft"],
+                                         env=env, text=True, timeout=5).splitlines()[-1]
+        self.args, self.runner, self.client_log = args, runner, client_log
+        self.log, self.server = log, server
+        self.env, self.window = env, window
+        self.prefix = label + "-" if args.collisions else ""
+        self.click(480, 297)
+        time.sleep(2)
+        self.shot("multiplayer")
+
+    def x(self, *params):
+        subprocess.run(["xdotool", "windowfocus", self.window, *params], check=True, env=self.env, timeout=6)
         time.sleep(0.25)
 
-    def click(left, top):
-        x("mousemove", "--window", window, str(left), str(top), "click", "1")
+    def click(self, left, top):
+        self.x("mousemove", "--window", self.window, str(left), str(top), "click", "1")
 
-    def shot(name):
-        if args.shots:
-            subprocess.run(["import", "-window", window, str(args.shots / (name + ".png"))],
-                           check=True, env=env, timeout=6)
+    def shot(self, name):
+        if self.args.shots:
+            subprocess.run(["import", "-window", self.window, str(self.args.shots / (self.prefix + name + ".png"))],
+                           check=True, env=self.env, timeout=6)
 
-    def check_color(region, color, label):
+    def check_color(self, region, color, label):
         # World lighting scales the RGB values. Check the hue over a patch of the rendered player.
         target = bytes.fromhex(color)
 
         def visible():
-            pixels = subprocess.check_output(["import", "-window", window, "-crop", region, "-depth", "8", "rgb:-"],
-                                             env=env, timeout=6)
+            pixels = subprocess.check_output(["import", "-window", self.window, "-crop", region, "-depth", "8", "rgb:-"],
+                                             env=self.env, timeout=6)
             return sum(max(pixel) > 70 and all(abs(a / max(pixel) - b / max(target)) < 0.1
                                                  for a, b in zip(pixel, target))
                        for pixel in struct.iter_unpack("BBB", pixels)) >= 100
 
-        wait(visible, label, runner, 5)
+        wait(visible, label, self.runner, 5)
 
-    def chat_check(index, name):
+    def chat_check(self, index, name):
         # Chat and /me carry signable text. /list is a control with no signable arguments.
         # Stock NCR 2.2.6 on the server announces both flags yet delivers these fixture messages.
-        expect_rejection = args.chat == "required" and not args.ncr_server
-        missing = ("The server refused to deliver an unsigned message" if args.ncr_client
+        expect_rejection = self.args.chat == "required" and not self.args.ncr_server
+        missing = ("The server refused to deliver an unsigned message" if self.args.ncr_client
                    else "Chat disabled due to missing profile public key")
         for line, expected in [(f"hello{index}", f"<{name}> hello{index}"),
                                (f"/me wave{index}", f"* {name} wave{index}"),
                                ("/list", f"players online: {name}")]:
-            start = len(read(client_log))
-            x("key", "t")
-            x("type", "--delay", "50", line)
-            x("key", "Return")
+            start = len(read(self.client_log))
+            self.x("key", "t")
+            self.x("type", "--delay", "50", line)
+            self.x("key", "Return")
             denied = expect_rejection and line != "/list"
             result = missing if denied else expected
             try:
-                wait(lambda: result in read(client_log)[start:], f"{name} chat reply: {result}", runner, 7)
+                wait(lambda: result in read(self.client_log)[start:], f"{name} chat reply: {result}", self.runner, 7)
             except TimeoutError:
-                shot("chat-timeout")
+                self.shot("chat-timeout")
                 raise
-            require((missing in read(client_log)[start:]) == denied, "unexpected profile key response")
+            require((missing in read(self.client_log)[start:]) == denied, "unexpected profile key response")
             if denied:
-                require(line.split()[-1] not in read(log), "server broadcast a rejected message")
+                require(line.split()[-1] not in read(self.log), "server broadcast a rejected message")
             elif line != "/list":
                 # A stock Forge server labels unsigned messages even if the NCR client logs them differently.
-                server_prefix = "" if args.ncr_server else "[Not Secure] "
-                client_prefix = "" if args.ncr_client or args.ncr_server else "[Not Secure] "
-                require(server_prefix + expected in read(log), "unexpected server chat log")
-                require(client_prefix + "[CHAT] " + expected in read(client_log)[start:], "unexpected client chat log")
+                server_prefix = "" if self.args.ncr_server else "[Not Secure] "
+                client_prefix = "" if self.args.ncr_client or self.args.ncr_server else "[Not Secure] "
+                require(server_prefix + expected in read(self.log), "unexpected server chat log")
+                require(client_prefix + "[CHAT] " + expected in read(self.client_log)[start:], "unexpected client chat log")
         print("Verified", name, "chat and /me", "rejected" if expect_rejection else "delivered",
               "and /list succeeded", flush=True)
-        shot("chat-" + str(index))
+        self.shot("chat-" + str(index))
 
-    def popup(top):
+    def popup(self, top):
         # Wait for the WA border and panel at the expected row count before entering text.
         def visible():
-            strip = subprocess.check_output(["import", "-window", window, "-crop", f"1x5+230+{top}",
-                                             "-depth", "8", "rgb:-"], env=env, timeout=6)
+            strip = subprocess.check_output(["import", "-window", self.window, "-crop", f"1x5+230+{top}",
+                                             "-depth", "8", "rgb:-"], env=self.env, timeout=6)
             return strip == bytes.fromhex("666a6d" * 2 + "222426" * 3)
-        wait(visible, "WA popup", runner, 8)
+        wait(visible, "WA popup", self.runner, 8)
 
-    def picker(index):
-        click(480, 100)
-        click(850, 30)
-        popup(110 - index * 24)
+    def picker(self, index):
+        self.click(480, 100)
+        self.click(850, 30)
+        self.popup(110 - index * 24)
 
-    def footer(top, launcher=False):
-        if not args.chat:
+    def footer(self, top, launcher=False):
+        if not self.args.chat:
             return
         # The server announcement and the selected account determine the picker hint.
-        warning = not launcher and args.chat == "required"
-        color = "ccfdee" if args.ncr_server else ("ff8c30" if warning else "aaaaaa")
+        warning = not launcher and self.args.chat == "required"
+        color = "ccfdee" if self.args.ncr_server else ("ff8c30" if warning else "aaaaaa")
         y = 454 - top
 
         def visible():
-            pixels = subprocess.check_output(["import", "-window", window, "-crop", f"460x18+240+{y}",
-                                              "-depth", "8", "rgb:-"], env=env, timeout=6)
+            pixels = subprocess.check_output(["import", "-window", self.window, "-crop", f"460x18+240+{y}",
+                                              "-depth", "8", "rgb:-"], env=self.env, timeout=6)
             # Font blending on the multiplayer background varies by a few RGB levels.
             target = bytes.fromhex(color)
             return sum(all(abs(a - b) <= 6 for a, b in zip(pixel, target))
                        for pixel in struct.iter_unpack("BBB", pixels)) > 50
 
-        wait(visible, f"picker footer {color}", runner, 5)
-        if top == 86 and args.shots and (args.ncr_server or warning):
-            x("mousemove", "--window", window, "315", str(y + 6))
-            shot("chat-policy")
-            x("mousemove", "--window", window, "820", "185")
+        wait(visible, f"picker footer {color}", self.runner, 5)
+        if top == 86 and self.args.shots and (self.args.ncr_server or warning):
+            self.x("mousemove", "--window", self.window, "315", str(y + 6))
+            self.shot("chat-policy")
+            self.x("mousemove", "--window", self.window, "820", "185")
 
-    def login(name, y):
-        click(440, y)
-        popup(132)
-        x("type", "--delay", "40", name)
-        x("key", "Tab")
+    def login(self, name, y, top):
+        self.click(440, y)
+        self.popup(132)
+        self.x("type", "--delay", "40", name)
+        self.x("key", "Tab")
         if name == "WaAlpha":
-            x("type", "rejected")
-            x("key", "Return")
+            self.x("type", "rejected")
+            self.x("key", "Return")
             time.sleep(0.5)
-            shot("rejected")
-        x("type", "--delay", "40", "synthetic")
-        x("key", "Return")
-        top = 86 if name == "WaAlpha" else 62
-        popup(top)
-        footer(top)
-        shot("selected-" + name)
+            self.shot("rejected")
+        self.x("type", "--delay", "40", "synthetic")
+        self.x("key", "Return")
+        self.popup(top)
+        self.footer(top)
+        self.shot("selected-" + name)
 
-    click(480, 297)
-    time.sleep(2)
-    shot("multiplayer")
-    for index, (name, count) in enumerate([("WaAlpha", 1), ("WaBeta", 1), ("WaAlpha", 2)]):
-        picker(index)
-        if index == 0:
-            login(name, 260)
-            click(600, 415)
-        elif index == 1:
-            login(name, 332)
-            click(333, 438)  # Done, then use vanilla Join Server.
-            click(271, 450)
-        else:
-            click(430, 158)
-            footer(62, launcher=True)
-            shot("launcher")
-            click(430, 207)
-            footer(62)
-            click(598, 436)
+    def joined(self, index, name, count, route):
         try:
-            wait(lambda: read(log).count(name + " joined the game") == count, name + " join", server, 20)
+            wait(lambda: read(self.log).count(name + " joined the game") == count, name + " join", self.server, 20)
         except TimeoutError:
-            shot("join-timeout")
+            self.shot("join-timeout")
             raise
-        wait(lambda: read(client_log).count("Connected to a modded server") == index + 1, name + " play", runner)
+        wait(lambda: read(self.client_log).count("Connected to a modded server") == index + 1, name + " play", self.runner)
         time.sleep(2)
-        x("key", "F5")
+        self.x("key", "F5")
         try:
-            check_color("70x55+445+240", COLORS[name][0], name + " world skin")
-            check_color("70x95+445+295", COLORS[name][1], name + " cape")
+            self.check_color("70x55+445+240", COLORS[route][0], name + " world skin")
+            self.check_color("70x95+445+295", COLORS[route][1], name + " cape")
         finally:
-            shot("cape-" + str(index))
-        x("key", "F5")
-        x("key", "F5")
-        x("keydown", "Tab")
+            self.shot("cape-" + str(index))
+        self.x("key", "F5")
+        self.x("key", "F5")
+
+    def tab(self, index, routes):
+        self.x("keydown", "Tab")
         try:
-            check_color("300x32+330+2", COLORS[name][0], name + " tab face")
+            for row, route in enumerate(routes):
+                self.check_color(f"300x16+330+{20 + row * 18}", COLORS[route][0], route + " tab face")
         finally:
-            shot("play-" + str(index))
-            x("keyup", "Tab")
-        if args.chat:
-            chat_check(index, name)
-        x("key", "Escape")
-        click(480, 400)
-        wait(lambda: read(log).count(name + " left the game") == count, name + " disconnect", server)
+            self.shot("play-" + str(index))
+            self.x("keyup", "Tab")
+
+    def disconnect(self, name, count):
+        self.x("key", "Escape")
+        self.click(480, 400)
+        wait(lambda: read(self.log).count(name + " left the game") == count, name + " disconnect", self.server)
         time.sleep(0.7)
         print("Verified", name, "join", count, flush=True)
-    x("key", "Escape")
-    time.sleep(0.6)
-    click(580, 393)
+
+    def quit(self):
+        self.x("key", "Escape")
+        time.sleep(0.6)
+        self.click(580, 393)
 
 
-def local_providers(issuer):
+def drive(ui, args):
+    for index, (name, count) in enumerate([("WaAlpha", 1), ("WaBeta", 1), ("WaAlpha", 2)]):
+        ui.picker(index)
+        if index == 0:
+            ui.login(name, 260, 86)
+            ui.click(600, 415)
+        elif index == 1:
+            ui.login(name, 332, 62)
+            ui.click(333, 438)  # Done, then use vanilla Join Server.
+            ui.click(271, 450)
+        else:
+            ui.click(430, 158)
+            ui.footer(62, launcher=True)
+            ui.shot("launcher")
+            ui.click(430, 207)
+            ui.footer(62)
+            ui.click(598, 436)
+        route = "second" if index == 1 else "first"
+        ui.joined(index, name, count, route)
+        ui.tab(index, [route])
+        if args.chat:
+            ui.chat_check(index, name)
+        ui.disconnect(name, count)
+    ui.quit()
+
+
+def collide(first, second, server):
+    clients = [(first, "WaAlpha", "first"), (second, "WaAlpha_2", "second")]
+    for ui, name, route in clients:
+        ui.picker(0)
+        ui.login("WaAlpha", 260 if route == "first" else 308, 86)
+        ui.click(600, 415)
+        ui.joined(0, name, 1, route)
+
+    # The single bedrock layer ends at y=-63. Face the other player, then show their back.
+    def pose(first_yaw, second_yaw):
+        server.stdin.write(f"tp WaAlpha 0.5 -63 0.5 {first_yaw} 0\ntp WaAlpha_2 0.5 -63 4.5 {second_yaw} 0\n")
+        server.stdin.flush()
+        time.sleep(1)
+
+    server.stdin.write("time set noon\nweather clear\n")
+    pose(0, 180)
+    for ui, name, route in clients:
+        other = "second" if route == "first" else "first"
+        try:
+            ui.check_color("44x90+458+288", COLORS[other][0], name + " sees " + other)
+        finally:
+            ui.shot("peer")
+        ui.tab(0, ["first", "second"])
+    for ui, name, route in clients:
+        other, yaw = ("second", 0) if route == "first" else ("first", 180)
+        pose(yaw, yaw)
+        try:
+            ui.check_color("44x90+458+288", COLORS[other][1], name + " sees " + other + " cape")
+        finally:
+            ui.shot("peer-cape")
+    pose(0, 180)
+    for ui, name, route in clients:
+        for line in ("hello" + route, "/list"):
+            ui.x("key", "t")
+            ui.x("type", "--delay", "50", line)
+            ui.x("key", "Return")
+        for viewer, _, _ in clients:
+            wait(lambda: f"<{name}> hello{route}" in read(viewer.client_log), "peer chat " + name, viewer.runner, 8)
+        wait(lambda: "players online: WaAlpha, WaAlpha_2" in read(ui.client_log), "both names in /list", ui.runner, 8)
+    for ui, name, _ in clients:
+        ui.shot("chat")
+        ui.disconnect(name, 1)
+    first.quit()
+    second.picker(1)
+    second.shot("remembered")
+    second.click(600, 415)
+    second.joined(1, "WaAlpha_2", 2, "second")
+    second.tab(1, ["second"])
+    second.disconnect("WaAlpha_2", 2)
+    second.quit()
+
+
+def local_providers(issuer, collisions=False):
+    issuer.players = dict(PLAYERS)
+    if collisions:
+        issuer.players["second"] = ("WaAlpha", BETA)
     issuer.keys = {key: rsa.generate_private_key(public_exponent=65537, key_size=2048) for key in PLAYERS}
     issuer.downloads = []
     providers = [dict(name=key.capitalize(), apiRoot=f"http://{HOST}:{issuer.server_port}/{key}") for key in PLAYERS]
@@ -343,20 +443,13 @@ def local_providers(issuer):
 
 
 def replay(root, issuer, args):
-    env = environment(root)
-    env["MC_HARNESS_HOME"] = str(root)
-    instance = root / "instances" / root.name
-    providers, servers = local_providers(issuer)
+    providers, servers = local_providers(issuer, args.collisions)
     port = prepare(root, args, servers, gui=True)
     if args.chat:
         with (root / "server.properties").open("a") as properties:
             properties.write("enforce-secure-profile=" + str(args.chat == "required").lower() + "\n")
-    game = client_files(instance, args, port, providers)
-    for target, jar in ((root, args.ncr_server), (game, args.ncr_client)):
-        if jar:
-            shutil.copyfile(jar, target / "mods/nochatreports.jar")
-    commands = root / "empty"
-    commands.touch()
+    if args.ncr_server:
+        shutil.copyfile(args.ncr_server, root / "mods/nochatreports.jar")
     with running(root, args.java, 1) as (server, log):
         if args.ncr_server:
             require("NoChatReports" in read(log), "server did not load No Chat Reports")
@@ -369,27 +462,26 @@ def replay(root, issuer, args):
             require(secure is (args.chat == "required" or bool(args.ncr_server)),
                     f"unexpected secure chat announcement {secure!r}")
             print("Verified", args.chat, "secure chat flag", secure, "NCR server", bool(args.ncr_server), flush=True)
-        runner = subprocess.Popen([args.mcharness / "scripts/run.sh", instance.name, commands], start_new_session=True,
-                                  env=env, stdout=subprocess.DEVNULL)
-        try:
-            drive(args, instance, game, env, runner, server, log)
-        finally:
-            with (game / "harness/log.txt").open("a") as f:
-                f.write("1 quit\n")
-            try:
-                runner.wait(timeout=75)
-            finally:
-                stop_group(runner)
-        require(runner.returncode == 0, "McHarness failed")
+        with ExitStack() as stack:
+            def launch(label):
+                return stack.enter_context(client(root, args, port, providers, label, server, log))
+
+            first = launch("first")
+            if args.collisions:
+                collide(first, launch("second"), server)
+            else:
+                drive(first, args)
     entries = json.loads((root / "world/data/wawelauth-names.json").read_text())
-    expected = {(name, str(uid), p["apiRoot"] + "/sessionserver")
-                for p, (name, uid) in zip(providers, PLAYERS.values())}
-    require({(e["name"], e["id"], e["issuer"]) for e in entries} == expected, "wrong owners")
+    expected = {(name + ("_2" if args.collisions and uid == BETA else ""), name, str(uid), p["apiRoot"] + "/sessionserver")
+                for p, (name, uid) in zip(providers, issuer.players.values())}
+    require(len(entries) == 2 and {(e["name"], e["original"], e["id"], e["issuer"]) for e in entries} == expected,
+            "wrong owners")
     require(not issuer.joins, "unconsumed fixture joins")
     print("Provider requests", issuer.downloads, flush=True)
+    viewers = 2 if args.collisions else 1
     for key in PLAYERS:
         for path in ("", "skin.png", "cape.png"):
-            require(issuer.downloads.count((key, path)) == 1, f"texture cache or download failure {key}/{path}")
+            require(issuer.downloads.count((key, path)) == viewers, f"texture cache or download failure {key}/{path}")
 
 
 def main():
@@ -401,14 +493,19 @@ def main():
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
+    parser.add_argument("--collisions", action="store_true", help="join simultaneously with two same-name accounts")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
+    if args.collisions:
+        if args.chat == "required":
+            parser.error("--collisions needs optional chat for the two synthetic players")
+        args.chat = "optional"
     if args.shots:
         args.shots.mkdir(mode=0o700)
     with fixture(LoginFixture) as (root, issuer):
         subprocess.run([args.mcharness / "scripts/check-space.sh", root, "--bare"], check=True)
         replay(root, issuer, args)
-    print("PASS: Forge 1.20.1 graphical account selection, switching and cleanup")
+    print("PASS: Forge 1.20.1", "simultaneous assigned names" if args.collisions else "account switching", "and cleanup")
 
 
 if __name__ == "__main__":

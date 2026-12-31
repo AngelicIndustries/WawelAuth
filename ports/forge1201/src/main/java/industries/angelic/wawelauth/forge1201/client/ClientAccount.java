@@ -58,7 +58,7 @@ public final class ClientAccount {
         sessions.joinServer(profile, accessToken, serverId);
     }
 
-    public boolean matches(GameProfile other) {
-        return profile.getId().equals(other.getId()) && profile.getName().equals(other.getName());
+    public String issuer() {
+        return provider.apiRoot() + "/sessionserver";
     }
 }

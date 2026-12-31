@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.forge1201.mixin;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import industries.angelic.wawelauth.forge1201.ServerProfile;
 import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import net.minecraft.network.Connection;
@@ -34,7 +35,7 @@ abstract class NameAdmission {
             GameProfile verified = login.gameProfile;
             var reservation = directory.reserve(verified);
             wawelauth$connection.channel().closeFuture().addListener(future -> reservation.close());
-            if (!reservation.entry.name.equals(verified.getName())) {
+            if (!reservation.entry.name.equals(verified.getName()) && !WawelForge.assignedNames(wawelauth$connection)) {
                 reservation.close();
                 login.disconnect(Component.literal("Your server name is " + reservation.entry.name
                     + ". This client needs assigned-name support to join."));
@@ -42,9 +43,7 @@ abstract class NameAdmission {
                 return;
             }
             wawelauth$reservation = reservation;
-            var profile = new GameProfile(verified.getId(), reservation.entry.name);
-            profile.getProperties().putAll(verified.getProperties());
-            login.gameProfile = profile;
+            login.gameProfile = ServerProfile.assigned(verified, reservation.entry);
         } catch (IllegalStateException refusal) {
             login.disconnect(Component.literal(refusal.getMessage()));
             ci.cancel();
