@@ -66,17 +66,20 @@ class Provider(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def properties(self, name, identity):
+        return [{"name": "waFixture", "value": "example"}]
+
     def do_GET(self):
         request = urlsplit(self.path)
         params = parse_qs(request.query)
         key = (request.path, params["username"][0], params["serverId"][0])
-        identity = self.server.joins.pop(key, None) if params.get("ip") == [HOST] else None
+        identity = self.server.joins.pop(key, None) if params.get("ip") == self.server.expected_ip else None
         self.server.lookups.append(request.path)
         self.send_response(200 if identity else 204)
         self.end_headers()
         if identity:
             self.wfile.write(json.dumps({"name": key[1], "id": identity.hex,
-                                         "properties": [{"name": "waFixture", "value": "example"}]}).encode())
+                                         "properties": self.properties(key[1], identity)}).encode())
 
 
 def status(port, marked):
@@ -172,7 +175,7 @@ def running(root, java, generation):
     require(process.returncode == 0, "unclean server shutdown")
 
 
-def prepare(root, args, providers, *, gui=False):
+def prepare(root, args, providers, *, gui=False, check_ip=True):
     shutil.copytree(args.runtime / "libraries", root / "libraries")
     shutil.copyfile(args.eula, root / "eula.txt")
     (root / "mods").mkdir()
@@ -184,7 +187,7 @@ def prepare(root, args, providers, *, gui=False):
     (root / "defaultconfigs/forge-server.toml").write_text("[server]\nadvertiseDedicatedServerToLan=false\n")
     (root / "server.properties").write_text(
         f"server-ip={HOST}\nserver-port={port}\nonline-mode=true\nnetwork-compression-threshold={256 if gui else -1}\n"
-        f"white-list={str(not gui).lower()}\nprevent-proxy-connections=true\n"
+        f"white-list={str(not gui).lower()}\nprevent-proxy-connections={str(check_ip).lower()}\n"
         'generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1}]}\n'
         "level-type=minecraft:flat\nview-distance=3\nsimulation-distance=3\nspawn-protection=0\n"
         "enable-rcon=false\nenable-query=false\nspawn-monsters=false\nspawn-animals=false\n")
@@ -237,6 +240,7 @@ def fixture(handler):
     with tempfile.TemporaryDirectory(prefix="wa-1201-") as tmp, HTTPServer((HOST, 0), handler) as issuer:
         root = Path(tmp)
         issuer.joins, issuer.lookups = {}, []
+        issuer.expected_ip = [HOST]
         worker = Thread(target=issuer.serve_forever, daemon=True)
         worker.start()
         try:

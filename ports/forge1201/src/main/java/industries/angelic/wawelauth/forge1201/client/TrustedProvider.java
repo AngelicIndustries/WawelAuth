@@ -11,6 +11,7 @@ import java.util.Map;
 import com.google.gson.Gson;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import net.minecraftforge.fml.loading.FMLPaths;
 
 /** Only the player's own configuration supplies login destinations. Ping data is a filter. */
 record TrustedProvider(String name, String apiRoot) {
@@ -24,6 +25,10 @@ record TrustedProvider(String name, String apiRoot) {
             (!"https".equals(uri.getScheme()) && !"127.0.0.1".equals(uri.getHost()) && !"[::1]".equals(uri.getHost()))) {
             throw new IllegalArgumentException("Provider requires an HTTPS API root");
         }
+    }
+
+    static List<TrustedProvider> configured() throws IOException {
+        return load(FMLPaths.CONFIGDIR.get().resolve("wawelauth/client-providers.json"));
     }
 
     static List<TrustedProvider> load(Path file) throws IOException {

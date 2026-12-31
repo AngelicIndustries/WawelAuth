@@ -18,7 +18,6 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.loading.FMLPaths;
 
 @Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT)
 public final class PickerScreen extends AccountPopup {
@@ -73,7 +72,7 @@ public final class PickerScreen extends AccountPopup {
     private static Result query(String address) {
         List<TrustedProvider> trusted;
         try {
-            trusted = TrustedProvider.load(FMLPaths.CONFIGDIR.get().resolve("wawelauth/client-providers.json"));
+            trusted = TrustedProvider.configured();
         } catch (IOException | RuntimeException e) {
             return new Result("Check client-providers.json");
         }

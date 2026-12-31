@@ -1,0 +1,134 @@
+package industries.angelic.wawelauth.forge1201.client;
+
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
+import com.mojang.authlib.properties.Property;
+
+/** Client-owned provider metadata and verified cosmetics. Never use a ping or player property as an API root. */
+final class ProviderTextures {
+    private static final Cache<String, ProviderTextures> authorities = CacheBuilder.newBuilder()
+        .maximumSize(32).expireAfterWrite(10, TimeUnit.MINUTES).build();
+    private static final Cache<Asset, byte[]> images = CacheBuilder.newBuilder()
+        .maximumWeight(8 * 1024 * 1024).weigher((Asset asset, byte[] bytes) -> bytes.length)
+        .expireAfterWrite(2, TimeUnit.MINUTES).build();
+
+    record Asset(String issuer, Type type, URI uri, boolean slim) {
+        byte[] pixels() throws Exception {
+            return images.get(this, () -> {
+                byte[] data = fetch(uri, 1024 * 1024);
+                if (!validPngHeader(data, type)) throw new IOException("Invalid player texture");
+                return data;
+            });
+        }
+    }
+
+    private final URI root;
+    private final PublicKey key;
+    private final List<String> domains;
+
+    ProviderTextures(TrustedProvider provider, JsonObject metadata) throws GeneralSecurityException {
+        root = URI.create(provider.apiRoot());
+        String pem = metadata.get("signaturePublickey").getAsString()
+            .replace("-----BEGIN PUBLIC KEY-----", "").replace("-----END PUBLIC KEY-----", "").replaceAll("\\s", "");
+        key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(pem)));
+        domains = new ArrayList<>();
+        for (var entry : metadata.getAsJsonArray("skinDomains")) {
+            String host = entry.getAsString().toLowerCase(Locale.ROOT);
+            if (!host.isBlank() && !host.equals(".")) domains.add(host);
+        }
+    }
+
+    static List<Asset> resolve(String issuer, UUID id, String name, Property property) throws Exception {
+        if (!property.hasSignature()) return List.of();
+        for (var provider : TrustedProvider.configured()) {
+            if (!(provider.apiRoot() + "/sessionserver").equals(issuer)) continue;
+            var authority = authorities.get(provider.apiRoot(), () -> new ProviderTextures(provider,
+                json(fetch(URI.create(provider.apiRoot() + "/"), 128 * 1024))));
+            return authority.verify(id, name, property);
+        }
+        return List.of();
+    }
+
+    List<Asset> verify(UUID id, String name, Property property) {
+        if (!property.hasSignature() || !property.isSignatureValid(key)) return List.of();
+        var payload = json(Base64.getDecoder().decode(property.getValue()));
+        String profileId = payload.get("profileId").getAsString();
+        if (!(id.toString().equalsIgnoreCase(profileId) || id.toString().replace("-", "").equalsIgnoreCase(profileId))
+            || !name.equals(payload.get("profileName").getAsString())) return List.of();
+        var textures = payload.getAsJsonObject("textures");
+        var assets = new ArrayList<Asset>();
+        for (Type type : List.of(Type.SKIN, Type.CAPE)) {
+            if (!textures.has(type.name())) continue;
+            var entry = textures.getAsJsonObject(type.name());
+            URI uri = URI.create(entry.get("url").getAsString());
+            if (!allowed(uri)) continue;
+            var metadata = entry.getAsJsonObject("metadata");
+            boolean slim = type == Type.SKIN && metadata != null && metadata.has("model")
+                && "slim".equals(metadata.get("model").getAsString());
+            assets.add(new Asset(root.toString(), type, uri, slim));
+        }
+        return assets;
+    }
+
+    private boolean allowed(URI uri) {
+        if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null) return false;
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        if (domains.stream().noneMatch(d -> d.startsWith(".") ? host.endsWith(d) : host.equals(d))) return false;
+        if ("http".equals(root.getScheme())) {
+            // Only a loopback fixture may use HTTP, and only at its configured origin.
+            return root.getScheme().equals(uri.getScheme()) && root.getRawAuthority().equals(uri.getRawAuthority());
+        }
+        return "https".equalsIgnoreCase(uri.getScheme()) && (uri.getPort() == -1 || uri.getPort() == 443
+            || (host.equals(root.getHost()) && uri.getPort() == root.getPort()));
+    }
+
+    static boolean validPngHeader(byte[] data, Type type) {
+        if (data.length < 33) return false;
+        var header = ByteBuffer.wrap(data);
+        if (header.getLong() != 0x89504e470d0a1a0aL || header.getInt() != 13 || header.getInt() != 0x49484452) return false;
+        int width = header.getInt(), height = header.getInt();
+        if (type == Type.SKIN) return width == 64 && (height == 32 || height == 64);
+        return type == Type.CAPE && width >= 64 && width <= 1024 && width == 2 * height && height > 0;
+    }
+
+    private static JsonObject json(byte[] bytes) {
+        return JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+
+    private static byte[] fetch(URI uri, int limit) throws IOException {
+        var connection = (HttpURLConnection) uri.toURL().openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(4000);
+        connection.setReadTimeout(5000);
+        try {
+            if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > limit)
+                throw new IOException("Provider response unavailable");
+            try (var input = connection.getInputStream()) {
+                var bytes = input.readNBytes(limit + 1);
+                if (bytes.length > limit) throw new IOException("Provider response too large");
+                return bytes;
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+}

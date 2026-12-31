@@ -45,7 +45,13 @@ Install the same remapped jar on the client. List trusted Yggdrasil API roots in
 
 Select a saved server in **Multiplayer**, click **Wawel Auth**, and sign in to a matching provider. The picker checks the advertised `/authserver` and `/sessionserver` against the local configuration. Use **Join Server** or **Done** followed by the ordinary multiplayer join. Choose the launcher row to clear the binding. The **x** forgets the account across servers in this game session.
 
-The prototype supports password login with one selected profile. Account sessions and bindings live in memory until exit. It leaves the launcher's account intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, provider-specific skins, OAuth and two-step prompts on the modern client remain open.
+The prototype supports password login with one selected profile. Account sessions and bindings live in memory until exit. It leaves the launcher's account intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, OAuth and two-step prompts on the modern client remain open.
+
+### Provider skins and capes
+
+For players on a WA server, the client can render signed Yggdrasil skins and capes from providers already in `client-providers.json`. The client reads `signaturePublickey` and `skinDomains` from the configured API root. It checks the texture signature, profile ID, name and download host. Each viewer needs the provider configured. A server announcement alone cannot authorize downloads. Microsoft profiles use Minecraft's own skin loader.
+
+The port supports standard 64×32 and 64×64 skins, slim metadata and static 2:1 capes up to 1024×512. Texture downloads require HTTPS, except for same-origin loopback fixtures. Missing or invalid provider data leaves the default appearance. Animated capes and custom skulls are outside this replay.
 
 ### Secure chat and No Chat Reports
 
@@ -79,7 +85,7 @@ python3 -B tests/harness/forge1201_gui.py \
   --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
 ```
 
-`$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory.
+`$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
 
 ### Chat policy replay
 
@@ -98,3 +104,13 @@ These cases use synthetic accounts on Forge 47.4.29. They do not test signed Mic
 To repeat the compatibility checks, supply a local copy of [No Chat Reports 2.2.6 for Forge 1.20.1](https://modrinth.com/mod/no-chat-reports/version/nxKNBgJb) to the graphical replay. Run with `--chat required` and `--chat optional`. For each mode, test every combination of `--ncr-client "$NCR_JAR"` and `--ncr-server "$NCR_JAR"`, including neither. The runner copies the jar only into the requested temporary game directories. It checks the marked and ordinary pings, picker hint, selected sender and server response after each switch.
 
 The stock NCR server announced both flags even with `enforce-secure-profile=false`. In these fixtures, chat and `/me` reached the sender with the selected name under both settings. Client-only NCR displayed its own refusal message on a plain server requiring secure profiles. With optional profiles, that server logged the chat as unsigned even though the NCR client omitted the log prefix.
+
+### Signed launcher replay
+
+Use the dedicated server command above with `tests/harness/forge1201_live.py` and add `--game` pointing to a **new, nonexistent** game directory in a Forge 47.4.29 instance. Start the game from the launcher once the server prints its address. The fixture exposes only loopback listeners and also contacts Microsoft's session server for launcher joins. It uses secure chat and vanilla's default IP forwarding setting.
+
+1. Join the saved server with a Microsoft launcher profile and send `wa-before`.
+2. Disconnect. In the WA picker, choose **Sign in to Second**. The disposable test identity is `WaBeta` with the fixture password `synthetic`. Join and check for an orange skin and blue cape.
+3. Disconnect, select **Launcher**, join again and send `wa-after`.
+
+The fixture checks the two trusted chat broadcasts, intervening provider join and issuer ownership. It exits on success or after `--minutes` (default 30). It removes the world and its temporary provider settings. The launcher instance remains local.

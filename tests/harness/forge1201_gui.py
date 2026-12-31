@@ -1,5 +1,6 @@
 """Drive a private Forge 1.20.1 client through two synthetic issuers with McHarness and Xvfb."""
 import argparse
+import base64
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,10 @@ import shutil
 import struct
 import subprocess
 import time
+import zlib
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from forge import HOST, environment, read, require, stop_group, wait
 from forge1201 import ALPHA, BETA, Provider, arguments, check_status, fixture, prepare, running
@@ -16,8 +21,49 @@ VERSION = "1.20.1-forge-47.4.29"
 PLAYERS = {"first": ("WaAlpha", ALPHA), "second": ("WaBeta", BETA)}
 
 
+# Both issuers deliberately use the same filenames. Give each a different skin and cape.
+COLORS = {"WaAlpha": ("18ea7c", "dc217f"), "WaBeta": ("f58b1e", "285bf4")}
+
+
+def texture_png(color, height):
+    def chunk(label, data):
+        return struct.pack(">I", len(data)) + label + data + struct.pack(">I", zlib.crc32(label + data))
+
+    rows = (bytes([0]) + bytes.fromhex(color) * 64) * height
+    return (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 class LoginFixture(Provider):
+    def properties(self, name, identity):
+        route = next(key for key, player in PLAYERS.items() if player == (name, identity))
+        root = f"http://{HOST}:{self.server.server_port}/{route}"
+        skin = {"url": root + "/skin.png"}
+        if name == "WaBeta":
+            skin["metadata"] = {"model": "slim"}
+        payload = {"profileId": identity.hex, "profileName": name,
+                   "textures": {"SKIN": skin, "CAPE": {"url": root + "/cape.png"}}}
+        value = base64.b64encode(json.dumps(payload).encode())
+        signature = self.server.keys[route].sign(value, padding.PKCS1v15(), hashes.SHA1())
+        return [{"name": "textures", "value": value.decode(), "signature": base64.b64encode(signature).decode()}]
+
     def do_GET(self):
+        route, _, path = self.path.lstrip("/").partition("/")
+        if route in PLAYERS and path in ("", "skin.png", "cape.png"):
+            self.server.downloads.append((route, path))
+            if not path:
+                pem = self.server.keys[route].public_key().public_bytes(
+                    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+                body = json.dumps({"signaturePublickey": pem.decode(), "skinDomains": [HOST]}).encode()
+            else:
+                cape = path == "cape.png"
+                body = texture_png(COLORS[PLAYERS[route][0]][cape], 32 if cape else 64)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png" if path else "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.endswith("/publickeys"):
             self.send_response(200)
             self.end_headers()
@@ -84,10 +130,8 @@ def launch_args(args, game):
             "--accessToken", "0", "--userType", "legacy", "--width", "960", "--height", "540"]
 
 
-def client_files(instance, args, port, providers):
-    # McHarness expects this relative directory. The launch command selects Java 17.
-    game = instance / "run/client-java25"
-    for folder in ("harness", "mods", "config/wawelauth"):
+def client_config(game, args, port, providers):
+    for folder in ("mods", "config/wawelauth"):
         (game / folder).mkdir(parents=True)
     shutil.copyfile(args.wa, game / "mods/wawelauth.jar")
     (game / "config/wawelauth/client-providers.json").write_text(json.dumps({"providers": providers}))
@@ -100,6 +144,13 @@ def client_files(instance, args, port, providers):
 
     (game / "servers.dat").write_bytes(b"\x0a\0\0\x09" + utf("servers") + b"\x0a\0\0\0\1\x08" + utf("name")
                                        + utf("WA Forge 1.20.1") + b"\x08" + utf("ip") + utf(f"{HOST}:{port}") + b"\0\0")
+
+
+def client_files(instance, args, port, providers):
+    # McHarness expects this relative directory. The launch command selects Java 17.
+    game = instance / "run/client-java25"
+    client_config(game, args, port, providers)
+    (game / "harness").mkdir()
     launcher = instance / "modpackw"
     launcher.write_text('#!/bin/bash\nset -e\ncd run/client-java25\n'
                         'echo "$DISPLAY" > ../../display\necho "$XAUTHORITY" > ../../auth\n'
@@ -133,6 +184,19 @@ def drive(args, instance, game, env, runner, server, log):
         if args.shots:
             subprocess.run(["import", "-window", window, str(args.shots / (name + ".png"))],
                            check=True, env=env, timeout=6)
+
+    def check_color(region, color, label):
+        # World lighting scales the RGB values. Check the hue over a patch of the rendered player.
+        target = bytes.fromhex(color)
+
+        def visible():
+            pixels = subprocess.check_output(["import", "-window", window, "-crop", region, "-depth", "8", "rgb:-"],
+                                             env=env, timeout=6)
+            return sum(max(pixel) > 70 and all(abs(a / max(pixel) - b / max(target)) < 0.1
+                                                 for a, b in zip(pixel, target))
+                       for pixel in struct.iter_unpack("BBB", pixels)) >= 100
+
+        wait(visible, label, runner, 5)
 
     def chat_check(index, name):
         # Chat and /me carry signable text. /list is a control with no signable arguments.
@@ -245,9 +309,20 @@ def drive(args, instance, game, env, runner, server, log):
             raise
         wait(lambda: read(client_log).count("Connected to a modded server") == index + 1, name + " play", runner)
         time.sleep(2)
+        x("key", "F5")
+        try:
+            check_color("70x55+445+240", COLORS[name][0], name + " world skin")
+            check_color("70x95+445+295", COLORS[name][1], name + " cape")
+        finally:
+            shot("cape-" + str(index))
+        x("key", "F5")
+        x("key", "F5")
         x("keydown", "Tab")
-        shot("play-" + str(index))
-        x("keyup", "Tab")
+        try:
+            check_color("300x32+330+2", COLORS[name][0], name + " tab face")
+        finally:
+            shot("play-" + str(index))
+            x("keyup", "Tab")
         if args.chat:
             chat_check(index, name)
         x("key", "Escape")
@@ -260,12 +335,18 @@ def drive(args, instance, game, env, runner, server, log):
     click(580, 393)
 
 
+def local_providers(issuer):
+    issuer.keys = {key: rsa.generate_private_key(public_exponent=65537, key_size=2048) for key in PLAYERS}
+    issuer.downloads = []
+    providers = [dict(name=key.capitalize(), apiRoot=f"http://{HOST}:{issuer.server_port}/{key}") for key in PLAYERS]
+    return providers, [dict(p, sessionServerUrl=p["apiRoot"] + "/sessionserver") for p in providers]
+
+
 def replay(root, issuer, args):
     env = environment(root)
     env["MC_HARNESS_HOME"] = str(root)
     instance = root / "instances" / root.name
-    providers = [dict(name=key.capitalize(), apiRoot=f"http://{HOST}:{issuer.server_port}/{key}") for key in PLAYERS]
-    servers = [dict(p, sessionServerUrl=p["apiRoot"] + "/sessionserver") for p in providers]
+    providers, servers = local_providers(issuer)
     port = prepare(root, args, servers, gui=True)
     if args.chat:
         with (root / "server.properties").open("a") as properties:
@@ -305,6 +386,10 @@ def replay(root, issuer, args):
                 for p, (name, uid) in zip(providers, PLAYERS.values())}
     require({(e["name"], e["id"], e["issuer"]) for e in entries} == expected, "wrong owners")
     require(not issuer.joins, "unconsumed fixture joins")
+    print("Provider requests", issuer.downloads, flush=True)
+    for key in PLAYERS:
+        for path in ("", "skin.png", "cape.png"):
+            require(issuer.downloads.count((key, path)) == 1, f"texture cache or download failure {key}/{path}")
 
 
 def main():
