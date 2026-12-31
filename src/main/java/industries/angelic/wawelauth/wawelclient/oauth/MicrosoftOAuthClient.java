@@ -23,18 +23,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
-import net.minecraft.util.StatCollector;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.sun.net.httpserver.HttpServer;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
@@ -476,7 +474,7 @@ public class MicrosoftOAuthClient {
     }
 
     private static String tr(String key) {
-        return StatCollector.translateToLocal(key);
+        return ClientPlatform.tr(key);
     }
 
     private static String tr(String key, Object... args) {
@@ -664,7 +662,7 @@ public class MicrosoftOAuthClient {
 
     private static void debugProxyRequest(String method, String url, ProviderProxySettings proxySettings,
         ClientProvider provider) {
-        WawelAuth.debug(
+        ClientPlatform.debug(
             "Microsoft OAuth HTTP " + method
                 + " "
                 + url

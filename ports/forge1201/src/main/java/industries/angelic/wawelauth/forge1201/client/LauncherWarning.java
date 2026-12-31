@@ -9,7 +9,7 @@ final class LauncherWarning extends AccountPopup {
     private final Runnable confirm;
 
     LauncherWarning(Screen parent, Runnable confirm) {
-        super(parent, "Can't open saved sign-ins");
+        super(parent, "Saved account unavailable");
         this.confirm = confirm;
     }
 

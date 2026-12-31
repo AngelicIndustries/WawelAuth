@@ -2,11 +2,11 @@ package industries.angelic.wawelauth.wawelclient;
 
 import java.io.IOException;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
 /** Protocol operations run under the account lock. Only AccountManager writes the resulting state. */
 abstract class AccountSession {
@@ -64,7 +64,7 @@ abstract class AccountSession {
         account.setConsecutiveFailures(0);
         account.setLastError(null);
         if (status == AccountStatus.REFRESHED) account.setTokenIssuedAt(now);
-        WawelAuth.debug("Account " + account.getId() + " on " + account.getProviderName() + ": " + status);
+        ClientPlatform.debug("Account " + account.getId() + " on " + account.getProviderName() + ": " + status);
     }
 
     static void failed(ClientAccount account, AccountStatus status, String error) {
@@ -76,6 +76,6 @@ abstract class AccountSession {
         if (status == AccountStatus.UNVERIFIED) {
             account.setConsecutiveFailures(account.getConsecutiveFailures() + 1);
         }
-        WawelAuth.debug("Account " + account.getId() + " on " + account.getProviderName() + ": " + status);
+        ClientPlatform.debug("Account " + account.getId() + " on " + account.getProviderName() + ": " + status);
     }
 }

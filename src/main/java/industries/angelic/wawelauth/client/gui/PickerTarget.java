@@ -209,14 +209,7 @@ final class PickerTarget {
     }
 
     static Row row(ClientAccount account, AccountStatus cached) {
-        if (account == null) return null;
-        return new Row(
-            account.getId(),
-            account.getProviderName(),
-            ProviderDisplayName.displayName(account.getProviderName()),
-            account.getProfileUuid(),
-            account.getProfileName(),
-            cached != null ? cached : account.getStatus());
+        return industries.angelic.wawelauth.wawelclient.AccountSelection.row(account, cached);
     }
 
     void select(Row selected, boolean fromLogin, Runnable close, Consumer<Runnable> transition) {

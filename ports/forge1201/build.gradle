@@ -26,7 +26,12 @@ repositories {
     mavenCentral()
 }
 
+configurations { sqlite }
+def versions = new Properties()
+file('../../gradle.properties').withInputStream { versions.load(it) }
 dependencies {
+    sqlite("org.xerial:sqlite-jdbc:${versions.sqliteJdbcVersion}") { transitive = false }
+    implementation files(configurations.sqlite)
     implementation minecraft.dependency('net.minecraftforge:forge:1.20.1-47.4.29')
     testImplementation 'junit:junit:4.13.2'
 }
@@ -37,12 +42,13 @@ sourceSets.main.java {
     include 'industries/angelic/wawelauth/forge1201/**'
     def wa = 'industries/angelic/wawelauth'
     include "${wa}/client/auth/AccountForm.java", "${wa}/client/auth/LoginFlow.java", "${wa}/client/auth/LoginStep.java"
-    include "${wa}/client/gui/PopupPalette.java", "${wa}/wawelclient/LoginMethod.java", "${wa}/wawelclient/ServerCapabilities.java"
-    include "${wa}/wawelclient/oauth/DeviceAuthorization.java"
+    include "$wa/client/gui/PopupPalette.java", "$wa/client/gui/ProviderDisplayName.java", "$wa/client/picker/AccountPicker.java"
+    file('../account-sources.txt').eachLine { pattern -> include "$wa/wawelclient/$pattern" }
     def core = 'industries/angelic/wawelauth/wawelcore'
     for (def name : [
         'WawelCore', 'util/AddressDiagnostics',
-        'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
+        'config/JsonConfigIO', 'config/ClientRestrictions', 'config/LocalConfig', 'storage/sqlite/SqliteDatabase', 'storage/sqlite/EnumUtil', 'data/SkinModel',
+        'data/TextureType', 'util/NetworkAddress', 'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
         'data/AccountActions', 'data/ProfileProperty', 'data/UuidUtil', 'identity/ServerNames',
         'ping/AccountActionMetadata', 'ping/ProviderAdvertisement', 'ping/ProviderStatus', 'ping/WawelPingPayload',
         'session/SessionProfile', 'session/SessionVerifier',
@@ -56,16 +62,24 @@ sourceSets.test.java {
     srcDir '../../src/test/java'
     include 'industries/angelic/wawelauth/forge1201/**'
     include 'industries/angelic/wawelauth/wawelclient/oauth/DeviceAuthorizationTest.java'
+    include 'industries/angelic/wawelauth/wawelclient/AccountStoreTest.java'
+    include 'industries/angelic/wawelauth/wawelclient/AccountManagerTest.java'
+    include 'industries/angelic/wawelauth/wawelclient/DefaultProviderSeedingTest.java'
+    include 'industries/angelic/wawelauth/wawelclient/storage/sqlite/ClientStorageTest.java'
     include 'industries/angelic/wawelauth/wawelcore/session/SessionVerifierTest.java'
     include 'industries/angelic/wawelauth/wawelcore/util/ProviderEndpointTest.java'
 }
 
 tasks.processResources {
+    from('../../src/main/resources') { include 'assets/wawelauth/default-providers/**' }
     inputs.property 'modVersion', project.version
     filesMatching('META-INF/mods.toml') { expand(modVersion: project.version) }
 }
 
 tasks.jar {
+    from({ zipTree(configurations.sqlite.singleFile) }) {
+        include 'org/sqlite/**', 'META-INF/maven/org.xerial/sqlite-jdbc/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*'
+    }
     archiveClassifier = 'unobfuscated'
     manifest.attributes('MixinConfigs': 'wawelauth.forge1201.mixins.json')
 }

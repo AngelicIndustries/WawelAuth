@@ -19,8 +19,6 @@ import industries.angelic.wawelauth.wawelclient.http.YggdrasilHttpClient;
 import industries.angelic.wawelauth.wawelclient.storage.ClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.ClientDatabase;
-import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientAccountDAO;
-import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientProviderDAO;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
@@ -51,28 +49,17 @@ public class WawelClient {
         WawelAuth.LOG.info("Starting WawelAuth client module...");
         this.dataDir = dataDir;
 
-        if (!dataDir.exists() && !dataDir.mkdirs()) {
-            throw new RuntimeException("Failed to create client data directory: " + dataDir);
-        }
-
-        // Database
-        database = new ClientDatabase(new File(dataDir, "accounts.db"));
-        database.initialize();
-
-        // DAOs
-        providerDAO = new SqliteClientProviderDAO(database);
-        accountDAO = new SqliteClientAccountDAO(database);
-
-        // HTTP client
-        httpClient = new YggdrasilHttpClient();
-
-        // Provider registry
-        providerRegistry = new ProviderRegistry(providerDAO, httpClient);
-        providerRegistry.ensureDefaultProviders();
+        AccountStore store = new AccountStore(
+            dataDir,
+            industries.angelic.wawelauth.Config.getDataConfigDir(),
+            ServerBindingPersistence::clearMissingAccountBindings);
+        database = store.database;
+        providerDAO = store.providers;
+        accountDAO = store.accounts;
+        httpClient = store.http;
+        providerRegistry = store.registry;
+        accountManager = store.manager;
         localAuthProviderResolver = new LocalAuthProviderResolver(providerDAO);
-
-        // Account manager
-        accountManager = new AccountManager(accountDAO, providerDAO, httpClient);
         accountManager.startBackgroundRefresh();
 
         // Session bridge

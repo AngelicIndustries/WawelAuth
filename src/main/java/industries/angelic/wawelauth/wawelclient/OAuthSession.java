@@ -113,7 +113,7 @@ abstract class OAuthSession extends AccountSession {
                     s -> {}));
         }
 
-        private void apply(ClientAccount account, ProviderOAuthClient.LoginResult result) {
+        static void apply(ClientAccount account, ProviderOAuthClient.LoginResult result) {
             profile(account, result.getProfileUuid(), result.getProfileName());
             account.setAccessToken(result.getAccessToken());
             account.setRefreshToken(result.getRefreshToken());

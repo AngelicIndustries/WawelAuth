@@ -1,5 +1,7 @@
 package industries.angelic.wawelauth.forge1201.client;
 
+import static org.junit.Assert.*;
+
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -12,9 +14,8 @@ import java.util.UUID;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.authlib.properties.Property;
+import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import org.junit.Test;
-
-import static org.junit.Assert.*;
 
 public class ProviderTexturesTest {
     private static final UUID ID = UUID.randomUUID();

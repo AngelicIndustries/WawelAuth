@@ -4,6 +4,8 @@ import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
+import industries.angelic.wawelauth.wawelclient.DeviceLogin;
+import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -19,8 +21,9 @@ final class BrowserSignInScreen extends AccountPopup implements LoginFlow.View {
 
     BrowserSignInScreen(PickerScreen parent, TrustedProvider provider) {
         super(parent, "Sign in to " + provider.name());
-        request = new DeviceLogin(provider, parent.remember());
-        flow = ClientAccounts.login(provider, this, parent, request);
+        var service = ClientAccounts.logins(provider);
+        request = service.device();
+        flow = ClientAccounts.login(provider, this, parent, service);
     }
 
     @Override

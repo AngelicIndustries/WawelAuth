@@ -3,7 +3,6 @@ package industries.angelic.wawelauth.wawelcore.config;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.regex.Pattern;
 
 import com.gtnewhorizon.gtnhlib.config.Config;
 
@@ -25,102 +24,43 @@ public class ClientConfig {
 
     @Config.Comment("Regex patterns matched against provider name/API root. Credential management is disabled for matches.")
     @Config.DefaultStringList({ "^Mojang$", "ely\\.by", "littleskin\\.cn" })
-    public static String[] disableCredentials = { "^Mojang$", "ely\\.by", "littleskin\\.cn" };
+    public static String[] disableCredentials = ClientRestrictions.defaultCredentials();
 
     @Config.Comment("Refuse to connect to servers on Mojang's list of blocked servers, as the game does without Wawel Auth.")
     @Config.DefaultBoolean(false)
     public static boolean enforceMojangBlockedServers = false;
 
     @Config.Ignore
-    private static transient List<Pattern> compiledSkinPatterns;
-    @Config.Ignore
-    private static transient List<Pattern> compiledCapePatterns;
-    @Config.Ignore
-    private static transient List<Pattern> compiledResetPatterns;
-    @Config.Ignore
-    private static transient List<Pattern> compiledCredentialsPatterns;
+    private static transient ClientRestrictions restrictions;
 
-    public static boolean isSkinUploadDisabled(String providerName, String apiRoot) {
-        return matchesAny(providerName, apiRoot, getSkinPatterns());
+    public static synchronized ClientRestrictions restrictions() {
+        if (restrictions == null) restrictions = new ClientRestrictions(
+            disableSkinUpload,
+            disableCapeUpload,
+            disableTextureReset,
+            disableCredentials);
+        return restrictions;
     }
 
-    public static boolean isCapeUploadDisabled(String providerName, String apiRoot) {
-        return matchesAny(providerName, apiRoot, getCapePatterns());
+    public static synchronized void invalidatePatternCache() {
+        restrictions = null;
+        industries.angelic.wawelauth.wawelclient.platform.ClientPlatform.configure(ClientConfig::restrictions);
     }
 
-    public static boolean isTextureResetDisabled(String providerName, String apiRoot) {
-        return matchesAny(providerName, apiRoot, getResetPatterns());
+    public static boolean isSkinUploadDisabled(String name, String root) {
+        return restrictions().isSkinUploadDisabled(name, root);
     }
 
-    public static boolean isCredentialsDisabled(String providerName, String apiRoot) {
-        return matchesAny(providerName, apiRoot, getCredentialsPatterns());
+    public static boolean isCapeUploadDisabled(String name, String root) {
+        return restrictions().isCapeUploadDisabled(name, root);
     }
 
-    /**
-     * Invalidate compiled pattern caches so they are rebuilt on next access.
-     * Call this after modifying the pattern arrays.
-     */
-    public static void invalidatePatternCache() {
-        compiledSkinPatterns = null;
-        compiledCapePatterns = null;
-        compiledResetPatterns = null;
-        compiledCredentialsPatterns = null;
+    public static boolean isTextureResetDisabled(String name, String root) {
+        return restrictions().isTextureResetDisabled(name, root);
     }
 
-    private static boolean matchesAny(String providerName, String apiRoot, List<Pattern> patterns) {
-        if (patterns.isEmpty()) return false;
-        for (Pattern p : patterns) {
-            if (providerName != null && p.matcher(providerName)
-                .find()) {
-                return true;
-            }
-            if (apiRoot != null && !apiRoot.isEmpty()
-                && p.matcher(apiRoot)
-                    .find()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static List<Pattern> getSkinPatterns() {
-        if (compiledSkinPatterns == null) {
-            compiledSkinPatterns = compilePatterns(disableSkinUpload);
-        }
-        return compiledSkinPatterns;
-    }
-
-    private static List<Pattern> getCapePatterns() {
-        if (compiledCapePatterns == null) {
-            compiledCapePatterns = compilePatterns(disableCapeUpload);
-        }
-        return compiledCapePatterns;
-    }
-
-    private static List<Pattern> getResetPatterns() {
-        if (compiledResetPatterns == null) {
-            compiledResetPatterns = compilePatterns(disableTextureReset);
-        }
-        return compiledResetPatterns;
-    }
-
-    private static List<Pattern> getCredentialsPatterns() {
-        if (compiledCredentialsPatterns == null) {
-            compiledCredentialsPatterns = compilePatterns(disableCredentials);
-        }
-        return compiledCredentialsPatterns;
-    }
-
-    private static List<Pattern> compilePatterns(String[] raw) {
-        List<Pattern> result = new ArrayList<>();
-        if (raw == null) return result;
-        for (String s : raw) {
-            if (s != null && !s.trim()
-                .isEmpty()) {
-                result.add(Pattern.compile(s, Pattern.CASE_INSENSITIVE));
-            }
-        }
-        return result;
+    public static boolean isCredentialsDisabled(String name, String root) {
+        return restrictions().isCredentialsDisabled(name, root);
     }
 
     /**

@@ -4,20 +4,22 @@ import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
+import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
 
 final class SignInScreen extends AccountPopup implements LoginFlow.View {
     private final TrustedProvider provider;
     private final LoginFlow flow;
     private EditBox username, password;
+    private LoginFlow.Input challenge;
     private Button submit;
     private String message = "";
     private int color;
@@ -25,7 +27,7 @@ final class SignInScreen extends AccountPopup implements LoginFlow.View {
     SignInScreen(PickerScreen parent, TrustedProvider provider) {
         super(parent, "Sign in to " + provider.name());
         this.provider = provider;
-        this.flow = ClientAccounts.login(provider, this, parent, null);
+        this.flow = ClientAccounts.login(provider, this, parent, ClientAccounts.logins(provider));
     }
 
     @Override
@@ -50,7 +52,9 @@ final class SignInScreen extends AccountPopup implements LoginFlow.View {
         password.setFormatter((value, pos) -> FormattedCharSequence.forward("*".repeat(value.length()), Style.EMPTY));
         username.setValue(user);
         password.setValue(secret);
-        setInitialFocus(username);
+        username.visible = challenge == null;
+        setInitialFocus(challenge == null ? username : password);
+        if (challenge != null) password.setHint(Component.literal("Verification code"));
         int half = (inner - FORM_GAP) / 2;
         button(left, bottom - CONTROL_HEIGHT, half, "Cancel", false, this::onClose);
         submit = button(left + half + FORM_GAP, bottom - CONTROL_HEIGHT, half, "Login", true, this::submit);
@@ -58,12 +62,18 @@ final class SignInScreen extends AccountPopup implements LoginFlow.View {
     }
 
     private void submit() {
-        flow.submit(username.getValue(), password.getValue());
+        if (challenge != null) {
+            if (password.getValue().isBlank()) return;
+            var input = challenge;
+            challenge = null;
+            input.submit(password.getValue());
+        } else flow.submit(username.getValue(), password.getValue());
         if (!flow.ready()) password.setValue("");
     }
 
     private void updateFields() {
-        submit.active = flow.ready();
+        submit.active = flow.ready() || challenge != null;
+        if (flow.ready() && !username.visible) rebuildWidgets();
         username.setEditable(submit.active);
         password.setEditable(submit.active);
     }
@@ -91,7 +101,13 @@ final class SignInScreen extends AccountPopup implements LoginFlow.View {
         updateFields();
     }
     @Override public void deviceCode(String code) {}
-    @Override public void prompt(String message, LoginFlow.Input input) { throw new UnsupportedOperationException(); }
+    @Override public void prompt(String message, LoginFlow.Input input) {
+        challenge = input;
+        this.message = message.split("\n", 2)[0];
+        color = TEXT_PRIMARY;
+        password.setValue("");
+        rebuildWidgets();
+    }
 
     private void field(GuiGraphics g, EditBox field) {
         int y = field.getY() - 5;
@@ -102,7 +118,7 @@ final class SignInScreen extends AccountPopup implements LoginFlow.View {
     @Override
     protected void content(GuiGraphics g) {
         g.drawString(font, font.plainSubstrByWidth(provider.apiRoot(), inner), left, top + 16, TEXT_SECONDARY);
-        field(g, username);
+        if (username.visible) field(g, username);
         field(g, password);
         g.drawString(font, font.plainSubstrByWidth(message, inner), left, top + 84, color);
     }

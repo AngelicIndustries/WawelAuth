@@ -6,9 +6,9 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
 
 /**
@@ -41,7 +41,7 @@ public final class ProviderRoutedHttp {
         String label = providerName != null && !providerName.trim()
             .isEmpty() ? providerName : "direct";
 
-        WawelAuth.debug(
+        ClientPlatform.debug(
             purpose + " "
                 + url
                 + " [provider="
@@ -92,7 +92,7 @@ public final class ProviderRoutedHttp {
         if (shouldUseProviderProxy(settings) && jdkProxyHttpClient.supports(settings)) {
             String label = providerName != null && !providerName.trim()
                 .isEmpty() ? providerName : "direct";
-            WawelAuth.debug(
+            ClientPlatform.debug(
                 purpose + " "
                     + url
                     + " [provider="

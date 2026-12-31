@@ -1,4 +1,4 @@
-package industries.angelic.wawelauth.forge1201.client;
+package industries.angelic.wawelauth.wawelclient;
 
 import java.io.IOException;
 import java.net.URI;
@@ -9,48 +9,36 @@ import java.util.function.Consumer;
 import industries.angelic.wawelauth.wawelclient.oauth.DeviceAuthorization;
 
 /** A single browser form. Only the provider can supply the verification page. */
-final class DeviceLogin {
-    private final TrustedProvider provider;
+public final class DeviceLogin {
+
     private final DeviceAuthorization grant;
     private final DeviceAuthorization.Http http;
-    private final boolean remember;
     private volatile URI page;
     private volatile boolean closed;
 
-    DeviceLogin(TrustedProvider provider, boolean remember) {
-        this(provider, remember, SessionRenewal.HTTP);
-    }
-
-    DeviceLogin(TrustedProvider provider, DeviceAuthorization.Http http) {
-        this(provider, false, http);
-    }
-
-    DeviceLogin(TrustedProvider provider, boolean remember, DeviceAuthorization.Http http) {
-        this.remember = remember;
-        this.provider = provider;
+    public DeviceLogin(TrustedProvider provider, DeviceAuthorization.Http http) {
         this.grant = new DeviceAuthorization(java.util.Objects.requireNonNull(provider.browser()));
         this.http = http;
     }
 
-    URI page() {
+    public URI page() {
         return page;
     }
 
-    void close() {
+    public void close() {
         closed = true;
         page = null;
     }
 
-    CompletableFuture<ClientAccount> start(Consumer<String> code, Executor worker) {
+    public CompletableFuture<DeviceAuthorization.LoginResult> start(Consumer<String> code, Executor worker) {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 if (closed) throw new IOException();
-                var prompt = grant.begin(http, remember);
+                DeviceAuthorization.Prompt prompt = grant.begin(http, true);
                 if (closed) throw new IOException();
                 page = prompt.page;
                 code.accept(prompt.userCode);
-                var result = grant.await(http, prompt, () -> closed);
-                return ClientAccount.authorized(provider, result);
+                return grant.await(http, prompt, () -> closed);
             } catch (DeviceAuthorization.CodeExpiredException expired) {
                 throw new IllegalStateException(expired.getMessage());
             } catch (DeviceAuthorization.HttpStatusException failure) {

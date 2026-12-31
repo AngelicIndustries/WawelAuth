@@ -27,15 +27,15 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.wawelauth.Config;
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilHttpClient;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 import industries.angelic.wawelauth.wawelcore.util.HexUtil;
 import industries.angelic.wawelauth.wawelcore.util.NetworkAddress;
@@ -66,11 +66,16 @@ public class ProviderRegistry {
         SEEDED_DEFAULT_PROVIDER_RESOURCES = Collections.unmodifiableMap(resources);
     }
 
+    private final File defaultsRoot;
+    private final Runnable onRemoval;
     private final ClientProviderDAO providerDAO;
     private final YggdrasilHttpClient httpClient;
     private final Map<String, DefaultProviderDefinition> runtimeDefaultOverrides = new LinkedHashMap<>();
 
-    public ProviderRegistry(ClientProviderDAO providerDAO, YggdrasilHttpClient httpClient) {
+    public ProviderRegistry(ClientProviderDAO providerDAO, YggdrasilHttpClient httpClient, File defaultsRoot,
+        Runnable onRemoval) {
+        this.defaultsRoot = defaultsRoot;
+        this.onRemoval = onRemoval;
         this.providerDAO = providerDAO;
         this.httpClient = httpClient;
     }
@@ -92,7 +97,7 @@ public class ProviderRegistry {
             offline.setCreatedAt(System.currentTimeMillis());
             offline.setManualEntry(true);
             providerDAO.create(offline);
-            WawelAuth.LOG.info("Created built-in offline account provider");
+            WawelCore.LOG.info("Created built-in offline account provider");
         }
     }
 
@@ -104,7 +109,7 @@ public class ProviderRegistry {
             (dir, name) -> name != null && name.toLowerCase()
                 .endsWith(".json"));
         if (files == null || files.length == 0) {
-            WawelAuth.LOG.warn(
+            WawelCore.LOG.warn(
                 "No default providers found in {}. Default Microsoft/provider presets will be unavailable.",
                 directory.getAbsolutePath());
             return;
@@ -126,7 +131,7 @@ public class ProviderRegistry {
             try {
                 desired = toDefaultProvider(definition);
             } catch (IllegalArgumentException e) {
-                WawelAuth.LOG.warn("Skipping default provider '{}': {}", file.getAbsolutePath(), e.getMessage());
+                WawelCore.LOG.warn("Skipping default provider '{}': {}", file.getAbsolutePath(), e.getMessage());
                 continue;
             }
 
@@ -142,7 +147,7 @@ public class ProviderRegistry {
         releaseMissingDefaultProviders(loadedOverrides.keySet());
 
         if (synced > 0) {
-            WawelAuth.LOG.info("Synced {} default provider(s) from {}", synced, directory.getAbsolutePath());
+            WawelCore.LOG.info("Synced {} default provider(s) from {}", synced, directory.getAbsolutePath());
         }
     }
 
@@ -150,7 +155,7 @@ public class ProviderRegistry {
         ClientProvider existing = providerDAO.findByName(desired.getName());
         if (existing == null) {
             providerDAO.create(desired);
-            WawelAuth.LOG.info("Created default provider '{}' from default provider config", desired.getName());
+            WawelCore.LOG.info("Created default provider '{}' from default provider config", desired.getName());
             return;
         }
 
@@ -178,7 +183,7 @@ public class ProviderRegistry {
             released.setType(ProviderType.CUSTOM);
             released.setManualEntry(true);
             providerDAO.update(released);
-            WawelAuth.LOG
+            WawelCore.LOG
                 .info("Released missing default provider '{}' to custom/manual management", provider.getName());
         }
     }
@@ -255,7 +260,7 @@ public class ProviderRegistry {
 
         // 1. Resolve API root via ALI header
         String apiRoot = httpClient.resolveApiRoot(userUrl);
-        WawelAuth.debug("Resolved API root for '" + name + "': " + apiRoot);
+        ClientPlatform.debug("Resolved API root for '" + name + "': " + apiRoot);
 
         // 2. Fetch metadata
         JsonObject metadata = httpClient.getJson(apiRoot);
@@ -313,7 +318,7 @@ public class ProviderRegistry {
             throw new IllegalArgumentException("Provider name already taken: " + provider.getName());
         }
         providerDAO.create(provider);
-        WawelAuth.LOG.info("Added custom provider '{}' at {}", provider.getName(), provider.getApiRoot());
+        WawelCore.LOG.info("Added custom provider '{}' at {}", provider.getName(), provider.getApiRoot());
     }
 
     /**
@@ -332,11 +337,8 @@ public class ProviderRegistry {
         }
         // FK ON DELETE CASCADE handles account cleanup
         providerDAO.delete(name);
-        WawelClient client = WawelClient.instance();
-        if (client != null) {
-            ServerBindingPersistence.clearMissingAccountBindings(client.getAccountManager());
-        }
-        WawelAuth.LOG.info("Removed provider '{}' and all associated accounts", name);
+        onRemoval.run();
+        WawelCore.LOG.info("Removed provider '{}' and all associated accounts", name);
     }
 
     /**
@@ -368,7 +370,7 @@ public class ProviderRegistry {
         }
 
         providerDAO.rename(oldTrimmed, newTrimmed);
-        WawelAuth.LOG.info("Renamed provider '{}' -> '{}'", oldTrimmed, newTrimmed);
+        WawelCore.LOG.info("Renamed provider '{}' -> '{}'", oldTrimmed, newTrimmed);
     }
 
     public List<ClientProvider> listProviders() {
@@ -389,7 +391,7 @@ public class ProviderRegistry {
         validateProxySettings(normalized);
         provider.setProxySettings(normalized);
         providerDAO.update(provider);
-        WawelAuth.LOG.info(
+        WawelCore.LOG.info(
             "Updated proxy settings for provider '{}' (enabled={}, type={}, host={})",
             providerName,
             normalized.isEnabled(),
@@ -449,7 +451,7 @@ public class ProviderRegistry {
             }
             return new String(hexChars);
         } catch (Exception e) {
-            WawelAuth.LOG.warn("Failed to compute key fingerprint: {}", e.getMessage());
+            WawelCore.LOG.warn("Failed to compute key fingerprint: {}", e.getMessage());
             return null;
         }
     }
@@ -654,28 +656,21 @@ public class ProviderRegistry {
         try (Reader reader = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
             JsonElement root = new JsonParser().parse(reader);
             if (root == null || !root.isJsonObject()) {
-                WawelAuth.LOG
+                WawelCore.LOG
                     .warn("Skipping default provider '{}': root must be a JSON object", file.getAbsolutePath());
                 return null;
             }
             return DefaultProviderDefinition.fromJson(root.getAsJsonObject());
         } catch (Exception e) {
-            WawelAuth.LOG.warn("Failed to read default provider '{}': {}", file.getAbsolutePath(), e.getMessage());
+            WawelCore.LOG.warn("Failed to read default provider '{}': {}", file.getAbsolutePath(), e.getMessage());
             return null;
         }
     }
 
-    private static File ensureDefaultProviderDirectory() {
-        File root = Config.getDataConfigDir();
-        if (root == null) {
-            root = Config.getConfigDir();
-        }
-        if (root == null) {
-            root = Config.getLocalConfigDir();
-        }
-        File directory = new File(root, DEFAULT_PROVIDER_DIR_NAME);
+    private File ensureDefaultProviderDirectory() {
+        File directory = new File(defaultsRoot, DEFAULT_PROVIDER_DIR_NAME);
         if (!directory.exists() && !directory.mkdirs()) {
-            WawelAuth.LOG.warn("Failed to create default provider directory '{}'", directory.getAbsolutePath());
+            WawelCore.LOG.warn("Failed to create default provider directory '{}'", directory.getAbsolutePath());
         }
         return directory;
     }
@@ -688,7 +683,7 @@ public class ProviderRegistry {
         for (Map.Entry<String, String> entry : SEEDED_DEFAULT_PROVIDER_RESOURCES.entrySet()) {
             byte[] data = loadClasspathBytes(entry.getValue());
             if (data == null) {
-                WawelAuth.LOG.warn("Missing bundled default provider resource '{}'", entry.getValue());
+                WawelCore.LOG.warn("Missing bundled default provider resource '{}'", entry.getValue());
                 continue;
             }
             bundled.put(entry.getKey(), data);
@@ -716,7 +711,7 @@ public class ProviderRegistry {
                 boolean unedited = !file.exists()
                     || currentHash != null && currentHash.equals(seeded.getProperty(name));
                 if (!unedited) {
-                    WawelAuth.LOG.info(
+                    WawelCore.LOG.info(
                         "Kept the edited default provider file '{}'; this Wawel Auth version ships a different one, delete the file to use it",
                         file.getAbsolutePath());
                     continue;
@@ -725,7 +720,7 @@ public class ProviderRegistry {
                     continue;
                 }
                 if (current != null) {
-                    WawelAuth.LOG.info("Updated default provider file '{}' to this Wawel Auth version's", name);
+                    WawelCore.LOG.info("Updated default provider file '{}' to this Wawel Auth version's", name);
                 }
             }
             if (!bundledHash.equals(seeded.getProperty(name))) {
@@ -744,7 +739,7 @@ public class ProviderRegistry {
             try (InputStream in = new FileInputStream(file)) {
                 hashes.load(in);
             } catch (IOException e) {
-                WawelAuth.LOG.warn("Failed to read '{}': {}", file.getAbsolutePath(), e.getMessage());
+                WawelCore.LOG.warn("Failed to read '{}': {}", file.getAbsolutePath(), e.getMessage());
             }
         }
         return hashes;
@@ -772,7 +767,7 @@ public class ProviderRegistry {
     private static boolean writeAtomically(File file, byte[] data) {
         File parent = file.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            WawelAuth.LOG.warn("Failed to create default provider directory '{}'", parent.getAbsolutePath());
+            WawelCore.LOG.warn("Failed to create default provider directory '{}'", parent.getAbsolutePath());
             return false;
         }
         java.nio.file.Path target = file.toPath();
@@ -790,7 +785,7 @@ public class ProviderRegistry {
             }
             return true;
         } catch (IOException e) {
-            WawelAuth.LOG
+            WawelCore.LOG
                 .warn("Failed to write default provider file '{}': {}", file.getAbsolutePath(), e.getMessage());
             return false;
         }
@@ -819,7 +814,7 @@ public class ProviderRegistry {
             }
             return out.toByteArray();
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to read bundled default provider resource '{}': {}", path, e.getMessage());
+            WawelCore.LOG.warn("Failed to read bundled default provider resource '{}': {}", path, e.getMessage());
             return null;
         }
     }

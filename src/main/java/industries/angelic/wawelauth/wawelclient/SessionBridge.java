@@ -477,13 +477,8 @@ public class SessionBridge {
             return;
         }
 
-        JsonObject body = new JsonObject();
-        body.addProperty("accessToken", token);
-        body.addProperty("selectedProfile", UuidUtil.toUnsigned(profile.getId()));
-        body.addProperty("serverId", serverId);
-
         try {
-            httpClient.postJson(provider, provider.sessionUrl("/session/minecraft/join"), body);
+            httpClient.joinServer(provider, profile.getId(), token, serverId);
             WawelAuth.debug("joinServer succeeded for provider '" + provider.getName() + "'");
         } catch (YggdrasilRequestException e) {
             // Local provider with disabled/unavailable API, let server-side verification handle it

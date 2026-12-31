@@ -1,10 +1,8 @@
 package industries.angelic.wawelauth.client.gui;
 
-import cpw.mods.fml.relauncher.Side;
-import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
-@SideOnly(Side.CLIENT)
 public final class ProviderDisplayName {
 
     private static final String MICROSOFT_DISPLAY_NAME_KEY = "wawelauth.gui.common.microsoft";
@@ -26,10 +24,10 @@ public final class ProviderDisplayName {
             return "?";
         }
         if (isMicrosoftProvider(providerName)) {
-            return GuiText.tr(MICROSOFT_DISPLAY_NAME_KEY);
+            return ClientPlatform.tr(MICROSOFT_DISPLAY_NAME_KEY);
         }
         if (isOfflineProvider(providerName)) {
-            return GuiText.tr(OFFLINE_DISPLAY_NAME_KEY);
+            return ClientPlatform.tr(OFFLINE_DISPLAY_NAME_KEY);
         }
         return providerName;
     }

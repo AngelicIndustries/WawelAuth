@@ -1,6 +1,6 @@
 """Loopback signed launcher replay or browser provider joins. Launch the game normally."""
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 import re
@@ -10,30 +10,44 @@ from uuid import uuid4
 
 from forge import HOST, read, require
 from forge1201 import arguments, check_status, fixture, prepare, running, status
-from forge1201_gui import LoginFixture, browser_providers, client_config, local_providers
+from forge1201_gui import LoginFixture, browser_providers, client_config, local_providers, seed_providers
 
 MICROSOFT = "https://sessionserver.mojang.com"
 
 
 @contextmanager
 def stage(game, args, port, providers):
-    config = game / "config/wawelauth/client-providers.json"
     if args.reuse_port:
-        # Reuse only a prepared test instance. Leave the saved server, options and mods alone.
         require((game / "mods/wawelauth.jar").read_bytes() == args.wa.read_bytes(), "different client jar")
-        original = json.dumps({"providers": providers}).encode()
-        with config.open("xb") as output:
-            output.write(original)
     else:
         game.mkdir()
-        client_config(game, args, port, providers)
-        original = config.read_bytes()
-    try:
+        client_config(game, args, port, [])
+    if not providers:
+        # Real providers come from the player's WA registry. Never stage or inspect their account database.
         yield
-    finally:
-        # Ephemeral HTTP provider ports must not remain trusted after the issuer exits.
-        if config.is_file() and config.read_bytes() == original:
-            config.unlink()
+        return
+
+    # The signed launcher replay uses short-lived loopback providers and a private, instance-only store.
+    config = game / "config/wawelauth"
+    config.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="wa-fixture-") as temporary, ExitStack() as cleanup:
+        root = Path(temporary)
+        defaults = root / "default-providers"
+        defaults.mkdir()
+        seed_providers(defaults, providers)
+        (root / "client").mkdir()
+        (root / "local.json").write_text(json.dumps({"useOsConfigDir": False}))
+
+        def unstage(link, target):
+            if link.is_symlink() and link.readlink() == target:
+                link.unlink()
+
+        # Creation is exclusive. Never replace an existing local.json, registry or client directory.
+        for name in ("client", "default-providers", "local.json"):
+            link = config / name
+            link.symlink_to(root / name, target_is_directory=name != "local.json")
+            cleanup.callback(unstage, link, root / name)
+        yield
 
 
 def seed_owner(path, name, issuer):
@@ -76,18 +90,76 @@ def verify(log, owners, client, assigned=None):
     return True
 
 
-def verified_providers(log, owners, servers):
+def visits(log, owners, servers):
     issuers = {s["sessionServerUrl"]: s["name"] for s in servers}
-    verified = set()
-    for owner in owners:
-        provider = issuers.get(owner["issuer"])
-        if provider is None:
+    players = {o["name"]: (issuers[o["issuer"]], o.get("id")) for o in owners if o["issuer"] in issuers}
+    active = set()
+    for event in re.finditer(r"\]: ([A-Za-z0-9_]{1,16}) (joined|left) the game$", log, re.MULTILINE):
+        name, action = event.groups()
+        if name not in players:
             continue
-        name = re.escape(owner["name"])
-        joined = re.search(rf"\]: {name} joined the game$", log, re.MULTILINE)
-        if joined and re.search(rf"\]: {name} left the game$", log[joined.end():], re.MULTILINE):
-            verified.add(provider)
-    return verified
+        if action == "joined":
+            active.add(name)
+        elif name in active:
+            active.remove(name)
+            yield players[name]
+
+
+def verified_providers(log, owners, servers):
+    return {provider for provider, _ in visits(log, owners, servers)}
+
+
+def launch_stamp(game):
+    # The small timestamp prefix distinguishes log rotations even when an inode is recycled.
+    try:
+        with (game / "logs/latest.log").open("rb") as f:
+            stamp = f.read(24)
+            return stamp if len(stamp) == 24 else None
+    except FileNotFoundError:
+        return None
+
+
+class RestartCheck:
+    def __init__(self):
+        self.launch = None
+        self.start = 0
+        self.original = None
+        self.expected = None
+        self.seen = set()
+        self.before = None
+
+    def check(self, log, owners, servers, stamp):
+        if not stamp:
+            return False
+        if self.launch != stamp:
+            self.seen.clear()
+            self.launch = stamp
+            self.start = len(log)
+            return False
+        current = list(visits(log[self.start:], owners, servers))
+        if not current:
+            return False
+        if self.before == stamp:
+            self.expected = current[-1]
+            self.original = dict(current)
+            return False
+        if self.original is not None:
+            require(current[0] == self.expected, "first rejoin did not match the last saved selection")
+        for provider, identity in current:
+            require(identity and (self.original is None or self.original[provider] == identity),
+                    "profile changed between launches")
+            if provider not in self.seen:
+                print("Verified", provider, "join and disconnect", flush=True)
+                self.seen.add(provider)
+        if len(self.seen) < len(servers):
+            return False
+        if self.original is not None:
+            return True
+        self.before = stamp
+        self.original = dict(current)
+        self.expected = current[-1]
+        print("Both providers verified. Restart the game and join directly with", self.expected[0], flush=True)
+        return False
 
 
 def browser_joins(args):
@@ -98,14 +170,20 @@ def browser_joins(args):
         with (root / "server.properties").open("a") as properties:
             properties.write("enforce-secure-profile=false\n")
         owners = root / "world/data/wawelauth-names.json"
-        with running(root, args.java, 1) as (server, log), stage(args.game, args, port, providers):
+        with running(root, args.java, 1) as (server, log), stage(args.game, args, port, []):
             check_status(port, servers)
             print(f"Ready at {HOST}:{port} for {args.minutes} minutes", flush=True)
             deadline = time.monotonic() + 60 * args.minutes
             seen = set()
+            restart = RestartCheck() if args.restart else None
             while time.monotonic() < deadline:
                 require(server.poll() is None, "server stopped early")
-                if owners.is_file():
+                if restart is not None:
+                    records = json.loads(owners.read_text()) if owners.is_file() else []
+                    if restart.check(read(log), records, servers, launch_stamp(args.game)):
+                        print("PASS: both profiles verified across a game restart", flush=True)
+                        return
+                elif owners.is_file():
                     verified = verified_providers(read(log), json.loads(owners.read_text()), servers)
                     for provider in sorted(verified - seen):
                         print("Verified", provider, "join and disconnect", flush=True)
@@ -123,6 +201,7 @@ def main():
     parser.add_argument("--reuse-port", type=int, help="reuse the existing test instance and saved loopback port")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--assigned", help="reserve this launcher name in the disposable world before login")
+    mode.add_argument("--restart", action="store_true", help="verify both browser profiles before and after a restart")
     mode.add_argument("--oauth", action="store_true", help="test Ely.by and LittleSkin with manual browser approval")
     parser.add_argument("--minutes", type=int, default=30)
     args = arguments(parser)
@@ -131,7 +210,7 @@ def main():
     else:
         require(not args.game.exists() and args.game.parent.is_dir(), "supply a fresh game directory")
     require(1 <= args.minutes <= 90, "invalid time limit")
-    if args.oauth:
+    if args.oauth or args.restart:
         return browser_joins(args)
     with fixture(LoginFixture) as (root, issuer):
         providers, servers = local_providers(issuer)

@@ -144,11 +144,21 @@ def launch_args(args, game):
             "--accessToken", "0", "--userType", "legacy", "--width", "960", "--height", "540"]
 
 
+def seed_providers(defaults, providers):
+    for index, provider in enumerate(providers):
+        if provider["apiRoot"].startswith("http://127.0.0.1:"):
+            (defaults / f"fixture-{index}.json").write_text(json.dumps(provider))
+
+
 def client_config(game, args, port, providers):
     for folder in ("mods", "config/wawelauth"):
         (game / folder).mkdir(parents=True)
     shutil.copyfile(args.wa, game / "mods/wawelauth.jar")
-    (game / "config/wawelauth/client-providers.json").write_text(json.dumps({"providers": providers}))
+    if providers:
+        defaults = game / "config/wawelauth/default-providers"
+        defaults.mkdir()
+        (game / "config/wawelauth/local.json").write_text(json.dumps({"useOsConfigDir": False}))
+        seed_providers(defaults, providers)
     (game / "options.txt").write_text("version:3465\nguiScale:2\nrenderDistance:3\nsimulationDistance:5\n"
                                       "maxFps:30\nenableVsync:false\nskipMultiplayerWarning:true\n"
                                       "onboardAccessibility:false\nlang:en_us\n")
@@ -164,10 +174,14 @@ def client_files(instance, args, port, providers):
     # McHarness expects this relative directory. The launch command selects Java 17.
     game = instance / "run/client-java25"
     if game.exists():
-        require(args.remember, "unexpected existing game directory")
+        require(args.accounts, "unexpected existing game directory")
         (game / "logs/latest.log").replace(game / "logs/previous.log")
     else:
-        client_config(game, args, port, providers)
+        client_config(game, args, port, [] if args.accounts else providers)
+        if args.accounts:
+            defaults = instance.parent.parent / "data/wawelauth/default-providers"
+            defaults.mkdir(parents=True, exist_ok=True)
+            seed_providers(defaults, providers)
         (game / "harness").mkdir()
     launcher = instance / "modpackw"
     launcher.write_text('#!/bin/bash\nset -e\ncd run/client-java25\n'
@@ -184,6 +198,7 @@ def client(root, args, port, providers, label, server, log):
     game = client_files(instance, args, port, providers)
     env = environment(instance)
     env["MC_HARNESS_HOME"] = str(root)
+    env["XDG_DATA_HOME"] = str(root / "data")
     if args.ncr_client:
         shutil.copyfile(args.ncr_client, game / "mods/nochatreports.jar")
     commands = instance / "empty"
@@ -500,57 +515,43 @@ def browser_prompts(root, args):
     require(json.loads((root / "world/data/wawelauth-names.json").read_text()) == [], "unexpected admission")
 
 
-def remembered_joins(root, args, issuer, port, providers, server, log):
-    # Three launches join with one disposable account. A fourth checks the unreadable-file warning.
-    initial = None
-    for index in range(3):
+def shared_accounts(root, args, issuer, port, providers, server, log):
+    # Both game directories have their own servers.dat but share a disposable OS data directory.
+    for index, label in enumerate(("saved", "saved", "other")):
         issuer.expire = index > 0
-        with client(root, args, port, providers, "saved", server, log) as ui:
+        with client(root, args, port, providers, label, server, log) as ui:
             ui.prefix = f"{index}-"
-            saved = ui.client_log.parents[1] / ".wawelauth-sessions"
+            game = ui.client_log.parents[1]
             if not index:
                 ui.picker(0)
-                ui.click(625, 169)
-                ui.x("mousemove", "--window", ui.window, "830", "185")
-                ui.shot("remember")
                 ui.login("WaAlpha", 260, 86)
                 ui.click(600, 415)
-            else:
+            elif index == 1:
                 ui.click(480, 100)
                 ui.click(271, 450)
+            else:
+                ui.picker(1)
+                ui.shot("shared")
+                require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "binding leaked")
+                ui.click(430, 238)
+                ui.click(600, 415)
             ui.joined(0, "WaAlpha", index + 1, "first")
             ui.tab(0, ["first"])
             ui.disconnect("WaAlpha", index + 1)
             require(issuer.signins == 1 and issuer.renewed == (index > 0), "unexpected sign-in or renewal count")
-            if index == 0:
-                initial = saved.read_bytes()
-                require(b"fixture-first" not in initial and b"synthetic" not in initial, "plain session data")
-            elif index == 1:
-                require(saved.read_bytes() != initial, "renewed session not saved")
-            else:
+            require((root / "data/wawelauth/accounts.db").is_file(), "account store missing")
+            saved = (game / "servers.dat").read_bytes()
+            require(b"wawelAccountId" in saved and b"fixture-first" not in saved and b"synthetic" not in saved,
+                    "invalid server binding")
+            if index == 1:
                 ui.picker(1)
-                ui.shot("restored")
-                ui.click(702, 238)
-                ui.popup(110)
-                require(not saved.exists(), "forget left the session on disk")
-                ui.shot("forgotten")
+                ui.click(430, 182)
+                ui.shot("launcher")
+                require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "launcher retained binding")
+                ui.x("key", "Escape")
             ui.quit()
-    require(not issuer.joins, "unconsumed joins")
-    print("Verified saved choice, automatic renewal, second restart and forget", flush=True)
-    saved.write_bytes(b"incomplete")
-    with client(root, args, port, providers, "saved", server, log) as ui:
-        ui.click(480, 100)
-        ui.click(271, 450)
-        ui.popup(178)
-        ui.shot("unreadable")
-        ui.click(365, 325)
-        ui.picker(0)
-        ui.shot("saving-disabled")
-        ui.x("key", "Escape")
-        ui.quit()
-    require(saved.read_bytes() == b"incomplete", "unreadable data was replaced")
-    require(read(log).count(" joined the game") == 3, "unexpected join")
-    print("Verified unreadable data prompts before using launcher", flush=True)
+    require(not issuer.joins and read(log).count(" joined the game") == 3, "unexpected join")
+    print("Verified direct rejoin, renewal, launcher reset and shared account in second game directory", flush=True)
 
 
 def replay(root, issuer, args):
@@ -573,8 +574,8 @@ def replay(root, issuer, args):
             require(secure is (args.chat == "required" or bool(args.ncr_server)),
                     f"unexpected secure chat announcement {secure!r}")
             print("Verified", args.chat, "secure chat flag", secure, "NCR server", bool(args.ncr_server), flush=True)
-        if args.remember:
-            remembered_joins(root, args, issuer, port, providers, server, log)
+        if args.accounts:
+            shared_accounts(root, args, issuer, port, providers, server, log)
             return
         with ExitStack() as stack:
             def launch(label):
@@ -607,14 +608,14 @@ def main():
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
-    parser.add_argument("--remember", action="store_true", help="check persistence, renewal and storage errors across four launches")
+    parser.add_argument("--accounts", action="store_true", help="check global accounts, local server choices and renewal across three launches")
     parser.add_argument("--collisions", action="store_true", help="join simultaneously with two same-name accounts")
     parser.add_argument("--browser-prompts", action="store_true",
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    if args.remember and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
-        parser.error("--remember is a separate restart check")
+    if args.accounts and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
+        parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--browser-prompts is a separate sign-in check")
     if args.collisions:
@@ -631,7 +632,7 @@ def main():
             return
         replay(root, issuer, args)
     mode = "simultaneous assigned names" if args.collisions else "account switching"
-    print("PASS: Forge 1.20.1", "remembered sign-ins" if args.remember else mode, "and cleanup")
+    print("PASS: Forge 1.20.1", "shared accounts" if args.accounts else mode, "and cleanup")
 
 
 if __name__ == "__main__":

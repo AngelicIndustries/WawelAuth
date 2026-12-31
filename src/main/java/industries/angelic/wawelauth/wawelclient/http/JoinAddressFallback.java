@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /**
  * A second way to reach a Wawel Auth server's web API: the address the player joins it with. The server serves its
@@ -57,7 +57,7 @@ public final class JoinAddressFallback {
             if (!isUnreachable(e)) throw e;
             T result = request.send(join + url.substring(advertised.length()));
             if (USE_JOIN.add(advertised)) {
-                WawelAuth.LOG.info(
+                WawelCore.LOG.info(
                     "A server's advertised Wawel Auth address didn't answer ({}), using the address it was joined with",
                     e.getClass()
                         .getSimpleName());

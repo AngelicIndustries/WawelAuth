@@ -3,7 +3,6 @@ package industries.angelic.wawelauth.forge1201.mixin;
 import java.time.Duration;
 import java.util.function.Consumer;
 
-import com.mojang.authlib.exceptions.AuthenticationException;
 import industries.angelic.wawelauth.forge1201.ServerProfile;
 import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.forge1201.client.ClientAccount;
@@ -45,7 +44,7 @@ abstract class ClientLogin {
             ClientAccounts.join(wawelauth$account, hash);
             wawelauth$joined = true;
             ci.setReturnValue(null);
-        } catch (AuthenticationException | java.io.IOException | RuntimeException failure) {
+        } catch (java.io.IOException | RuntimeException failure) {
             ci.setReturnValue(Component.literal("Provider sign-in failed. Sign in again in Wawel Auth."));
         }
     }

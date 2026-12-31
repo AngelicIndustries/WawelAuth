@@ -15,9 +15,10 @@ import java.util.UUID;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
+import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
 
 /**
@@ -42,6 +43,16 @@ public class YggdrasilHttpClient {
         READ_TIMEOUT_MS,
         MAX_RESPONSE_BYTES,
         USER_AGENT);
+
+    public void joinServer(ClientProvider provider, java.util.UUID profileId, String token, String serverId)
+        throws IOException, YggdrasilRequestException {
+        JsonObject body = new JsonObject();
+        body.addProperty("accessToken", token);
+        body.addProperty("selectedProfile", UuidUtil.toUnsigned(profileId));
+        body.addProperty("serverId", serverId);
+
+        postJson(provider, provider.sessionUrl("/session/minecraft/join"), body);
+    }
 
     /**
      * Perform a JSON POST request.
@@ -229,7 +240,7 @@ public class YggdrasilHttpClient {
             throw new IOException("Upload file does not exist: " + (file != null ? file.getAbsolutePath() : "null"));
         }
 
-        WawelAuth.debug("HTTP " + method + " multipart " + url + " (file: " + file.getName() + ")");
+        ClientPlatform.debug("HTTP " + method + " multipart " + url + " (file: " + file.getName() + ")");
 
         String boundary = "----WawelAuthBoundary" + UUID.randomUUID()
             .toString()
@@ -304,7 +315,7 @@ public class YggdrasilHttpClient {
 
         try (ProviderProxySupport.AuthContext ignored = ProviderProxySupport.enterAuthContext(settings)) {
             for (int hop = 0; hop < MAX_ALI_HOPS; hop++) {
-                WawelAuth.debug("ALI resolve hop " + hop + ": " + currentUrl);
+                ClientPlatform.debug("ALI resolve hop " + hop + ": " + currentUrl);
 
                 HttpURLConnection conn = openConnection(currentUrl, settings);
                 try {
@@ -370,7 +381,7 @@ public class YggdrasilHttpClient {
     private static void beginRequest(String method, ClientProvider provider, String url, ProviderProxySettings settings,
         String transport) {
         AddressDiagnostics.checkRequest(provider != null ? "Provider '" + provider.getName() + "'" : "Request", url);
-        WawelAuth.debug(
+        ClientPlatform.debug(
             "HTTP " + method
                 + " "
                 + url
@@ -399,7 +410,7 @@ public class YggdrasilHttpClient {
             responseBody = "";
         }
 
-        WawelAuth.debug("HTTP response " + status);
+        ClientPlatform.debug("HTTP response " + status);
 
         if (status >= 200 && status < 300) {
             if (responseBody.isEmpty()) {

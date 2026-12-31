@@ -17,9 +17,7 @@ import java.util.function.Function;
 
 import com.google.gson.JsonObject;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.auth.LoginStep;
-import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -28,8 +26,10 @@ import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
 import industries.angelic.wawelauth.wawelclient.oauth.DeviceOAuthClient;
 import industries.angelic.wawelauth.wawelclient.oauth.MicrosoftOAuthClient;
 import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import industries.angelic.wawelauth.wawelclient.storage.ClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
@@ -55,6 +55,7 @@ public class AccountManager {
     private final ClientAccountDAO accountDAO;
     private final ClientProviderDAO providerDAO;
     private final YggdrasilHttpClient httpClient;
+    private ProviderRegistry registry;
     private final YggdrasilSession yggdrasil;
     private final OAuthSession microsoft;
     private final Function<String, DeviceOAuthClient> providerOAuth;
@@ -261,7 +262,8 @@ public class AccountManager {
                 if (account != null) fetchUploadSupport(account, providerDAO.findByName(account.getProviderName()));
             } catch (Exception e) {
                 // Until the account is picked again, nothing to upload: a provider that can't answer can't take one.
-                WawelAuth.debug("Couldn't ask which textures account " + accountId + " may upload: " + e.getMessage());
+                ClientPlatform
+                    .debug("Couldn't ask which textures account " + accountId + " may upload: " + e.getMessage());
                 uploadSupport.put(accountId, TextureUploadSupport.NONE);
             } finally {
                 uploadSupportAsked.remove(accountId);
@@ -297,7 +299,7 @@ public class AccountManager {
             try {
                 future.complete(doProbeCapeUpload(accountId));
             } catch (Exception e) {
-                WawelAuth.debug("Cape upload probe failed for account " + accountId + ": " + e.getMessage());
+                ClientPlatform.debug("Cape upload probe failed for account " + accountId + ": " + e.getMessage());
                 future.complete(CapeUploadInfo.unavailable("wawelauth.gui.cape_creator.upload_unknown"));
             }
         });
@@ -332,7 +334,7 @@ public class AccountManager {
             && meta.get("implementationName")
                 .isJsonPrimitive() ? meta.get("implementationName")
                     .getAsString() : null;
-        if (implementation == null || !WawelAuth.MODNAME.equalsIgnoreCase(implementation.trim())) {
+        if (implementation == null || !WawelCore.NAME.equalsIgnoreCase(implementation.trim())) {
             return CapeUploadInfo.otherServer();
         }
         JsonObject textures = meta.has("wawelauth") && meta.get("wawelauth")
@@ -394,7 +396,7 @@ public class AccountManager {
             try {
                 return discoverAccountActions(providerDAO.findByName(providerName));
             } catch (Exception e) {
-                WawelAuth.debug("Account action probe failed for '" + providerName + "': " + e.getMessage());
+                ClientPlatform.debug("Account action probe failed for '" + providerName + "': " + e.getMessage());
                 return AccountActions.FAILED;
             }
         }, scheduler);
@@ -491,7 +493,7 @@ public class AccountManager {
                         yggdrasil.invalidate(provider, account);
                     }
                 } catch (Exception e) {
-                    WawelAuth.debug("Failed to invalidate token on server (non-fatal): " + e.getMessage());
+                    ClientPlatform.debug("Failed to invalidate token on server (non-fatal): " + e.getMessage());
                 }
 
                 accountDAO.delete(id);
@@ -679,7 +681,7 @@ public class AccountManager {
             }
             syncCachedStatusFromStorage(account);
         } catch (Exception e) {
-            WawelAuth.debug("Could not sync cached account status for " + id + ": " + e.getMessage());
+            ClientPlatform.debug("Could not sync cached account status for " + id + ": " + e.getMessage());
         }
     }
 
@@ -701,7 +703,7 @@ public class AccountManager {
                 return cached;
             }
 
-            WawelAuth.debug(
+            ClientPlatform.debug(
                 "Synced cached status for account " + id
                     + " ("
                     + account.getProfileName()
@@ -731,12 +733,12 @@ public class AccountManager {
             for (ClientAccount account : accounts) {
                 statusCache.put(account.getId(), account.getStatus());
             }
-            WawelAuth.debug("Validating " + accounts.size() + " accounts on startup");
+            ClientPlatform.debug("Validating " + accounts.size() + " accounts on startup");
             for (ClientAccount account : accounts) {
                 try {
                     validateOrRefresh(account.getId(), null);
                 } catch (Exception e) {
-                    WawelAuth.LOG.warn(
+                    WawelCore.LOG.warn(
                         "Error validating account {} ({}): {}",
                         account.getId(),
                         account.getProfileName(),
@@ -744,7 +746,7 @@ public class AccountManager {
                 }
             }
         } catch (Exception e) {
-            WawelAuth.LOG.warn("Error during startup account validation: {}", e.getMessage());
+            WawelCore.LOG.warn("Error during startup account validation: {}", e.getMessage());
         }
     }
 
@@ -783,11 +785,12 @@ public class AccountManager {
                         validateOrRefresh(account.getId(), null);
                     }
                 } catch (Exception e) {
-                    WawelAuth.debug("Error in periodic check for account " + account.getId() + ": " + e.getMessage());
+                    ClientPlatform
+                        .debug("Error in periodic check for account " + account.getId() + ": " + e.getMessage());
                 }
             }
         } catch (Exception e) {
-            WawelAuth.LOG.warn("Error during periodic account check: {}", e.getMessage());
+            WawelCore.LOG.warn("Error during periodic account check: {}", e.getMessage());
         }
     }
 
@@ -808,8 +811,17 @@ public class AccountManager {
     }
 
     CompletableFuture<LoginStep> beginPassword(String name, String username, String password) {
+        return beginPassword(name, username, password, null);
+    }
+
+    CompletableFuture<LoginStep> beginPassword(String name, String username, String password, ClientProvider expected) {
         return schedule(() -> {
             ClientProvider provider = requireProvider(name);
+            if (expected != null && (!expected.getName()
+                .equals(name)
+                || !TrustedProvider.from(expected)
+                    .sameEndpoints(TrustedProvider.from(provider))))
+                throw new IOException("Provider changed. Start again.");
             if (!loginMethods(name).contains(LoginMethod.PASSWORD))
                 throw new IOException("Password sign-in unavailable.");
             String client = UuidUtil.toUnsigned(java.util.UUID.randomUUID());
@@ -818,7 +830,7 @@ public class AccountManager {
                 return verified(provider, username, response);
             String ticket = FactorClient.ticket(provider, response);
             String origin = FactorClient.issuer(provider);
-            String prompt = GuiText.tr("wawelauth.gui.factor.prompt", username) + "\n" + origin;
+            String prompt = ClientPlatform.tr("wawelauth.gui.factor.prompt", username) + "\n" + origin;
             return LoginStep.prompt(prompt, (value, progress) -> schedule(() -> {
                 checkProvider(provider);
                 JsonObject answer = new JsonObject();
@@ -845,8 +857,20 @@ public class AccountManager {
         ClientProvider current = requireProvider(provider.getName());
         if (!provider.authUrl("")
             .equals(current.authUrl("")) || !java.util.Objects.equals(provider.getApiRoot(), current.getApiRoot())
+            || !java.util.Objects.equals(provider.getSessionServerUrl(), current.getSessionServerUrl())
             || !loginMethods(provider.getName()).contains(LoginMethod.PASSWORD))
             throw new IOException("Provider changed. Start again.");
+    }
+
+    LoginStep verifiedDevice(ClientProvider provider,
+        industries.angelic.wawelauth.wawelclient.oauth.DeviceAuthorization.LoginResult result) {
+        return LoginStep.ready(() -> schedule(() -> {
+            checkProvider(provider);
+            ClientAccount account = new ClientAccount();
+            account.setProviderName(provider.getName());
+            OAuthSession.Device.apply(account, result);
+            return saveLogin(account, LoginMethod.OAUTH).getId();
+        }));
     }
 
     private LoginStep verified(ClientProvider provider, String username, JsonObject response) throws Exception {
@@ -944,7 +968,7 @@ public class AccountManager {
             }
             withTokenLock(account.getId(), () -> updateAccount(account));
         }
-        WawelAuth.LOG.info("Signed in '{}' on provider '{}' via {}", account.getProfileName(), provider, method);
+        WawelCore.LOG.info("Signed in '{}' on provider '{}' via {}", account.getProfileName(), provider, method);
         return account;
     }
 
@@ -983,7 +1007,7 @@ public class AccountManager {
         String baseUrl = resolveServicesBase(provider);
         String registerUrl = baseUrl + "/api/wawelauth/register";
         httpClient.postJson(provider, registerUrl, body);
-        WawelAuth.LOG.info("Registered account '{}' on provider '{}'", cleanUsername, providerName);
+        WawelCore.LOG.info("Registered account '{}' on provider '{}'", cleanUsername, providerName);
     }
 
     private void doChangePassword(ClientAccount account, String currentPassword, String newPassword, String code)
@@ -1025,7 +1049,7 @@ public class AccountManager {
 
         String baseUrl = resolveServicesBase(provider);
         httpClient.postJson(provider, baseUrl + "/api/wawelauth/change-password", body);
-        WawelAuth.LOG.info(
+        WawelCore.LOG.info(
             "Changed password for account '{}' on provider '{}'",
             account.getProfileName(),
             account.getProviderName());
@@ -1082,7 +1106,7 @@ public class AccountManager {
             statusStorageSyncAt.remove(account.getId());
         }
 
-        WawelAuth.LOG.info(
+        WawelCore.LOG.info(
             "Deleted server account '{}' on provider '{}'; removed {} local account row(s)",
             account.getProfileName(),
             account.getProviderName(),
@@ -1174,13 +1198,12 @@ public class AccountManager {
         }
     }
 
-    private static ClientProvider applyRuntimeProviderOverrides(ClientProvider provider) {
-        WawelClient client = WawelClient.instance();
-        if (client == null || client.getProviderRegistry() == null) {
-            return provider;
-        }
-        return client.getProviderRegistry()
-            .applyRuntimeOverrides(provider);
+    void setProviderRegistry(ProviderRegistry registry) {
+        this.registry = registry;
+    }
+
+    private ClientProvider applyRuntimeProviderOverrides(ClientProvider provider) {
+        return registry == null ? provider : registry.applyRuntimeOverrides(provider);
     }
 
     private String doUploadTexturesMicrosoft(ClientAccount account, ClientProvider provider, File skinFile,
@@ -1207,7 +1230,7 @@ public class AccountManager {
 
         String result = capeFile != null ? "Uploaded skin. Microsoft API does not support custom cape upload."
             : "Uploaded skin.";
-        WawelAuth.debug("Texture upload completed for Microsoft account " + account.getId() + ": " + result);
+        ClientPlatform.debug("Texture upload completed for Microsoft account " + account.getId() + ": " + result);
         return result;
     }
 
@@ -1242,7 +1265,7 @@ public class AccountManager {
         httpClient.deleteWithAuth(provider, baseUrl + "/api/user/profile/" + profileId + "/cape", accessToken);
 
         String result = "Skin and cape reset.";
-        WawelAuth.debug("Texture delete completed for account " + account.getId() + ": " + result);
+        ClientPlatform.debug("Texture delete completed for account " + account.getId() + ": " + result);
         return result;
     }
 
@@ -1284,7 +1307,7 @@ public class AccountManager {
             accessToken);
 
         String result = textureType == TextureType.SKIN ? "Skin reset." : "Cape removed.";
-        WawelAuth.debug("Texture delete completed for account " + account.getId() + ": " + result);
+        ClientPlatform.debug("Texture delete completed for account " + account.getId() + ": " + result);
         return result;
     }
 
@@ -1298,7 +1321,7 @@ public class AccountManager {
         httpClient.deleteWithAuth(provider, baseUrl + "/minecraft/profile/skins/active", accessToken);
 
         String result = "Skin reset.";
-        WawelAuth.debug("Texture delete completed for Microsoft account " + account.getId() + ": " + result);
+        ClientPlatform.debug("Texture delete completed for Microsoft account " + account.getId() + ": " + result);
         return result;
     }
 
@@ -1486,7 +1509,7 @@ public class AccountManager {
         } else {
             result = "Uploaded cape.";
         }
-        WawelAuth.debug("Texture upload completed for account " + account.getId() + ": " + result);
+        ClientPlatform.debug("Texture upload completed for account " + account.getId() + ": " + result);
         return result;
     }
 

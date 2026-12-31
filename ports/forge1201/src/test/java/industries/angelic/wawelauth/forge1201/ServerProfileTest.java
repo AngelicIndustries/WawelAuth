@@ -43,6 +43,7 @@ public class ServerProfileTest {
     public void launcherKeepsItsWorldNameAfterAProviderRename() {
         var profile = assign("NewName", "Alex_2", MICROSOFT);
         assertTrue(ServerProfile.matches(profile, true, id, "NewName", null));
+        assertTrue(ServerProfile.matches(profile, true, id, "NewName", MICROSOFT));
         assertFalse(ServerProfile.matches(profile, true, id, "Alex", null));
         assertFalse(ServerProfile.matches(profile, false, id, "NewName", null));
         assertNull(ServerProfile.issuer(profile));

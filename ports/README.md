@@ -11,7 +11,7 @@ The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for
 
 ## Sharing code
 
-The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects compile the same provider endpoint, device authorization, session verification and name allocation code. The modern jar contains the selected classes. There is no separate core mod to install.
+The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects use the same account store, provider registry, picker model, login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
 
 Keep loader events, mixin targets, Minecraft types and rendering in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
@@ -35,17 +35,11 @@ The first admitted player keeps the name. Another player with that name gets `_2
 
 ## Forge 1.20.1 client prototype
 
-Install the same remapped jar on the client. List trusted Yggdrasil API roots in the instance’s `config/wawelauth/client-providers.json`. The example assumes a server entry with `sessionServerUrl` set to `https://accounts.example.org/sessionserver`.
+Install the same remapped jar on the client. In **Multiplayer**, select a saved server and open **Wawel Auth**. Pick an existing WA account or sign in. The server announcement filters the online providers already configured in WA.
 
-```json
-{
-  "providers": [
-    { "name": "Example", "apiRoot": "https://accounts.example.org" }
-  ]
-}
-```
+Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this file private. It contains session and refresh tokens. To isolate an instance, set `useOsConfigDir` to `false` in `config/wawelauth/local.json` before launching. This uses `config/wawelauth/client/accounts.db` and `config/wawelauth/default-providers/`.
 
-Select a saved server in **Multiplayer**, click **Wawel Auth**, and sign in to a matching provider. The picker checks the advertised `/authserver` and `/sessionserver` against the local configuration. Use **Join Server** or **Done** followed by the ordinary multiplayer join. Choose the launcher row to clear the binding. The **x** removes the local account and all its server choices, including saved ones.
+The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Use the 1.7.10 manager to edit shared providers and accounts.
 
 Two configured API roots use browser sign-in. Set the server's `sessionServerUrl` to the corresponding root followed by `/sessionserver`.
 
@@ -54,17 +48,13 @@ Two configured API roots use browser sign-in. Set the server's `sessionServerUrl
 | Ely.by | `https://account.ely.by/api/authlib-injector` |
 | LittleSkin | `https://littleskin.cn/api/yggdrasil` |
 
-Choose **Open browser**, check the code and approve on the provider site. For LittleSkin, select the character there. Cancel closes the form and discards late results. The display name can be customized. Other configured roots use password login with one selected profile.
+Choose **Open browser**, check the code and approve on the provider site. For LittleSkin, select the character there. Cancel closes the form and discards late results. A rejected session on join gets one validation or renewal attempt through WA. Sign in again if the provider declines.
 
-Check **Remember** before signing in to save that account and its server choices across restarts. The default is off. A new sign-in for the same API root and profile UUID replaces the previous one, including its remember setting. Remembered browser sign-ins request offline access. If a provider reports an expired session when joining, WA tries to renew a remembered account once. Sign in again if the provider declines.
-
-WA stores encrypted sessions in `.wawelauth-sessions` under the game directory. The key is `.wawelauth-forge1201.key` in Java's user home, which must be outside the game directory. Neither passwords nor launcher credentials are saved. Keep both files private and out of exports. This protects a copied instance, but another mod running as you can access both files. Moving the instance or losing the key makes the saved file unreadable. To start over, close the game and move the instance's session file aside. Other instances can share the key.
-
-An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, in-mod Microsoft sign-in and two-step prompts on the modern client remain open.
+An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, and in-mod Microsoft sign-in remain open.
 
 ### Provider skins and capes
 
-For players on a WA server, the client can render signed Yggdrasil skins and capes from providers already in `client-providers.json`. The client reads `signaturePublickey` and `skinDomains` from the configured API root. It checks the texture signature, profile ID, original provider name and download host. Each viewer needs the provider configured. A server announcement alone cannot authorize downloads. Microsoft profiles use Minecraft's own skin loader.
+For players on a WA server, the client can render signed Yggdrasil skins and capes from providers in the WA registry. The client reads `signaturePublickey` and `skinDomains` from the configured API root. It checks the texture signature, profile ID, original provider name and download host. Each viewer needs the provider configured. A server announcement alone cannot authorize downloads. Microsoft profiles use Minecraft's own skin loader.
 
 The port supports standard 64×32 and 64×64 skins, slim metadata and static 2:1 capes up to 1280×640. For signed HTTP URLs without an explicit port, WA tries HTTPS on the same allowed host and path. Only same-origin loopback fixtures use plain HTTP. Missing or invalid provider data leaves the default appearance. Animated capes and custom skulls are outside this replay.
 
@@ -102,7 +92,7 @@ python3 -B tests/harness/forge1201_gui.py \
 
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
 
-Pass `--remember` for a separate restart test. Three game processes sign in once, join with a saved binding after session expiry, then verify the renewed session and forget it. A fourth checks that an unreadable file prompts before using the launcher. The test uses a synthetic account and a private home directory.
+Pass `--accounts` for a separate three-launch replay. It checks direct rejoin after expiry, clearing the binding with Launcher and choosing the existing account in a second game directory. Both directories share a disposable OS data directory.
 
 Pass `--collisions` to launch two clients on separate private displays. Both providers issue `WaAlpha` with distinct UUIDs. The replay checks each player’s view of the other’s skin, cape, tab face and chat name, then reconnects `WaAlpha_2` alone. This mode uses optional secure profiles so both synthetic accounts can send chat.
 
@@ -130,6 +120,8 @@ Pass `--browser-prompts` to the graphical runner to contact both providers, wait
 
 For real joins, use the live runner below with `--oauth` instead of `--assigned`. Launch the game once the server is ready. Sign in, join and disconnect once with each provider in either order. Check the character, skin and cape in F5 and the face in Tab. The server checks each issuer and the join and disconnect events. It uses optional secure profiles for this test. The runner reads no browser or launcher account data.
 
+Use `--restart` to check both identities across launches. Pick each account, join and disconnect. Quit completely and relaunch. Use ordinary **Join Server** first, then choose the other account and join again. The runner checks log rotation and both issuer/UUID pairs. It never opens the account database.
+
 ### Signed launcher replay
 
 Use the dedicated server command above with `tests/harness/forge1201_live.py` and add `--game` pointing to a **new, nonexistent** game directory in a Forge 47.4.29 instance. Start the game from the launcher once the server prints its address. The fixture exposes only loopback listeners and also contacts Microsoft's session server for launcher joins. It uses secure chat and vanilla's default IP forwarding setting.
@@ -142,4 +134,4 @@ The fixture checks the two trusted chat broadcasts, intervening provider join an
 
 Add `--assigned <Microsoft profile name>` to reserve that name for a synthetic owner in the disposable world. Both signed messages must use the suffixed name. Follow the same steps in one game process.
 
-To rerun in a prepared test instance, use `--reuse-port <saved loopback port>` with its existing `--game` directory. The runner checks that `mods/wawelauth.jar` matches the supplied jar and refuses to overwrite existing provider settings. It leaves the server list, mods and options alone.
+To rerun in a prepared test instance, use `--reuse-port <saved loopback port>` with its existing `--game` directory. The runner checks that `mods/wawelauth.jar` matches the supplied jar. Real-provider runs leave the WA configuration alone. The synthetic launcher run needs an empty WA configuration directory for temporary links to its isolated store. It leaves the server list, mods and options alone.

@@ -22,6 +22,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.authlib.properties.Property;
+import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 
 /** Client-owned provider metadata and verified cosmetics. Never use a ping or player property as an API root. */
 final class ProviderTextures {
@@ -59,8 +60,8 @@ final class ProviderTextures {
 
     static List<Asset> resolve(String issuer, UUID id, String name, Property property) throws Exception {
         if (!property.hasSignature()) return List.of();
-        for (var provider : TrustedProvider.configured()) {
-            if (!(provider.apiRoot() + "/sessionserver").equals(issuer)) continue;
+        for (var provider : ClientAccounts.providers()) {
+            if (!provider.issuer().equals(issuer)) continue;
             var authority = authorities.get(provider.apiRoot(), () -> new ProviderTextures(provider,
                 json(fetch(URI.create(provider.apiRoot() + "/"), 128 * 1024))));
             return authority.verify(id, name, property);

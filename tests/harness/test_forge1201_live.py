@@ -1,11 +1,11 @@
-"""Synthetic log checks for the manual signed launcher replay."""
+"""Synthetic log checks for the manual launcher and browser replays."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from forge1201_live import MICROSOFT, seed_owner, stage, verified_providers, verify
+from forge1201_live import MICROSOFT, RestartCheck, launch_stamp, seed_owner, stage, verified_providers, verify
 
 
 class LauncherChatTest(unittest.TestCase):
@@ -75,19 +75,85 @@ class LauncherChatTest(unittest.TestCase):
     def test_reused_instance_preserves_existing_settings_and_removes_temporary_trust(self):
         with TemporaryDirectory() as root:
             game = Path(root)
-            config = game / "config/wawelauth/client-providers.json"
+            config = game / "config/wawelauth/local.json"
             config.parent.mkdir(parents=True)
             wa = game / "mods/wawelauth.jar"
             wa.parent.mkdir()
             wa.write_bytes(b"test")
             args = SimpleNamespace(reuse_port=1234, wa=wa)
+            fixtures = [{"name": "Example", "apiRoot": "http://127.0.0.1:1234/fixture"}]
             with self.assertRaises(TimeoutError):
-                with stage(game, args, 1234, []):
-                    self.assertTrue(config.exists())
+                with stage(game, args, 1234, fixtures):
+                    self.assertFalse(json.loads(config.read_text())["useOsConfigDir"])
+                    self.assertTrue((config.parent / "client").is_dir())
                     raise TimeoutError()
             self.assertFalse(config.exists())
             config.write_text("existing")
             with self.assertRaises(FileExistsError):
-                with stage(game, args, 1234, []):
+                with stage(game, args, 1234, fixtures):
                     self.fail()
+            self.assertFalse((config.parent / "client").is_symlink())
+            self.assertFalse((config.parent / "default-providers").is_symlink())
+            with stage(game, args, 1234, []):
+                self.assertEqual(config.read_text(), "existing")
             self.assertEqual(config.read_text(), "existing")
+
+
+class BrowserRestartTest(unittest.TestCase):
+    servers = [dict(name="One", sessionServerUrl="https://one.example/sessionserver"),
+               dict(name="Two", sessionServerUrl="https://two.example/sessionserver")]
+    owners = [dict(name="Test", issuer=servers[0]["sessionServerUrl"], id="a"),
+              dict(name="Test_2", issuer=servers[1]["sessionServerUrl"], id="b")]
+    first = LauncherChatTest.log(["Test joined the game", "Test left the game"])
+    second = LauncherChatTest.log(["Test_2 joined the game", "Test_2 left the game"])
+    before = first + second
+
+    def setUp(self):
+        self.check = RestartCheck()
+        self.assertFalse(self.check.check("", self.owners, self.servers, "start"))
+
+    def restart(self):
+        self.assertFalse(self.check.check(self.before, self.owners, self.servers, "start"))
+        self.assertFalse(self.check.check(self.before, self.owners, self.servers, "next"))
+
+    def test_rejoin_must_match_the_last_selection_and_both_identities(self):
+        self.restart()
+        self.assertFalse(self.check.check(self.before + self.second, self.owners, self.servers, "next"))
+        self.assertTrue(self.check.check(self.before + self.second + self.first, self.owners, self.servers, "next"))
+
+    def test_wrong_first_account_after_restart_fails(self):
+        self.restart()
+        with self.assertRaises(RuntimeError):
+            self.check.check(self.before + self.before, self.owners, self.servers, "next")
+
+    def test_replacement_character_does_not_count(self):
+        self.restart()
+        changed = [dict(self.owners[0], id="other"), self.owners[1]]
+        with self.assertRaises(RuntimeError):
+            self.check.check(self.before + self.second + self.first, changed, self.servers, "next")
+
+    def test_no_restart_cannot_pass(self):
+        self.assertFalse(self.check.check(self.before, self.owners, self.servers, "start"))
+        self.assertFalse(self.check.check(self.before * 2, self.owners, self.servers, "start"))
+
+    def test_log_rotation_does_not_combine_partial_runs(self):
+        self.restart()
+        partial = self.before + self.second
+        self.assertFalse(self.check.check(partial, self.owners, self.servers, "next"))
+        self.assertFalse(self.check.check(partial, self.owners, self.servers, "third"))
+        self.assertFalse(self.check.check(partial + self.second, self.owners, self.servers, "third"))
+
+    def test_stamp_ignores_appends_and_waits_for_a_new_log(self):
+        with TemporaryDirectory() as root:
+            game = Path(root)
+            log = game / "logs/latest.log"
+            log.parent.mkdir()
+            self.assertIsNone(launch_stamp(game))
+            log.write_bytes(b"short")
+            self.assertIsNone(launch_stamp(game))
+            log.write_bytes(b"A" * 24)
+            stamp = launch_stamp(game)
+            log.write_bytes(b"A" * 24 + b"more lines")
+            self.assertEqual(launch_stamp(game), stamp)
+            log.write_bytes(b"B" * 24)
+            self.assertNotEqual(launch_stamp(game), stamp)

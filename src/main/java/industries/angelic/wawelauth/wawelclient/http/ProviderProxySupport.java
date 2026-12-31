@@ -20,9 +20,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxyType;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /**
  * Shared proxy transport helper for provider-scoped HTTP traffic.
@@ -190,7 +190,7 @@ public final class ProviderProxySupport {
         String value = System.getProperty(propertyName);
         if (value == null) {
             System.setProperty(propertyName, "");
-            WawelAuth.LOG.info("Enabled Basic proxy auth for JVM property {}", propertyName);
+            WawelCore.LOG.info("Enabled Basic proxy auth for JVM property {}", propertyName);
             return;
         }
 
@@ -221,7 +221,7 @@ public final class ProviderProxySupport {
             updated.append(kept.get(i));
         }
         System.setProperty(propertyName, updated.toString());
-        WawelAuth.LOG.info("Removed Basic from JVM disabled proxy auth schemes: {}", propertyName);
+        WawelCore.LOG.info("Removed Basic from JVM disabled proxy auth schemes: {}", propertyName);
     }
 
     private static void installAuthenticator() {
@@ -283,7 +283,7 @@ public final class ProviderProxySupport {
             field.setAccessible(true);
             Object rawValue = field.get(null);
             if (!(rawValue instanceof Set)) {
-                WawelAuth.LOG.warn("Legacy proxy auth patch skipped: {} is not a Set", fieldName);
+                WawelCore.LOG.warn("Legacy proxy auth patch skipped: {} is not a Set", fieldName);
                 return false;
             }
 
@@ -303,17 +303,17 @@ public final class ProviderProxySupport {
                 if (entry != null && "basic".equals(
                     String.valueOf(entry)
                         .toLowerCase(Locale.ROOT))) {
-                    WawelAuth.LOG.warn("Legacy proxy auth patch failed: Basic still present in {}", fieldName);
+                    WawelCore.LOG.warn("Legacy proxy auth patch failed: Basic still present in {}", fieldName);
                     return false;
                 }
             }
 
             if (removed) {
-                WawelAuth.LOG.info("Enabled legacy Basic proxy auth by patching {}", fieldName);
+                WawelCore.LOG.info("Enabled legacy Basic proxy auth by patching {}", fieldName);
             }
             return true;
         } catch (Throwable t) {
-            WawelAuth.LOG.warn("Failed to patch legacy Basic proxy auth field {}", fieldName, t);
+            WawelCore.LOG.warn("Failed to patch legacy Basic proxy auth field {}", fieldName, t);
             return false;
         }
     }
@@ -328,7 +328,7 @@ public final class ProviderProxySupport {
             authCacheValueClass.getMethod("setAuthCache", authCacheClass)
                 .invoke(null, emptyCache);
         } catch (Throwable t) {
-            WawelAuth.LOG.warn("Failed to clear legacy HTTP auth cache", t);
+            WawelCore.LOG.warn("Failed to clear legacy HTTP auth cache", t);
         }
     }
 
@@ -345,7 +345,7 @@ public final class ProviderProxySupport {
                 }
             }
         } catch (Throwable t) {
-            WawelAuth.LOG.warn("Failed to clear legacy HTTP keep-alive cache", t);
+            WawelCore.LOG.warn("Failed to clear legacy HTTP keep-alive cache", t);
         }
     }
 

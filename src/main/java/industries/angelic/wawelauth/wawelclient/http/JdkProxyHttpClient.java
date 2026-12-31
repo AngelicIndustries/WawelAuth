@@ -23,9 +23,9 @@ import java.util.UUID;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxyType;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
 final class JdkProxyHttpClient {
 
@@ -120,7 +120,7 @@ final class JdkProxyHttpClient {
     String resolveApiRoot(String userUrl, ProviderProxySettings settings) throws IOException {
         String currentUrl = ensureScheme(userUrl);
         for (int hop = 0; hop < 5; hop++) {
-            WawelAuth.debug("ALI resolve hop " + hop + ": " + currentUrl);
+            ClientPlatform.debug("ALI resolve hop " + hop + ": " + currentUrl);
             ResponseData response = execute(
                 "GET",
                 currentUrl,
@@ -245,7 +245,7 @@ final class JdkProxyHttpClient {
             URI finalUri = (URI) httpResponseClass.getMethod("uri")
                 .invoke(response);
 
-            WawelAuth.debug("HTTP response " + status);
+            ClientPlatform.debug("HTTP response " + status);
             return new ResponseData(
                 status,
                 responseBytes != null ? responseBytes : new byte[0],

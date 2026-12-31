@@ -5,7 +5,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
 
 /**
@@ -34,8 +35,10 @@ public class ClientDatabase extends SqliteDatabase {
             }
         });
 
-        WawelAuth.debug("Client DB version: " + version + ", target: " + CURRENT_VERSION);
+        ClientPlatform.debug("Client DB version: " + version + ", target: " + CURRENT_VERSION);
 
+        if (version > CURRENT_VERSION)
+            throw new SQLException("Unsupported Wawel Auth account database version: " + version);
         if (version < 1) {
             migrateToV1();
         }
@@ -126,7 +129,7 @@ public class ClientDatabase extends SqliteDatabase {
             }
         });
 
-        WawelAuth.LOG.info("Client DB migrated to version 1");
+        WawelCore.LOG.info("Client DB migrated to version 1");
     }
 
     private void migrateToV2() {
@@ -137,7 +140,7 @@ public class ClientDatabase extends SqliteDatabase {
                 }
             });
         }
-        WawelAuth.LOG.info("Client DB migrated to version 2");
+        WawelCore.LOG.info("Client DB migrated to version 2");
     }
 
     private void migrateToV3() {
@@ -148,7 +151,7 @@ public class ClientDatabase extends SqliteDatabase {
                 }
             });
         }
-        WawelAuth.LOG.info("Client DB migrated to version 3");
+        WawelCore.LOG.info("Client DB migrated to version 3");
     }
 
     private void migrateToV4() {
@@ -194,7 +197,7 @@ public class ClientDatabase extends SqliteDatabase {
                 }
             });
         }
-        WawelAuth.LOG.info("Client DB migrated to version 4");
+        WawelCore.LOG.info("Client DB migrated to version 4");
     }
 
     private void migrateToV5() {
@@ -212,7 +215,7 @@ public class ClientDatabase extends SqliteDatabase {
                 }
             });
         }
-        WawelAuth.LOG.info("Client DB migrated to version 5");
+        WawelCore.LOG.info("Client DB migrated to version 5");
     }
 
     private void migrateToV6() {
@@ -223,7 +226,7 @@ public class ClientDatabase extends SqliteDatabase {
                 }
             });
         }
-        WawelAuth.LOG.info("Client DB migrated to version 6");
+        WawelCore.LOG.info("Client DB migrated to version 6");
     }
 
     private boolean hasColumn(String tableName, String columnName) {

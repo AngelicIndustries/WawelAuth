@@ -49,6 +49,7 @@ public final class ServerProfile {
 
     public static boolean matches(GameProfile profile, boolean negotiated, UUID id, String name, String provider) {
         return id != null && id.equals(profile.getId()) && name.equals(original(profile, negotiated))
-            && (!renamed(profile) || provider == null || provider.equals(issuer(profile)));
+            && (!renamed(profile) || provider == null || provider.equals(issuer(profile))
+                || ("https://sessionserver.mojang.com".equals(provider) && !profile.getProperties().containsKey(ISSUER)));
     }
 }

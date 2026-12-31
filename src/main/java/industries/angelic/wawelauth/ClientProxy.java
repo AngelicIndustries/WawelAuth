@@ -17,6 +17,7 @@ import industries.angelic.wawelauth.client.WindowDropHandler;
 import industries.angelic.wawelauth.client.gui.AccountToast;
 import industries.angelic.wawelauth.client.gui.GuiFactory;
 import industries.angelic.wawelauth.client.gui.GuiSkinCustomizationHandler;
+import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.client.gui.PlayerPreviewEntity;
 import industries.angelic.wawelauth.client.gui.PluginLoginControls;
 import industries.angelic.wawelauth.client.gui.WawelAuthKeybind;
@@ -25,19 +26,23 @@ import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeClien
 import industries.angelic.wawelauth.client.skin.SkinSnapshots;
 import industries.angelic.wawelauth.client.skin.sync.ClientSkinSync;
 import industries.angelic.wawelauth.compat.ssb.SsbSlim;
+import industries.angelic.wawelauth.wawelclient.AccountStore;
 import industries.angelic.wawelauth.wawelclient.ClientStartupExtensions;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.WawelPingClientHooks;
 import industries.angelic.wawelauth.wawelclient.lan.LanHost;
 import industries.angelic.wawelauth.wawelclient.lan.LanWorld;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import industries.angelic.wawelauth.wawelcore.config.ClientConfig;
-import industries.angelic.wawelauth.wawelcore.config.LocalConfig;
 
 public class ClientProxy extends CommonProxy {
 
     @Override
     public void preInit(FMLPreInitializationEvent event) {
         super.preInit(event);
+        ClientPlatform
+            .install((key, args) -> args.length == 0 ? GuiText.tr(key) : GuiText.tr(key, args), WawelAuth::debug);
+        ClientPlatform.configure(ClientConfig::restrictions);
         FMLCommonHandler.instance()
             .bus()
             .register(this);
@@ -54,14 +59,7 @@ public class ClientProxy extends CommonProxy {
                 GuiFactory.LocalSettings.class.getName());
         }
 
-        // Resolve client data directory
-        File dataDir;
-        LocalConfig local = Config.local();
-        if (local != null && local.isUseOsConfigDir()) {
-            dataDir = Config.getDataConfigDir();
-        } else {
-            dataDir = new File(Config.getConfigDir(), "client");
-        }
+        File dataDir = AccountStore.dataDirectory(Config.getDataConfigDir(), Config.local());
 
         // WawelClient persists for the entire game session.
         // JVM shutdown hook handles cleanup: we must NOT stop here because

@@ -7,14 +7,51 @@ import java.util.function.Consumer;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.client.auth.LoginStep;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
+import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClient;
+import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
 
 /** Keep mutable account records on the client side of the portable login API. */
 public final class AccountLogins implements LoginFlow.Service {
 
     private final AccountManager manager;
 
+    private final ClientProvider target;
+    private final DeviceLogin device;
+    private final java.util.concurrent.Executor worker;
+
     public AccountLogins(AccountManager manager) {
         this.manager = manager;
+        target = null;
+        device = null;
+        worker = null;
+    }
+
+    /** Bind a form to the provider the player saw, with an optional screen-owned device grant. */
+    public AccountLogins(AccountStore store, TrustedProvider provider, java.util.concurrent.Executor executor) {
+        manager = store.manager;
+        target = store.registry.getProvider(provider.name());
+        if (!provider.sameEndpoints(TrustedProvider.from(target)))
+            throw new IllegalArgumentException("Provider changed");
+        worker = executor;
+        ProviderOAuthClient oauth = ProviderOAuthClients.resolve(target);
+        device = oauth != null && oauth.matchesRoot(provider.apiRoot())
+            ? new DeviceLogin(provider, oauth.transport(target, null))
+            : null;
+    }
+
+    public DeviceLogin device() {
+        return device;
+    }
+
+    @Override
+    public CompletableFuture<LoginStep> beginOAuth(String provider, String hint, Consumer<String> status,
+        Consumer<String> code) {
+        if (target == null) return LoginFlow.Service.super.beginOAuth(provider, hint, status, code);
+        if (device == null || !target.getName()
+            .equals(provider)) throw new IllegalArgumentException("Provider changed");
+        return device.start(code, worker)
+            .thenApply(result -> manager.verifiedDevice(target, result));
     }
 
     @Override
@@ -31,7 +68,7 @@ public final class AccountLogins implements LoginFlow.Service {
     @Override
     public CompletableFuture<LoginStep> beginPassword(String provider, String username, String password,
         Consumer<String> progress) {
-        return manager.beginPassword(provider, username, password);
+        return manager.beginPassword(provider, username, password, target);
     }
 
     @Override

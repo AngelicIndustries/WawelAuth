@@ -3,10 +3,10 @@ package industries.angelic.wawelauth.wawelclient;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
-import industries.angelic.wawelauth.wawelcore.config.ClientConfig;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 import industries.angelic.wawelauth.wawelcore.ping.AccountActionMetadata;
 
@@ -23,8 +23,9 @@ public final class AccountActionPolicy {
             || provider.getType() == ProviderType.BUILTIN
             || BuiltinProviders.isMojangProvider(provider.getName())
             || BuiltinProviders.isOfflineProvider(provider.getName())) return AccountActions.UNSUPPORTED;
-        return ClientConfig.isCredentialsDisabled(provider.getName(), provider.getApiRoot()) ? AccountActions.DISABLED
-            : AccountActions.PENDING;
+        return ClientPlatform.restrictions()
+            .isCredentialsDisabled(provider.getName(), provider.getApiRoot()) ? AccountActions.DISABLED
+                : AccountActions.PENDING;
     }
 
     /**
@@ -36,7 +37,8 @@ public final class AccountActionPolicy {
             AccountActions restriction = beforeProbe(existing);
             if (restriction != AccountActions.PENDING) return restriction;
         }
-        if (ClientConfig.isCredentialsDisabled(null, server.getLocalAuthApiRoot())) return AccountActions.DISABLED;
+        if (ClientPlatform.restrictions()
+            .isCredentialsDisabled(null, server.getLocalAuthApiRoot())) return AccountActions.DISABLED;
         return server.getLocalAccountActions();
     }
 
@@ -46,15 +48,18 @@ public final class AccountActionPolicy {
         String name = provider.getName();
         if (BuiltinProviders.isOfflineProvider(name)) return rights;
         return TextureUploadSupport.of(
-            rights.skin() && !ClientConfig.isSkinUploadDisabled(name, provider.getApiRoot()),
-            rights.cape() && !ClientConfig.isCapeUploadDisabled(name, provider.getApiRoot()));
+            rights.skin() && !ClientPlatform.restrictions()
+                .isSkinUploadDisabled(name, provider.getApiRoot()),
+            rights.cape() && !ClientPlatform.restrictions()
+                .isCapeUploadDisabled(name, provider.getApiRoot()));
     }
 
     public static TextureUploadSupport resets(ClientProvider provider, TextureUploadSupport rights) {
         if (provider == null || rights == null) return TextureUploadSupport.NONE;
         String name = provider.getName();
         if (BuiltinProviders.isOfflineProvider(name)) return rights;
-        return ClientConfig.isTextureResetDisabled(name, provider.getApiRoot()) ? TextureUploadSupport.NONE : rights;
+        return ClientPlatform.restrictions()
+            .isTextureResetDisabled(name, provider.getApiRoot()) ? TextureUploadSupport.NONE : rights;
     }
 
     static AccountActions fromMetadata(ClientProvider provider, JsonObject root) {
@@ -62,7 +67,7 @@ public final class AccountActionPolicy {
         JsonObject extension = object(meta, "wawelauth");
         JsonElement implementation = meta != null ? meta.get("implementationName") : null;
         boolean legacy = implementation != null && implementation.isJsonPrimitive()
-            && WawelAuth.MODNAME.equalsIgnoreCase(
+            && WawelCore.NAME.equalsIgnoreCase(
                 implementation.getAsString()
                     .trim());
         // Managed local providers predate the extension. An arbitrary ALI URL layout alone proves nothing.

@@ -721,8 +721,24 @@ val compilePortableServer = tasks.register<JavaCompile>("compilePortableServer")
     destinationDirectory.set(layout.buildDirectory.dir("portableServer"))
 }
 
+// Use the same client sources as the modern port, without any Minecraft, Forge or UI libraries.
+val accountSources = providers.fileContents(layout.projectDirectory.file("ports/account-sources.txt")).asText
+val compilePortableAccounts = tasks.register<JavaCompile>("compilePortableAccounts") {
+    source(mainSourceSet.java.matching {
+        val root = "industries/angelic/wawelauth"
+        accountSources.get().lineSequence().filter { it.isNotBlank() }.forEach {
+            include("$root/wawelclient/$it")
+        }
+        include("$root/wawelcore/config/ClientRestrictions.java", "$root/client/gui/ProviderDisplayName.java", "$root/client/picker/AccountPicker.java")
+    })
+    classpath = files(compilePortableIdentity, compilePortableProtocol, compilePortableForms, compilePortableServer,
+        portableGson, portableServerLibraries)
+    options.annotationProcessorPath = files()
+    destinationDirectory.set(layout.buildDirectory.dir("portableAccounts"))
+}
+
 tasks.named("check").configure {
-    dependsOn(compilePortablePicker, compilePortableForms, compilePortableServer)
+    dependsOn(compilePortablePicker, compilePortableForms, compilePortableServer, compilePortableAccounts)
     dependsOn(verifyLegacyBytecode, verifyCurseForgeJars, verifyDistributionJars)
 }
 
