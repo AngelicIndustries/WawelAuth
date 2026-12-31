@@ -84,16 +84,20 @@ public final class WawelPingPayload {
             payload.add(KEY_LOCAL_AUTH_SKIN_DOMAINS, new JsonArray());
         }
 
+        return addProviders(payload, config.getFallbackServers(), yggdrasilEnabled ? apiRoot : null);
+    }
+
+    public static JsonObject buildExternalPayload(List<FallbackServer> providers) {
+        return addProviders(buildServerPayload(null), providers, null);
+    }
+
+    private static JsonObject addProviders(JsonObject payload, List<FallbackServer> providers, String apiRoot) {
         LinkedHashSet<String> authServerUrls = new LinkedHashSet<>();
         JsonArray providerDescriptors = new JsonArray();
 
-        if (yggdrasilEnabled) {
-            if (apiRoot != null) {
-                authServerUrls.add(normalizeUrl(apiRoot + "/authserver"));
-            }
-        }
+        if (apiRoot != null) authServerUrls.add(normalizeUrl(apiRoot + "/authserver"));
 
-        for (FallbackServer fallback : config.getFallbackServers()) {
+        for (FallbackServer fallback : providers) {
             if (fallback == null) continue;
 
             String accountUrl = resolveFallbackAuthUrl(fallback);

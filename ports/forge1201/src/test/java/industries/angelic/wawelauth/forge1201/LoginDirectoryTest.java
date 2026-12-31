@@ -1,0 +1,91 @@
+package industries.angelic.wawelauth.forge1201;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+
+import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.*;
+
+public class LoginDirectoryTest {
+    private static final String ISSUER = "https://example.org/sessionserver";
+    @Rule public final TemporaryFolder temporary = new TemporaryFolder();
+    private Path world, config, names;
+
+    @Before
+    public void setup() throws IOException {
+        world = temporary.newFolder("world").toPath();
+        names = world.resolve("data/wawelauth-names.json");
+        config = temporary.getRoot().toPath().resolve("fallback-servers.json");
+    }
+
+    private void configure(String... urls) throws IOException {
+        var entries = new java.util.StringJoiner(",");
+        for (String url : urls) entries.add("{\"sessionServerUrl\":\"" + url + "\"}");
+        Files.writeString(config, "{\"fallbackServers\":[" + entries + "]}");
+    }
+
+    @Test
+    public void optInIsRequiredAndManagedWorldRequiresConfiguration() throws IOException {
+        assertNull(LoginDirectory.open(config, world, true));
+        assertFalse(Files.exists(names));
+        configure(ISSUER);
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, false));
+        assertFalse(Files.exists(names));
+        assertNotNull(LoginDirectory.open(config, world, true));
+        Files.delete(config);
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+    }
+
+    @Test
+    public void invalidOrAmbiguousProvidersFailBeforeCreatingTheDirectory() throws IOException {
+        configure();
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        for (String url : new String[]{"", "http://example.org", ISSUER + "?test", ISSUER + "#test"}) {
+            configure(url);
+            assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        }
+        configure(ISSUER, "EXAMPLE.ORG/sessionserver/");
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        assertFalse(Files.exists(names));
+    }
+
+    @Test
+    public void unclaimedPlayerDataBlocksBothInitialSetupAndIncompleteRestores() throws IOException {
+        configure(ISSUER);
+        UUID id = UUID.randomUUID();
+        Files.createFile(Files.createDirectory(world.resolve("playerdata")).resolve(id + ".dat"));
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        assertFalse(Files.exists(names));
+        Files.createDirectories(names.getParent());
+        Files.writeString(names, "[]");
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        var directory = new ServerNames(new WorldNames(names));
+        try (var reservation = directory.reserve(id, ISSUER, "Alex")) {
+            reservation.admit();
+        }
+        assertNotNull(LoginDirectory.open(config, world, true));
+        var reloaded = new ServerNames(new WorldNames(names));
+        assertEquals(id, reloaded.find("alex").id);
+        assertThrows(IllegalStateException.class, () -> reloaded.reserve(id, "https://other.example", "Alex"));
+    }
+
+    @Test
+    public void incompleteAndDuplicateEntriesStopStartup() throws IOException {
+        configure(ISSUER);
+        Files.createDirectories(names.getParent());
+        String row = "{\"id\":\"" + UUID.randomUUID() + "\",\"issuer\":\"" + ISSUER
+            + "\",\"original\":\"Alex\",\"name\":\"Alex\"}";
+        for (String stored : new String[]{"", "[{}]", "[" + row + "," + row + "]"}) {
+            Files.writeString(names, stored);
+            assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+            assertEquals(stored, Files.readString(names));
+        }
+    }
+}

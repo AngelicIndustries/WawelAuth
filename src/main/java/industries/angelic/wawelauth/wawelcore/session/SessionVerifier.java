@@ -77,6 +77,11 @@ public final class SessionVerifier {
     }
 
     public Verified verifyFallbacks(String username, String serverId, List<FallbackServer> servers) {
+        return verifyFallbacks(username, serverId, servers, null);
+    }
+
+    /** Forward a client address only when the host has explicitly enabled its IP check. */
+    public Verified verifyFallbacks(String username, String serverId, List<FallbackServer> servers, String clientIp) {
         if (username == null || username.isEmpty() || serverId == null || serverId.isEmpty() || servers == null)
             return null;
         for (FallbackServer server : servers) {
@@ -90,6 +95,7 @@ public final class SessionVerifier {
                 String query = "?username=" + URLEncoder.encode(username, "UTF-8")
                     + "&serverId="
                     + URLEncoder.encode(serverId, "UTF-8");
+                if (clientIp != null) query += "&ip=" + URLEncoder.encode(clientIp, "UTF-8");
                 SessionProfile profile = fetch(basePath(url) + "/hasJoined" + query, username);
                 if (profile != null) {
                     debug.accept("Fallback hasJoined hit: " + label);

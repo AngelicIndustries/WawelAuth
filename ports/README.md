@@ -1,0 +1,100 @@
+# Wawel Auth builds
+
+Run each build from the checkout root. The wrapper is shared. Each project owns its Minecraft plugin, mappings, toolchain, resources and output directory.
+
+| Target | Command | Output |
+| --- | --- | --- |
+| Minecraft 1.7.10, GTNH build | `./gradlew build` | `build/libs/` |
+| Minecraft 1.20.1, Forge 47.4.29, Java 17 | `./gradlew -p ports/forge1201 build` | `ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar` |
+
+The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for a real server. The jar ending in `-unobfuscated.jar` contains development names. Each `clean` affects only its own project.
+
+## Sharing code
+
+The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects compile the same provider endpoint, session verification and name allocation code. The modern jar contains the selected classes. There is no separate core mod to install.
+
+Keep loader events, mixin targets, Minecraft types and rendering in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
+
+## Forge 1.20.1 server prototype
+
+Use a fresh dedicated server with `online-mode=true`. With no provider config or managed world, login follows Minecraft's normal path. To opt in, create `config/wawelauth/fallback-servers.json` before starting the server.
+
+```json
+{
+  "fallbackServers": [
+    { "name": "Microsoft", "sessionServerUrl": "https://sessionserver.mojang.com" }
+  ]
+}
+```
+
+List every trusted provider, including Microsoft if wanted. WA checks enabled session servers in order and accepts the first positive response. Use HTTPS. Loopback HTTP is supported for tests. Provider details are public through marked server-list pings. Minecraft's optional IP check forwards the client address to each queried provider.
+
+Back up `world/data/wawelauth-names.json` with the world. The server refuses to load a managed world without its config or player files without matching ownership records. A conflicting issuer for the same UUID is refused. Players who need a different assigned name receive an explanation and cannot enter yet.
+
+## Forge 1.20.1 client prototype
+
+Install the same remapped jar on the client. List trusted Yggdrasil API roots in the instance’s `config/wawelauth/client-providers.json`. The example assumes a server entry with `sessionServerUrl` set to `https://accounts.example.org/sessionserver`.
+
+```json
+{
+  "providers": [
+    { "name": "Example", "apiRoot": "https://accounts.example.org" }
+  ]
+}
+```
+
+Select a saved server in **Multiplayer**, click **Wawel Auth**, and sign in to a matching provider. The picker checks the advertised `/authserver` and `/sessionserver` against the local configuration. Use **Join Server** or **Done** followed by the ordinary multiplayer join. Choose the launcher row to clear the binding. The **x** forgets the account across servers in this game session.
+
+The prototype supports password login with one selected profile. Account sessions and bindings live in memory until exit. It leaves the launcher's account intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, provider-specific skins, OAuth and two-step prompts on the modern client remain open.
+
+### Secure chat and No Chat Reports
+
+The picker warns when the server requests secure chat and the selected external account lacks a chat key. Hover the message for details. Switching to the launcher clears the account warning.
+
+[No Chat Reports](https://modrinth.com/mod/no-chat-reports) is optional. When a server advertises `preventsChatReports`, the picker shows that announcement. If the server also advertises `enforcesSecureChat`, the tooltip explains the possible restriction. These are pre-join hints. WA makes no guarantee about delivery or reporting. It uses the multiplayer screen's normal join path and leaves chat prompts, settings and signing to Minecraft and installed mods.
+
+## Local replay
+
+Use a Linux Forge 47.4.29 server installation, an accepted EULA file, Python with `cryptography`, and Java 17. The runner copies the runtime libraries into a temporary directory. It uses two synthetic providers and protocol clients on loopback. It starts the server twice and removes the temporary world when finished.
+
+```sh
+python3 -B tests/harness/forge1201.py \
+  --runtime "$FORGE_SERVER" --eula "$FORGE_SERVER/eula.txt" \
+  --java "$JAVA17_HOME/bin/java" \
+  --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
+```
+
+The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. It does not exercise a graphical client or chat.
+
+
+### Graphical replay
+
+The graphical runner also needs an installed Forge 47.4.29 client distribution, Fjord with public 1.20.1 libraries and assets, McHarness, Xvfb, xdotool and ImageMagick on Linux. It creates its own game directory. It reads no launcher accounts or instance settings.
+
+```sh
+python3 -B tests/harness/forge1201_gui.py \
+  --runtime "$FORGE_SERVER" --eula "$FORGE_SERVER/eula.txt" \
+  --java "$JAVA17_HOME/bin/java" --client "$FORGE_CLIENT" \
+  --fjord "$HOME/.local/share/FjordLauncher" --mcharness ../McHarness \
+  --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
+```
+
+`$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory.
+
+### Chat policy replay
+
+Run the graphical command twice, first with `--chat required`, then with `--chat optional`. Use a different screenshot directory for each run. These switches set `enforce-secure-profile` only on the disposable test server. Both tests use online mode, check the effective policy in ordinary and marked status replies, and exercise chat, `/me` and `/list` after each account switch.
+
+A successful join confirms the game profile. Chat signing also requires a valid signing key for that profile. The external password accounts in this prototype have no chat keys. Their game sessions never use the launcher's signing key.
+
+
+| Effective Minecraft policy | Join and `/list` | Chat and `/me` |
+| --- | --- | --- |
+| Secure profiles required | Passed | Server returned the missing profile key error. The player stayed connected. |
+| Secure profiles optional | Passed | Delivered with the selected name. Both logs marked messages `Not Secure`. |
+
+These cases use synthetic accounts on Forge 47.4.29. They do not test signed Microsoft messages or a second player's chat filters.
+
+To repeat the compatibility checks, supply a local copy of [No Chat Reports 2.2.6 for Forge 1.20.1](https://modrinth.com/mod/no-chat-reports/version/nxKNBgJb) to the graphical replay. Run with `--chat required` and `--chat optional`. For each mode, test every combination of `--ncr-client "$NCR_JAR"` and `--ncr-server "$NCR_JAR"`, including neither. The runner copies the jar only into the requested temporary game directories. It checks the marked and ordinary pings, picker hint, selected sender and server response after each switch.
+
+The stock NCR server announced both flags even with `enforce-secure-profile=false`. In these fixtures, chat and `/me` reached the sender with the selected name under both settings. Client-only NCR displayed its own refusal message on a plain server requiring secure profiles. With optional profiles, that server logged the chat as unsigned even though the NCR client omitted the log prefix.

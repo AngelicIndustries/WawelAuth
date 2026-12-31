@@ -1,16 +1,13 @@
 package industries.angelic.wawelauth.velocity;
 
-import java.nio.charset.StandardCharsets;
-
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 import com.velocitypowered.api.network.ProtocolState;
 import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.InboundConnection;
 import com.velocitypowered.proxy.connection.util.VelocityInboundConnection;
 import com.velocitypowered.proxy.protocol.packet.StatusResponsePacket;
 
+import industries.angelic.wawelauth.wawelcore.ping.ProviderStatus;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
@@ -21,7 +18,6 @@ import io.netty.channel.ChannelPromise;
 @ChannelHandler.Sharable
 final class VelocityPing extends ChannelOutboundHandlerAdapter {
 
-    private static final int MAX_STATUS_BYTES = 32767;
     private final JsonObject providers;
 
     VelocityPing(VelocitySettings settings) {
@@ -51,29 +47,9 @@ final class VelocityPing extends ChannelOutboundHandlerAdapter {
         if (message instanceof StatusResponsePacket packet) {
             ctx.pipeline()
                 .remove(this);
-            message = decorate(packet);
+            String status = ProviderStatus.decorate(packet.getStatus(), providers);
+            if (!status.equals(packet.getStatus())) message = new StatusResponsePacket(status);
         }
         ctx.write(message, promise);
-    }
-
-    private StatusResponsePacket decorate(StatusResponsePacket packet) {
-        try {
-            var status = JsonParser.parseString(packet.getStatus());
-            if (!status.isJsonObject()) return packet;
-            JsonObject root = status.getAsJsonObject();
-            var existing = root.get("angellib");
-            if (existing != null && !existing.isJsonObject()) return packet;
-            JsonObject angel = existing == null ? new JsonObject() : existing.getAsJsonObject();
-            angel.add("wawelauth", providers);
-            root.add("angellib", angel);
-            String json = root.toString();
-            // A large favicon or player sample can leave too little room. Never truncate the issuer list.
-            if (json.getBytes(StandardCharsets.UTF_8).length <= MAX_STATUS_BYTES) {
-                return new StatusResponsePacket(json);
-            }
-        } catch (JsonParseException ignored) {
-            // Preserve an unexpected response from another plugin.
-        }
-        return packet;
     }
 }

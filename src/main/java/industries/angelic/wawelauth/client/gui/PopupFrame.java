@@ -12,29 +12,7 @@ import net.minecraft.util.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 
 /** Shared by account screens and in-game prompts. Coordinates are in scaled GUI pixels. */
-final class PopupFrame {
-
-    static final int SURFACE = 0xFF222426;
-    static final int BORDER = 0xFF666A6D;
-
-    static final int WARNING = 0xFFFF8C30;
-    static final int DANGER = 0xFFFF5555;
-    static final int THEME_LIGHTER = 0xFFCCFDEE;
-    static final int TEXT_PRIMARY = 0xFFFFFFFF;
-    static final int TEXT_SECONDARY = 0xFFAAAAAA;
-    static final int TEXT_BUTTON_IDLE = 0xFFE0E0E0;
-    static final int BUTTON_IDLE = 0xFF34383B;
-    static final int BUTTON_HOVER = 0xFF42474B;
-    static final int SELECTED = 0xFF2B4A43;
-    static final int SELECTED_HOVER = 0xFF365C53;
-    static final int FIELD_EDGE = 0xFF585E60;
-    static final int FIELD = 0x90000000;
-    static final int FIELD_HOVER = 0xB0000000;
-    static final int FORM_PADDING = 10;
-    static final int FORM_GAP = 6;
-    static final int BUTTON_DISABLED = 0xFF282B2D;
-    static final int TEXT_DISABLED = 0xFF969C9F;
-    static final int CONTROL_HEIGHT = 18;
+final class PopupFrame extends PopupPalette {
 
     enum ButtonStyle {
 

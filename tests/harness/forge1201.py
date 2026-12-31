@@ -1,0 +1,257 @@
+"""Replay online-mode joins against a disposable, loopback-only Forge 1.20.1 server."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tempfile
+from threading import Thread
+import time
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
+
+from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+from cryptography.hazmat.primitives.serialization import load_der_public_key
+try:
+    from cryptography.hazmat.decrepit.ciphers.modes import CFB8
+except ImportError:
+    from cryptography.hazmat.primitives.ciphers.modes import CFB8
+
+from forge import HOST, read, require, stop_group, wait
+
+ARGS = "libraries/net/minecraftforge/forge/1.20.1-47.4.29/unix_args.txt"
+ALPHA = UUID("39ec822a-d3c4-44f9-9d62-608f31397afe")
+BETA = UUID("2d693b74-cf9f-4ad5-9a8c-9f31cd16c506")
+
+
+def field(data):
+    require(len(data) < 128, "fixture field too large")
+    return bytes([len(data)]) + data
+
+
+def send(sock, packet):
+    length = len(packet)
+    require(length < 16384, "fixture packet too large")
+    size = bytes([length]) if length < 128 else bytes([128 | (length & 127), length >> 7])
+    sock.sendall(size + packet)
+
+
+def varint(stream):
+    result = 0
+    for shift in range(0, 35, 7):
+        raw = stream.read(1)
+        require(len(raw) == 1, "connection closed early")
+        result |= (raw[0] & 127) << shift
+        if raw[0] < 128:
+            return result
+    raise ValueError("invalid VarInt")
+
+
+def block(stream):
+    length = varint(stream)
+    require(length <= 2**21, "unexpected field size")
+    data = stream.read(length)
+    require(len(data) == length, "truncated packet")
+    return data
+
+
+class Provider(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        request = urlsplit(self.path)
+        params = parse_qs(request.query)
+        key = (request.path, params["username"][0], params["serverId"][0])
+        identity = self.server.joins.pop(key, None) if params.get("ip") == [HOST] else None
+        self.server.lookups.append(request.path)
+        self.send_response(200 if identity else 204)
+        self.end_headers()
+        if identity:
+            self.wfile.write(json.dumps({"name": key[1], "id": identity.hex,
+                                         "properties": [{"name": "waFixture", "value": "example"}]}).encode())
+
+
+def status(port, marked):
+    with socket.create_connection((HOST, port), timeout=10) as sock, sock.makefile("rb") as stream:
+        virtual_port = 0 if marked else port
+        send(sock, b"\x00\xfb\x05" + field(HOST.encode()) + virtual_port.to_bytes(2, "big") + b"\x01")
+        send(sock, b"\x00")
+        response = BytesIO(block(stream))
+        require(varint(response) == 0, "expected status response")
+        return json.loads(block(response))
+
+
+def check_status(port, providers):
+    plain, marked, after = (status(port, flag) for flag in (False, True, False))
+    require("angellib" not in plain and "angellib" not in after, "ordinary ping received WA data")
+    payload = marked.pop("angellib")["wawelauth"]
+    require(payload["version"] == 1 and not payload["localAuthSupported"]
+            and not payload["providesYggdrasilService"], "incorrect hosted service flags")
+    advertised = payload["acceptedProviderDescriptors"]
+    require([p["sessionServerUrl"] for p in advertised] == [p["sessionServerUrl"] for p in providers],
+            "incorrect advertised providers")
+    require("forgeData" in plain and plain == marked == after, "modified Forge status")
+    print("Verified marked and ordinary Forge status responses", flush=True)
+    return plain
+
+
+def join(port, issuer, name, identity, route, refusal=None):
+    # A fresh protocol 763 client and a single synthetic issuer response, local to this run.
+    with socket.create_connection((HOST, port), timeout=15) as sock, sock.makefile("rb") as stream:
+        send(sock, b"\x00\xfb\x05" + field(HOST.encode()) + port.to_bytes(2, "big") + b"\x02")
+        send(sock, b"\x00" + field(name.encode()) + b"\x00")
+        challenge = BytesIO(block(stream))
+        require(varint(challenge) == 1, "expected the online-mode encryption request")
+        server_id, public, nonce = (block(challenge) for _ in range(3))
+        key = load_der_public_key(public)
+        secret = os.urandom(16)
+        digest = hashlib.sha1(server_id + secret + public).digest()
+        token = format(int.from_bytes(digest, "big", signed=True), "x")
+        issuer.lookups.clear()
+        if route:
+            issuer.joins[(f"/{route}/session/minecraft/hasJoined", name, token)] = identity
+
+        def encrypted(value):
+            data = key.encrypt(value, PKCS1v15())
+            require(len(data) == 128, "expected Minecraft's 1024-bit handshake key")
+            return b"\x80\x01" + data
+
+        send(sock, b"\x01" + encrypted(secret) + encrypted(nonce))
+        cipher = Cipher(algorithms.AES(secret), CFB8(secret)).decryptor()
+
+        class Response:
+            def read(self, count):
+                return cipher.update(stream.read(count))
+
+        result = BytesIO(block(Response()))
+        kind = varint(result)
+        if refusal:
+            require(kind == 0 and refusal in block(result).decode(), f"missing refusal for {name}: {refusal}")
+        else:
+            require(kind == 2, f"expected login success for {name}, received packet {kind}")
+            require(UUID(bytes=result.read(16)) == identity and block(result).decode() == name, "wrong identity")
+            require(varint(result) == 1 and block(result) == b"waFixture" and block(result) == b"example",
+                    "lost profile properties")
+            require(block(Response()), "expected play traffic")
+        require(not issuer.joins, "provider did not receive the matching join")
+        expected = ["first"] if route == "first" else ["first", "second"]
+        require(issuer.lookups == [f"/{slug}/session/minecraft/hasJoined" for slug in expected], "provider order")
+        print("Verified", name, refusal or "login and play traffic", flush=True)
+
+
+@contextmanager
+def running(root, java, generation):
+    log = root / f"server-{generation}.log"
+    cmd = [java, "-Xms256M", "-Xmx1400M", "-XX:ActiveProcessorCount=3", "-Duser.home=" + str(root),
+           "-Djava.io.tmpdir=" + str(root), "@" + ARGS, "nogui"]
+    with log.open("w") as out:
+        process = subprocess.Popen(cmd, cwd=root, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
+                                   start_new_session=True, text=True, env={"HOME": str(root), "PATH": os.environ["PATH"]})
+    try:
+        wait(lambda: "Done (" in read(log), "Forge 1.20.1 startup", process, 120)
+        require("Wawel Auth provider verification active" in read(log), "WA did not initialize")
+        print("Forge 1.20.1 ready", generation, flush=True)
+        yield process, log
+    finally:
+        try:
+            if process.poll() is None:
+                process.stdin.write("stop\n")
+                process.stdin.flush()
+                process.wait(timeout=40)
+        finally:
+            process.stdin.close()
+            stop_group(process)
+    require(process.returncode == 0, "unclean server shutdown")
+
+
+def prepare(root, args, providers, *, gui=False):
+    shutil.copytree(args.runtime / "libraries", root / "libraries")
+    shutil.copyfile(args.eula, root / "eula.txt")
+    (root / "mods").mkdir()
+    shutil.copyfile(args.wa, root / "mods/wawelauth.jar")
+    with socket.socket() as address:
+        address.bind((HOST, 0))
+        port = address.getsockname()[1]
+    (root / "defaultconfigs").mkdir()
+    (root / "defaultconfigs/forge-server.toml").write_text("[server]\nadvertiseDedicatedServerToLan=false\n")
+    (root / "server.properties").write_text(
+        f"server-ip={HOST}\nserver-port={port}\nonline-mode=true\nnetwork-compression-threshold={256 if gui else -1}\n"
+        f"white-list={str(not gui).lower()}\nprevent-proxy-connections=true\n"
+        'generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1}]}\n'
+        "level-type=minecraft:flat\nview-distance=3\nsimulation-distance=3\nspawn-protection=0\n"
+        "enable-rcon=false\nenable-query=false\nspawn-monsters=false\nspawn-animals=false\n")
+    config = root / "config/wawelauth"
+    config.mkdir(parents=True)
+    (config / "fallback-servers.json").write_text(json.dumps({"fallbackServers": providers}))
+    return port
+
+
+def replay(root, args, issuer):
+    providers = [{"name": route, "sessionServerUrl": f"http://{HOST}:{issuer.server_port}/{route}"}
+                 for route in ("first", "second")]
+    port = prepare(root, args, providers)
+    names = root / "world/data/wawelauth-names.json"
+    with running(root, args.java, 1) as (process, log):
+        check_status(port, providers)
+        join(port, issuer, "WaDenied", ALPHA, "first", "not_whitelisted")
+        require(json.loads(names.read_text()) == [], "denied login was persisted")
+        process.stdin.write("whitelist off\n")
+        process.stdin.flush()
+        wait(lambda: "white-list=false" in read(root / "server.properties"), "whitelist off", process)
+        join(port, issuer, "WaAbsent", None, None, "unverified_username")
+        join(port, issuer, "WaAlpha", ALPHA, "second")
+        wait(lambda: "WaAlpha joined the game" in read(log), "world admission", process)
+        wait(lambda: "WaAlpha left the game" in read(log), "player release", process)
+        join(port, issuer, "WaOther", ALPHA, "first", "different provider")
+        join(port, issuer, "WaAlpha", BETA, "first", "WaAlpha_2")
+        join(port, issuer, "WaBeta", BETA, "first")
+        wait(lambda: "WaBeta joined the game" in read(log), "second admission", process)
+    require(len(json.loads(names.read_text())) == 2, "incorrect owner count")
+    for identity in (ALPHA, BETA):
+        require((root / "world/playerdata" / f"{identity}.dat").is_file(), "missing player data")
+    with running(root, args.java, 2) as (process, log):
+        join(port, issuer, "WaOther", ALPHA, "first", "different provider")
+        join(port, issuer, "WaAlpha", ALPHA, "second")
+        wait(lambda: "WaAlpha joined the game" in read(log), "returning player", process)
+
+
+def arguments(parser):
+    for option in ("runtime", "eula", "wa", "java"):
+        parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
+    args = parser.parse_args()
+    require((args.runtime / ARGS).is_file(), "supply an installed Forge 47.4.29 runtime")
+    require("eula=true" in read(args.eula).splitlines(), "supply an accepted EULA file")
+    return args
+
+
+@contextmanager
+def fixture(handler):
+    with tempfile.TemporaryDirectory(prefix="wa-1201-") as tmp, HTTPServer((HOST, 0), handler) as issuer:
+        root = Path(tmp)
+        issuer.joins, issuer.lookups = {}, []
+        worker = Thread(target=issuer.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield root, issuer
+        finally:
+            issuer.shutdown()
+            worker.join()
+
+
+def main():
+    args = arguments(argparse.ArgumentParser(description=__doc__))
+    with fixture(Provider) as (root, issuer):
+        replay(root, args, issuer)
+    print("PASS: Forge 1.20.1 joins, ownership and cleanup")
+
+
+if __name__ == "__main__":
+    main()

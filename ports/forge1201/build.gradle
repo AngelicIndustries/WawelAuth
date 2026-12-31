@@ -1,0 +1,72 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '7.0.41'
+    id 'net.minecraftforge.renamer' version '1.1.8'
+}
+
+group = 'industries.angelic.wawelauth'
+version = '0.1.0-dev'
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
+    runs {
+        register('server') {
+            workingDir.convention layout.projectDirectory.dir('run')
+            args '--nogui'
+            args '-mixin.config=wawelauth.forge1201.mixins.json'
+        }
+    }
+}
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    mavenCentral()
+}
+
+dependencies {
+    implementation minecraft.dependency('net.minecraftforge:forge:1.20.1-47.4.29')
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Keep all platform types out of the shared session and name-allocation code.
+sourceSets.main.java {
+    srcDir '../../src/main/java'
+    include 'industries/angelic/wawelauth/forge1201/**'
+    def wa = 'industries/angelic/wawelauth'
+    include "${wa}/client/auth/AccountForm.java", "${wa}/client/auth/LoginFlow.java", "${wa}/client/auth/LoginStep.java"
+    include "${wa}/client/gui/PopupPalette.java", "${wa}/wawelclient/LoginMethod.java", "${wa}/wawelclient/ServerCapabilities.java"
+    def core = 'industries/angelic/wawelauth/wawelcore'
+    for (def name : [
+        'WawelCore', 'util/AddressDiagnostics',
+        'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
+        'data/AccountActions', 'data/ProfileProperty', 'data/UuidUtil', 'identity/ServerNames',
+        'ping/AccountActionMetadata', 'ping/ProviderAdvertisement', 'ping/ProviderStatus', 'ping/WawelPingPayload',
+        'session/SessionProfile', 'session/SessionVerifier',
+        'util/Base64Decoding', 'util/HexUtil', 'util/JsonUtil', 'util/ProviderEndpoint', 'util/StringUtil'
+    ]) {
+        include "${core}/${name}.java"
+    }
+}
+
+sourceSets.test.java {
+    srcDir '../../src/test/java'
+    include 'industries/angelic/wawelauth/forge1201/**'
+    include 'industries/angelic/wawelauth/wawelcore/session/SessionVerifierTest.java'
+    include 'industries/angelic/wawelauth/wawelcore/util/ProviderEndpointTest.java'
+}
+
+tasks.processResources {
+    inputs.property 'modVersion', project.version
+    filesMatching('META-INF/mods.toml') { expand(modVersion: project.version) }
+}
+
+tasks.jar {
+    archiveClassifier = 'unobfuscated'
+    manifest.attributes('MixinConfigs': 'wawelauth.forge1201.mixins.json')
+}
+renamer.mappings.from minecraft.dependency.toSrgFile
+renamer.classes(tasks.named('jar', Jar)) { archiveClassifier = '' }
+tasks.assemble { dependsOn tasks.renameJar }

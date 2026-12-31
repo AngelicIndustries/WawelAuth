@@ -60,6 +60,16 @@ public class SessionVerifierTest {
     }
 
     @Test
+    public void explicitIpCheckEncodesTheClientAddress() throws Exception {
+        FallbackServer server = provider("/ip", 204, "");
+        verifier.verifyFallbacks("Jack", "hash", Collections.singletonList(server), "2001:db8::1");
+        Assert.assertEquals(
+            Collections
+                .singletonList("/ip/session/minecraft/hasJoined?username=Jack&serverId=hash&ip=2001%3Adb8%3A%3A1"),
+            requests);
+    }
+
+    @Test
     public void proxyDoesNotFollowAProviderRedirectToAnotherIssuer() throws Exception {
         provider("/other", 200, "{\"id\":\"" + ID + "\"}");
         server.createContext("/redirect", exchange -> {

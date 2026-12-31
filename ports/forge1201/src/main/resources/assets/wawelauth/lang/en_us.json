@@ -1,0 +1,10 @@
+{
+  "wawelauth.gui.login.status.authenticating": "Authenticating...",
+  "wawelauth.gui.login.error.username_required": "Username is required",
+  "wawelauth.gui.login.error.password_required": "Password is required",
+  "wawelauth.gui.chat.missing_key": "No chat key. Chat and /me may fail.",
+  "wawelauth.gui.chat.missing_key.detail": "The server requires secure chat. This account has no signing key. You can still try joining.",
+  "wawelauth.gui.chat.reports_off": "Server advertises No Chat Reports",
+  "wawelauth.gui.chat.reports_off.detail": "The server says chat reporting is disabled. Its settings can change after the server list loads.",
+  "wawelauth.gui.chat.both.detail": "The server also advertises secure chat. This account has no signing key, so chat and /me may be limited."
+}
