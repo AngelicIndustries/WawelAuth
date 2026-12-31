@@ -10,6 +10,7 @@ import java.util.Map;
 
 import com.google.gson.Gson;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
+import industries.angelic.wawelauth.wawelclient.oauth.DeviceAuthorization;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import net.minecraftforge.fml.loading.FMLPaths;
 
@@ -42,6 +43,10 @@ record TrustedProvider(String name, String apiRoot) {
             }
         }
         return List.copyOf(providers.values());
+    }
+
+    DeviceAuthorization.Provider browser() {
+        return DeviceAuthorization.Provider.forRoot(apiRoot);
     }
 
     boolean acceptedBy(ServerCapabilities server) {

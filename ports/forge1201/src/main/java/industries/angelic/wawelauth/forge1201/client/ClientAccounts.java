@@ -65,31 +65,46 @@ public final class ClientAccounts {
     }
 
     static LoginFlow login(TrustedProvider provider, LoginFlow.View view, Consumer<ClientAccount> success) {
-        return new LoginFlow(provider.apiRoot(), new PasswordService(provider), Minecraft.getInstance(), view,
+        return login(provider, view, success, null);
+    }
+
+    static LoginFlow login(TrustedProvider provider, LoginFlow.View view, Consumer<ClientAccount> success,
+                           DeviceLogin browser) {
+        return new LoginFlow(provider.apiRoot(), new ProviderService(provider, browser), Minecraft.getInstance(), view,
             id -> success.accept(accounts.get(id)));
     }
 
-    private record PasswordService(TrustedProvider provider) implements LoginFlow.Service {
+    private static LoginStep pending(ClientAccount account) {
+        // LoginFlow calls save on the UI thread only if the screen is still open.
+        return LoginStep.ready(() -> {
+            for (var entry : accounts.entrySet()) {
+                var existing = entry.getValue();
+                if (existing.provider.equals(account.provider)
+                    && existing.identity().getProfileId().equals(account.identity().getProfileId())) {
+                    entry.setValue(account);
+                    bindings.replaceAll((address, current) -> current == existing ? account : current);
+                    return CompletableFuture.completedFuture(entry.getKey());
+                }
+            }
+            accounts.put(++sequence, account);
+            return CompletableFuture.completedFuture(sequence);
+        });
+    }
+
+    private record ProviderService(TrustedProvider provider, DeviceLogin browser) implements LoginFlow.Service {
         public EnumSet<LoginMethod> loginMethods(String key) {
-            return EnumSet.of(LoginMethod.PASSWORD);
+            return EnumSet.of(provider.browser() == null ? LoginMethod.PASSWORD : LoginMethod.OAUTH);
         }
 
         public CompletableFuture<LoginStep> beginPassword(String key, String username, String password,
                                                            Consumer<String> progress) {
             return CompletableFuture.supplyAsync(() -> ClientAccount.login(provider, username, password), Util.ioPool())
-                .thenApply(account -> LoginStep.ready(() -> {
-                    // LoginFlow calls save on the UI thread only if the screen is still open.
-                    for (var entry : accounts.entrySet()) {
-                        var existing = entry.getValue();
-                        if (existing.provider.equals(provider) && existing.identity().getProfileId().equals(account.identity().getProfileId())) {
-                            entry.setValue(account);
-                            bindings.replaceAll((address, current) -> current == existing ? account : current);
-                            return CompletableFuture.completedFuture(entry.getKey());
-                        }
-                    }
-                    accounts.put(++sequence, account);
-                    return CompletableFuture.completedFuture(sequence);
-                }));
+                .thenApply(ClientAccounts::pending);
+        }
+
+        public CompletableFuture<LoginStep> beginOAuth(String key, String hint, Consumer<String> progress,
+                                                        Consumer<String> code) {
+            return browser.start(code, Util.ioPool()).thenApply(ClientAccounts::pending);
         }
 
         public CompletableFuture<Long> authenticate(String key, String username, String password) {

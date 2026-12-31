@@ -105,6 +105,13 @@ public class AccountFormTest implements LoginFlow.View, LoginFlow.Service {
     }
 
     @Override
+    public CompletableFuture<LoginStep> beginOAuth(String provider, String hint, Consumer<String> progress,
+        Consumer<String> code) {
+        if (attempt == null) return LoginFlow.Service.super.beginOAuth(provider, hint, progress, code);
+        return attempt.prompt;
+    }
+
+    @Override
     public CompletableFuture<LoginStep> beginPassword(String provider, String username, String password,
         Consumer<String> progress) {
         if (attempt == null) return LoginFlow.Service.super.beginPassword(provider, username, password, progress);
@@ -440,6 +447,18 @@ public class AccountFormTest implements LoginFlow.View, LoginFlow.Service {
         Assert.assertNull(prompt);
         Assert.assertEquals("", status);
         Assert.assertEquals(Collections.singletonList(8L), signedIn);
+    }
+
+    @Test
+    public void closingBeforeBrowserApprovalIsDeliveredPreventsSavingTheAccount() {
+        attempt = new Attempt();
+        LoginFlow flow = open(LoginMethod.OAUTH);
+        flow.browser("Player");
+        attempt.prompt.complete(LoginStep.ready(attempt::save));
+        flow.close();
+        drain();
+        Assert.assertEquals(0, attempt.saves);
+        Assert.assertTrue(signedIn.isEmpty());
     }
 
     @Test

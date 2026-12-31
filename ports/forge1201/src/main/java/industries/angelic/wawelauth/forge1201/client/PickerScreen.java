@@ -114,7 +114,8 @@ public final class PickerScreen extends AccountPopup {
         }
         for (var provider : providers) {
             rows.add(new Row("Sign in to " + provider.name() + "...", null,
-                () -> minecraft.setScreen(new SignInScreen(this, provider)), false));
+                () -> minecraft.setScreen(provider.browser() == null
+                    ? new SignInScreen(this, provider) : new BrowserSignInScreen(this, provider)), false));
         }
         int step = CONTROL_HEIGHT + FORM_GAP;
         int perPage = Math.max(1, (height - 96) / step);

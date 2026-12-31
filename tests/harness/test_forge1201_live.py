@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from forge1201_live import MICROSOFT, seed_owner, stage, verify
+from forge1201_live import MICROSOFT, seed_owner, stage, verified_providers, verify
 
 
 class LauncherChatTest(unittest.TestCase):
@@ -38,6 +38,18 @@ class LauncherChatTest(unittest.TestCase):
     def test_wrong_issuer_fails(self):
         with self.assertRaises(RuntimeError):
             verify(self.log(self.events), self.owners[1:], self.client)
+
+    def test_browser_verification_needs_an_exact_issuer_and_ordered_disconnect(self):
+        servers = [dict(name="One", sessionServerUrl="https://one.example/sessionserver"),
+                   dict(name="Two", sessionServerUrl="https://two.example/sessionserver")]
+        owners = [dict(name="Test", issuer=servers[0]["sessionServerUrl"]),
+                  dict(name="Test_2", issuer=servers[1]["sessionServerUrl"])]
+        events = ["Test_2 left the game", "Test joined the game", "Test left the game", "Test_2 joined the game"]
+        self.assertEqual(verified_providers(self.log(events), owners, servers), {"One"})
+        events.append("Test_2 left the game")
+        self.assertEqual(verified_providers(self.log(events), owners, servers), {"One", "Two"})
+        owners[0]["issuer"] += "/other"
+        self.assertEqual(verified_providers(self.log(events), owners, servers), {"Two"})
 
     def test_assigned_launcher_needs_both_owners_and_the_suffix_on_both_messages(self):
         original = "LongLauncherName"

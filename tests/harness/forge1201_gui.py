@@ -231,6 +231,14 @@ class Window:
 
         wait(visible, label, self.runner, 5)
 
+    def wait_for_copy(self, provider):
+        # Match a solid patch left of the label, excluding both the code and disabled button.
+        def enabled():
+            patch = subprocess.check_output(["import", "-window", self.window, "-crop", "4x4+578+236",
+                                             "-depth", "8", "rgb:-"], env=self.env, timeout=6)
+            return patch == bytes.fromhex("34383b" * 16)
+        wait(enabled, provider + " device prompt", self.runner, 24)
+
     def chat_check(self, index, name):
         # Chat and /me carry signable text. /list is a control with no signable arguments.
         # Stock NCR 2.2.6 on the server announces both flags yet delivers these fixture messages.
@@ -442,6 +450,37 @@ def local_providers(issuer, collisions=False):
     return providers, [dict(p, sessionServerUrl=p["apiRoot"] + "/sessionserver") for p in providers]
 
 
+def browser_providers():
+    directory = Path(__file__).resolve().parents[2] / "src/main/resources/assets/wawelauth/default-providers"
+    providers = []
+    for slug in ("elyby", "littleskin"):
+        data = json.loads((directory / (slug + ".json")).read_text())
+        providers.append(dict(name=data["name"], apiRoot=data["apiRoot"]))
+    return providers, [dict(p, sessionServerUrl=p["apiRoot"] + "/sessionserver") for p in providers]
+
+
+def browser_prompts(root, args):
+    providers, servers = browser_providers()
+    port = prepare(root, args, servers, gui=True)
+    with running(root, args.java, 1) as (server, log):
+        check_status(port, servers)
+        with client(root, args, port, providers, "browser", server, log) as ui:
+            ui.picker(0)
+            ui.shot("providers")
+            for index, provider in enumerate(providers):
+                ui.click(440, 260 + 48 * index)
+                ui.popup(142)
+                # Sample the active Copy button, never the code. No screenshots while the form is open.
+                ui.wait_for_copy(provider["name"])
+                ui.click(345, 358)
+                ui.popup(110)
+                print("Verified", provider["name"], "device prompt and cancellation", flush=True)
+            ui.shot("cancelled")
+            ui.x("key", "Escape")
+            ui.quit()
+    require(json.loads((root / "world/data/wawelauth-names.json").read_text()) == [], "unexpected admission")
+
+
 def replay(root, issuer, args):
     providers, servers = local_providers(issuer, args.collisions)
     port = prepare(root, args, servers, gui=True)
@@ -494,8 +533,12 @@ def main():
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
     parser.add_argument("--collisions", action="store_true", help="join simultaneously with two same-name accounts")
+    parser.add_argument("--browser-prompts", action="store_true",
+                        help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
+    if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
+        parser.error("--browser-prompts is a separate sign-in check")
     if args.collisions:
         if args.chat == "required":
             parser.error("--collisions needs optional chat for the two synthetic players")
@@ -504,6 +547,10 @@ def main():
         args.shots.mkdir(mode=0o700)
     with fixture(LoginFixture) as (root, issuer):
         subprocess.run([args.mcharness / "scripts/check-space.sh", root, "--bare"], check=True)
+        if args.browser_prompts:
+            browser_prompts(root, args)
+            print("PASS: Forge 1.20.1 browser prompts")
+            return
         replay(root, issuer, args)
     print("PASS: Forge 1.20.1", "simultaneous assigned names" if args.collisions else "account switching", "and cleanup")
 

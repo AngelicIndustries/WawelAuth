@@ -1,15 +1,16 @@
-"""Loopback Microsoft > test provider > Microsoft replay. Launch the game normally with a real account."""
+"""Loopback signed launcher replay or browser provider joins. Launch the game normally."""
 import argparse
 from contextlib import contextmanager
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 import time
 from uuid import uuid4
 
 from forge import HOST, read, require
-from forge1201 import arguments, fixture, prepare, running, status
-from forge1201_gui import LoginFixture, client_config, local_providers
+from forge1201 import arguments, check_status, fixture, prepare, running, status
+from forge1201_gui import LoginFixture, browser_providers, client_config, local_providers
 
 MICROSOFT = "https://sessionserver.mojang.com"
 
@@ -75,11 +76,54 @@ def verify(log, owners, client, assigned=None):
     return True
 
 
+def verified_providers(log, owners, servers):
+    issuers = {s["sessionServerUrl"]: s["name"] for s in servers}
+    verified = set()
+    for owner in owners:
+        provider = issuers.get(owner["issuer"])
+        if provider is None:
+            continue
+        name = re.escape(owner["name"])
+        joined = re.search(rf"\]: {name} joined the game$", log, re.MULTILINE)
+        if joined and re.search(rf"\]: {name} left the game$", log[joined.end():], re.MULTILINE):
+            verified.add(provider)
+    return verified
+
+
+def browser_joins(args):
+    providers, servers = browser_providers()
+    with TemporaryDirectory(prefix="wa-1201-") as tmp:
+        root = Path(tmp)
+        port = prepare(root, args, servers, gui=True, check_ip=False, port=args.reuse_port or 0)
+        with (root / "server.properties").open("a") as properties:
+            properties.write("enforce-secure-profile=false\n")
+        owners = root / "world/data/wawelauth-names.json"
+        with running(root, args.java, 1) as (server, log), stage(args.game, args, port, providers):
+            check_status(port, servers)
+            print(f"Ready at {HOST}:{port} for {args.minutes} minutes", flush=True)
+            deadline = time.monotonic() + 60 * args.minutes
+            seen = set()
+            while time.monotonic() < deadline:
+                require(server.poll() is None, "server stopped early")
+                if owners.is_file():
+                    verified = verified_providers(read(log), json.loads(owners.read_text()), servers)
+                    for provider in sorted(verified - seen):
+                        print("Verified", provider, "join and disconnect", flush=True)
+                    seen.update(verified)
+                    if len(seen) == len(servers):
+                        print("PASS: both browser providers verified", flush=True)
+                        return
+                time.sleep(1)
+            raise TimeoutError("missing browser provider joins")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", type=Path, required=True, help="fresh .minecraft directory unless reusing a test instance")
     parser.add_argument("--reuse-port", type=int, help="reuse the existing test instance and saved loopback port")
-    parser.add_argument("--assigned", help="reserve this launcher name in the disposable world before login")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--assigned", help="reserve this launcher name in the disposable world before login")
+    mode.add_argument("--oauth", action="store_true", help="test Ely.by and LittleSkin with manual browser approval")
     parser.add_argument("--minutes", type=int, default=30)
     args = arguments(parser)
     if args.reuse_port is not None:
@@ -87,6 +131,8 @@ def main():
     else:
         require(not args.game.exists() and args.game.parent.is_dir(), "supply a fresh game directory")
     require(1 <= args.minutes <= 90, "invalid time limit")
+    if args.oauth:
+        return browser_joins(args)
     with fixture(LoginFixture) as (root, issuer):
         providers, servers = local_providers(issuer)
         servers.append({"name": "Microsoft", "sessionServerUrl": MICROSOFT})

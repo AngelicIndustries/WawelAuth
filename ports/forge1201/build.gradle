@@ -38,6 +38,7 @@ sourceSets.main.java {
     def wa = 'industries/angelic/wawelauth'
     include "${wa}/client/auth/AccountForm.java", "${wa}/client/auth/LoginFlow.java", "${wa}/client/auth/LoginStep.java"
     include "${wa}/client/gui/PopupPalette.java", "${wa}/wawelclient/LoginMethod.java", "${wa}/wawelclient/ServerCapabilities.java"
+    include "${wa}/wawelclient/oauth/DeviceAuthorization.java"
     def core = 'industries/angelic/wawelauth/wawelcore'
     for (def name : [
         'WawelCore', 'util/AddressDiagnostics',
@@ -54,6 +55,7 @@ sourceSets.main.java {
 sourceSets.test.java {
     srcDir '../../src/test/java'
     include 'industries/angelic/wawelauth/forge1201/**'
+    include 'industries/angelic/wawelauth/wawelclient/oauth/DeviceAuthorizationTest.java'
     include 'industries/angelic/wawelauth/wawelcore/session/SessionVerifierTest.java'
     include 'industries/angelic/wawelauth/wawelcore/util/ProviderEndpointTest.java'
 }

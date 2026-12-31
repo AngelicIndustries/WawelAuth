@@ -26,6 +26,12 @@ public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
 
         CompletableFuture<Long> oauth(String provider, String hint, Consumer<String> progress, Consumer<String> code);
 
+        default CompletableFuture<LoginStep> beginOAuth(String provider, String hint, Consumer<String> progress,
+            Consumer<String> code) {
+            return oauth(provider, hint, progress, code)
+                .thenApply(id -> LoginStep.ready(() -> CompletableFuture.completedFuture(id)));
+        }
+
         /** Legacy providers already persist the account during authenticate. */
         default CompletableFuture<LoginStep> beginPassword(String provider, String username, String password,
             Consumer<String> progress) {
@@ -116,7 +122,8 @@ public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
         } else if (supports(LoginMethod.OAUTH)) {
             start(
                 "wawelauth.gui.login.status.oauth_opening",
-                () -> service.oauth(provider, hint.trim(), progress(), updates(LoginFlow::showCode)));
+                () -> service.beginOAuth(provider, hint.trim(), progress(), updates(LoginFlow::showCode)),
+                this::advance);
         } else {
             error("wawelauth.gui.login.error.oauth_only");
         }

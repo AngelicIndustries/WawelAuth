@@ -10,6 +10,7 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.exceptions.AuthenticationException;
 import com.mojang.authlib.minecraft.MinecraftSessionService;
 import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
+import industries.angelic.wawelauth.wawelclient.oauth.DeviceAuthorization;
 import net.minecraft.client.User;
 
 /** Keep provider credentials private to the service that issued them. */
@@ -29,12 +30,23 @@ public final class ClientAccount {
             Optional.empty(), User.Type.MOJANG);
     }
 
-    static ClientAccount login(TrustedProvider provider, String username, String password) {
+    private static YggdrasilAuthenticationService service(TrustedProvider provider) {
         String root = provider.apiRoot();
         Environment environment = Environment.create(root + "/authserver", root + "/api",
             root + "/sessionserver", root + "/minecraftservices", provider.name());
+        return new YggdrasilAuthenticationService(Proxy.NO_PROXY, UUID.randomUUID().toString(), environment);
+    }
+
+    static ClientAccount authorized(TrustedProvider provider, DeviceAuthorization.LoginResult result) {
+        if (!result.getProfileName().matches("[A-Za-z0-9_]{1,16}")) throw new IllegalArgumentException("Invalid profile");
+        var profile = new GameProfile(result.getProfileUuid(), result.getProfileName());
+        return new ClientAccount(provider, profile, service(provider).createMinecraftSessionService(), result.getAccessToken());
+    }
+
+    static ClientAccount login(TrustedProvider provider, String username, String password) {
+        if (provider.browser() != null) throw new IllegalStateException("Use browser sign-in.");
         try {
-            var service = new YggdrasilAuthenticationService(Proxy.NO_PROXY, UUID.randomUUID().toString(), environment);
+            var service = service(provider);
             var auth = service.createUserAuthentication(Agent.MINECRAFT);
             auth.setUsername(username);
             auth.setPassword(password);

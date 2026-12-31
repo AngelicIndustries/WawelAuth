@@ -11,7 +11,7 @@ The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for
 
 ## Sharing code
 
-The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects compile the same provider endpoint, session verification and name allocation code. The modern jar contains the selected classes. There is no separate core mod to install.
+The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects compile the same provider endpoint, device authorization, session verification and name allocation code. The modern jar contains the selected classes. There is no separate core mod to install.
 
 Keep loader events, mixin targets, Minecraft types and rendering in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
@@ -47,7 +47,16 @@ Install the same remapped jar on the client. List trusted Yggdrasil API roots in
 
 Select a saved server in **Multiplayer**, click **Wawel Auth**, and sign in to a matching provider. The picker checks the advertised `/authserver` and `/sessionserver` against the local configuration. Use **Join Server** or **Done** followed by the ordinary multiplayer join. Choose the launcher row to clear the binding. The **x** forgets the account across servers in this game session.
 
-The prototype supports password login with one selected profile. Account sessions and bindings live in memory until exit. An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, OAuth and two-step prompts on the modern client remain open.
+Two configured API roots use browser sign-in. Set the server's `sessionServerUrl` to the corresponding root followed by `/sessionserver`.
+
+| Provider | Client `apiRoot` |
+| --- | --- |
+| Ely.by | `https://account.ely.by/api/authlib-injector` |
+| LittleSkin | `https://littleskin.cn/api/yggdrasil` |
+
+Choose **Open browser**, check the code and approve on the provider site. For LittleSkin, select the character there. Cancel closes the form and discards late results. The display name can be customized. Other configured roots use password login with one selected profile.
+
+Account sessions and bindings live in memory until exit. Sign in again when a session expires. An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, in-mod Microsoft sign-in and two-step prompts on the modern client remain open.
 
 ### Provider skins and capes
 
@@ -95,7 +104,7 @@ Pass `--collisions` to launch two clients on separate private displays. Both pro
 
 Run the graphical command twice, first with `--chat required`, then with `--chat optional`. Use a different screenshot directory for each run. These switches set `enforce-secure-profile` only on the disposable test server. Both tests use online mode, check the effective policy in ordinary and marked status replies, and exercise chat, `/me` and `/list` after each account switch.
 
-A successful join confirms the game profile. Chat signing also requires a valid signing key for that profile. The external password accounts in this prototype have no chat keys. Their game sessions never use the launcher's signing key.
+A successful join confirms the game profile. Chat signing also requires a valid signing key for that profile. The external accounts in this prototype have no chat keys. Their game sessions never use the launcher's signing key.
 
 
 | Effective Minecraft policy | Join and `/list` | Chat and `/me` |
@@ -108,6 +117,12 @@ These cases use synthetic accounts on Forge 47.4.29. They do not test signed Mic
 To repeat the compatibility checks, supply a local copy of [No Chat Reports 2.2.6 for Forge 1.20.1](https://modrinth.com/mod/no-chat-reports/version/nxKNBgJb) to the graphical replay. Run with `--chat required` and `--chat optional`. For each mode, test every combination of `--ncr-client "$NCR_JAR"` and `--ncr-server "$NCR_JAR"`, including neither. The runner copies the jar only into the requested temporary game directories. It checks the marked and ordinary pings, picker hint, selected sender and server response after each switch.
 
 The stock NCR server announced both flags even with `enforce-secure-profile=false`. In these fixtures, chat and `/me` reached the sender with the selected name under both settings. Client-only NCR displayed its own refusal message on a plain server requiring secure profiles. With optional profiles, that server logged the chat as unsigned even though the NCR client omitted the log prefix.
+
+### Browser sign-in
+
+Pass `--browser-prompts` to the graphical runner to contact both providers, wait for **Copy code** to become active and cancel each prompt. The runner skips screenshots while the code is visible. This check needs internet access and stops before approval.
+
+For real joins, use the live runner below with `--oauth` instead of `--assigned`. Launch the game once the server is ready. Sign in, join and disconnect once with each provider in either order. Check the character, skin and cape in F5 and the face in Tab. The server checks each issuer and the join and disconnect events. It uses optional secure profiles for this test. The runner reads no browser or launcher account data.
 
 ### Signed launcher replay
 
