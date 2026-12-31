@@ -18,7 +18,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.google.gson.JsonObject;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
+import cpw.mods.fml.common.network.handshake.NetworkDispatcher;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.gui.PluginLoginControls;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
@@ -26,6 +28,7 @@ import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 import industries.angelic.wawelauth.client.skin.sync.ClientSkinSync;
 import industries.angelic.wawelauth.wawelclient.ConnectionProviderCache;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
+import industries.angelic.wawelauth.wawelclient.JoinDimension;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.SessionBridge;
@@ -54,6 +57,19 @@ public class MixinNetHandlerPlayClientJoinSync implements PluginLoginControls.Co
 
     @Unique
     private boolean wawelauth$reminderChecked;
+
+    // Forge 1614 uses the full dimension for WorldClient, then assigns the signed S01 byte to the player.
+    // Another coremod may already replace the packet read entirely.
+    @ModifyExpressionValue(
+        method = "handleJoinGame",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/network/play/server/S01PacketJoinGame;func_149194_f()I"),
+        require = 0,
+        allow = 1)
+    private int wawelauth$joinDimension(int current, S01PacketJoinGame packet) {
+        NetHandlerPlayClient handler = (NetHandlerPlayClient) (Object) this;
+        NetworkDispatcher dispatcher = NetworkDispatcher.get(handler.getNetworkManager());
+        return dispatcher == null ? current : JoinDimension.resolve(current, dispatcher.getOverrideDimension(packet));
+    }
 
     @Inject(method = "handleJoinGame", at = @At("RETURN"))
     private void wawelauth$showServerLoginReminder(S01PacketJoinGame packet, CallbackInfo ci) {
