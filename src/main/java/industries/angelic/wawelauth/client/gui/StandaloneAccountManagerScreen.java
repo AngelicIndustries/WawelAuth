@@ -1,5 +1,7 @@
 package industries.angelic.wawelauth.client.gui;
 
+import static industries.angelic.wawelauth.client.gui.ManagerPanel.*;
+
 import java.io.File;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -23,7 +25,6 @@ import industries.angelic.wawelauth.wawelclient.AccountActionQuery;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
-import industries.angelic.wawelauth.wawelclient.LocalAuthProviderResolver;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
@@ -37,15 +38,6 @@ import industries.angelic.wawelauth.wawelcore.data.TextureType;
 @SideOnly(Side.CLIENT)
 final class StandaloneAccountManagerScreen extends GuiScreen {
 
-    private static final String MANAGER = "wawelauth.gui.account_manager.";
-    private static final String COMMON = "wawelauth.gui.common.";
-
-    private static final int DONE = 0, ADD = 1, LOGIN = 2, REGISTER = 3, REMOVE = 5, REAUTH = 6, LOCAL = 7, UUID = 8,
-        CREDENTIALS = 9, MENU = 10, TRUST = 11, FINGERPRINT = 12, TOGGLE_CAPE = 15, SET_SKIN = 16, SET_CAPE = 17,
-        RESET_SKIN = 18, REMOVE_CAPE = 19, PROVIDER = 100, SETTINGS = 200, ACCOUNT = 300;
-    private static final int ROW = 14, SIDE = 112, PREVIEW_HEIGHT = 101, ACTION = 16;
-    private static final int PROVIDER_ROWS = 6, ACCOUNT_ROWS = 7;
-    private static final int STRIP_TOP = 0x30000000, STRIP_BOTTOM = 0x78000000;
     private static final ResourceLocation MENU_ICON = new ResourceLocation("wawelauth", "textures/gui/menu.png");
     private static final ResourceLocation SKIN_MODEL = new ResourceLocation(
         "wawelauth",
@@ -63,11 +55,9 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
     private final AccountActionQuery actions = new AccountActionQuery();
     private final WawelClient client = WawelClient.instance();
     private StandaloneManagerSelection selection;
-    private int left, right, top, bottom, detailsX, providersY, accountsY, previewBottom;
+    private ManagerPanel panel;
     private StandaloneManagerMenu menu;
     private File textureDirectory;
-    private int providerOffset, accountOffset;
-    private boolean focusAccounts;
     private AccountActions visibleActions;
 
     private String tooltip;
@@ -98,53 +88,26 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 if (local != null) connected = local.getName();
             }
         }
-        selection = new StandaloneManagerSelection(
+        panel = new ManagerPanel(
             client.getProviderRegistry()
                 .listProviders(),
             client.getAccountManager()
                 .listAccounts(),
             connected,
             providerName,
-            accountId,
-            ProviderDisplayName::displayName);
-        focusAccounts = selection.account != null;
+            accountId);
+        selection = panel.selection;
+        panel.resize(width, height);
     }
 
     @Override
     public void initGui() {
         menu = null;
-        // Same 360 x 240 panel, 120-wide sidebar and four-pixel column padding as the original.
-        int panel = Math.max(316, Math.min(360, width - 8));
-        left = (width - panel) / 2 + 4;
-        right = left + panel - 8;
-        top = (height - 240) / 2 + 4;
-        detailsX = left + 120;
-        providersY = top + 13;
-        previewBottom = providersY + PREVIEW_HEIGHT;
-        accountsY = previewBottom + 19;
-        bottom = accountsY + ACCOUNT_ROWS * ROW;
+        panel.resize(width, height);
         reveal();
     }
 
-    // The Show/Hide local row scrolls with the list. Keep it out of the provider selection model.
-    private int providerSlots() {
-        return selection.providerCount() + (selection.hasLocal() ? 1 : 0);
-    }
-
-    private void revealProvider(int index) {
-        int slot = selection.hasLocal() && index >= selection.firstLocal() ? index + 1 : index;
-        providerOffset = StandaloneManagerSelection.reveal(providerOffset, slot, providerSlots(), PROVIDER_ROWS);
-    }
-
     private void reveal() {
-        revealProvider(selection.providers.indexOf(selection.provider));
-        accountOffset = StandaloneManagerSelection.reveal(
-            accountOffset,
-            selection.accounts()
-                .indexOf(selection.account),
-            selection.accounts()
-                .size(),
-            ACCOUNT_ROWS);
         copiedUntil = 0;
         if (selection.account != lastTextureQuery) {
             lastTextureQuery = selection.account;
@@ -175,99 +138,43 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
 
     private void rebuild() {
         buttonList.clear();
-        textButton(ADD, left, previewBottom - ACTION, SIDE, "wawelauth.gui.add_provider.title", ButtonStyle.NORMAL);
-        textButton(DONE, right - 52, bottom - ACTION, 52, "gui.done", ButtonStyle.PRIMARY);
-        int max = SIDE - (providerSlots() > PROVIDER_ROWS ? 7 : 0);
-        int y = providersY;
-        for (int slot = providerOffset; slot < Math.min(providerOffset + PROVIDER_ROWS, providerSlots()); slot++) {
-            if (selection.hasLocal() && slot == selection.firstLocal()) {
-                int w = max * 7 / 10;
-                PopupFrame.Button toggle = new PopupFrame.Button(
-                    LOCAL,
-                    left + (max - w) / 2,
-                    y + 1,
-                    w,
-                    10,
-                    GuiText.tr(MANAGER + (selection.expanded ? "hide_local" : "show_local")),
-                    ButtonStyle.NORMAL);
-                toggle.textScale = 0.8f;
-                buttonList.add(toggle);
-                y += 12;
-                continue;
-            }
-            int relative = slot - providerOffset;
-            ClientProvider provider = selection.providers.get(providerIndex(relative));
-            Entry gear = new Entry(SETTINGS + relative, left, y, ROW, GuiText.tr(MANAGER + "provider_settings"));
-            gear.enabled = !BuiltinProviders.isOfflineProvider(provider.getName());
-            buttonList.add(gear);
-            buttonList.add(
-                new Entry(
-                    PROVIDER + relative,
-                    left + 15,
-                    y,
-                    max - 15,
-                    ProviderDisplayName.displayName(provider.getName())));
-            y += ROW;
-        }
-        int listWidth = SIDE - (selection.accounts()
-            .size() > ACCOUNT_ROWS ? 7 : 0);
-        for (int i = 0; i < ACCOUNT_ROWS && i + accountOffset < selection.accounts()
-            .size(); i++) {
-            ClientAccount row = selection.accounts()
-                .get(i + accountOffset);
-            buttonList.add(
-                new Entry(ACCOUNT + i, left, accountsY + i * ROW, listWidth, StandaloneManagerSelection.name(row)));
-        }
-        buttonList.add(new Icon(MENU, detailsX + 3, previewBottom - 19, ACTION, MANAGER + "menu", MENU_ICON));
         visibleActions = actions.current(selection.provider);
         textureActions = allowedTextures();
-        if (selection.provider == null) return;
-        boolean offline = BuiltinProviders.isOfflineProvider(selection.providerName());
-        int x = detailsX;
-        y = bottom - ACTION;
-        int step = Math.min(20, (right - detailsX - 52 - ACTION) / 6);
-        if (StandaloneManagerSelection.local(selection.provider)
-            && LocalAuthProviderResolver.isLocalAuthProvider(selection.provider)) {
-            buttonList.add(new Action(TRUST, x, y, "wawelauth.gui.local_auth.trust_refresh", AccountActionIcon.TRUST));
-            buttonList.add(new Action(FINGERPRINT, x + step, y, COMMON + "fingerprint", AccountActionIcon.FINGERPRINT));
-            x += 2 * step;
+        for (ManagerPanel.Control item : panel.controls(visibleActions, true, true)) {
+            if (item.icon != null) buttonList.add(new Action(item));
+            else if (item.id == ADD || item.id == DONE || item.id == LOCAL) {
+                PopupFrame.Button button = new PopupFrame.Button(
+                    item.id,
+                    item.x,
+                    item.y,
+                    item.width,
+                    item.title,
+                    item.id == DONE ? ButtonStyle.PRIMARY : ButtonStyle.NORMAL);
+                button.height = item.height;
+                if (item.id == LOCAL) button.textScale = .8f;
+                buttonList.add(button);
+            } else {
+                Entry entry = new Entry(item.id, item.x, item.y, item.width, item.title);
+                entry.enabled = item.enabled;
+                buttonList.add(entry);
+            }
         }
-        buttonList.add(new Action(LOGIN, x, y, COMMON + (offline ? "add_account" : "login"), AccountActionIcon.LOGIN));
-        x += step;
-        if (visibleActions.canRegister()) {
-            buttonList.add(new Action(REGISTER, x, y, COMMON + "register", AccountActionIcon.REGISTER));
-            x += step;
-        }
+        buttonList
+            .add(new Icon(MENU, panel.detailsX + 3, panel.previewBottom - 19, ACTION, MANAGER + "menu", MENU_ICON));
         if (selection.account == null) return;
-        if (!offline) {
-            buttonList.add(new Action(REAUTH, x, y, MANAGER + "reauth", AccountActionIcon.REAUTH));
-            x += step;
-        }
-        if (visibleActions.canManageCredentials()) {
-            buttonList.add(new Action(CREDENTIALS, x, y, MANAGER + "credentials", AccountActionIcon.CREDENTIALS));
-            x += step;
-        }
-        buttonList.add(new Action(REMOVE, x, y, MANAGER + "remove_account", AccountActionIcon.REMOVE));
-        if (selection.account.getProfileUuid() != null) buttonList.add(
-            new Entry(
-                UUID,
-                detailsX,
-                accountsY,
-                right - detailsX,
-                selection.account.getProfileUuid()
-                    .toString()));
+        boolean offline = panel.offline();
+        int x, y;
         buttonList.add(
             new Icon(
                 TOGGLE_CAPE,
-                right - 25,
-                previewBottom - 25,
+                panel.right - 25,
+                panel.previewBottom - 25,
                 22,
                 playerPreview.mode()
                     .translationKey(),
-                playerPreview.mode()
-                    .icon()));
-        x = detailsX;
-        y = accountsY + 19 + (offline ? 0 : 10);
+                playerPreview.icon()));
+        x = panel.detailsX;
+        y = panel.accountsY + 19 + (offline ? 0 : 10);
         for (int id = SET_SKIN; id <= REMOVE_CAPE; id++) {
             if ((textureActions & (1 << (id - SET_SKIN))) == 0) continue;
             String key = switch (id) {
@@ -280,17 +187,6 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
             buttonList.add(new Icon(id, x, y, 24, MANAGER + key, image));
             x += 29;
         }
-    }
-
-    private int providerIndex(int relative) {
-        int slot = relative + providerOffset;
-        return selection.hasLocal() && slot > selection.firstLocal() ? slot - 1 : slot;
-    }
-
-    private void textButton(int id, int x, int y, int w, String key, ButtonStyle style) {
-        PopupFrame.Button button = new PopupFrame.Button(id, x, y, w, GuiText.tr(key), style);
-        button.height = ACTION;
-        buttonList.add(button);
     }
 
     @Override
@@ -318,56 +214,57 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
         int mx = mouseX, my = mouseY;
         if (menu != null) mouseX = mouseY = -10000;
         tooltip = null;
-        sidebar(providersY, PROVIDER_ROWS, providerOffset, providerSlots(), "providers");
+        sidebar(panel.providersY, PROVIDER_ROWS, panel.providerOffset, panel.providerSlots(), "providers");
         sidebar(
-            accountsY,
+            panel.accountsY,
             ACCOUNT_ROWS,
-            accountOffset,
+            panel.accountOffset,
             selection.accounts()
                 .size(),
             "accounts");
-        drawRect(detailsX, providersY, right, previewBottom, 0x50000000);
+        drawRect(panel.detailsX, panel.providersY, panel.right, panel.previewBottom, 0x50000000);
         ClientAccount row = selection.account;
-        int span = right - detailsX;
+        int span = panel.right - panel.detailsX;
         if (row != null) {
             playerPreview.draw(
                 client.getTextureResolver(),
                 selection.provider,
                 row,
-                detailsX,
-                providersY,
+                panel.detailsX,
+                panel.providersY,
                 span,
                 PREVIEW_HEIGHT,
                 mouseX,
                 mouseY);
         }
-        PopupFrame.texture(LOGO, right - 26, providersY + 2, 24, 24, 0xFFFFFFFF);
+        PopupFrame.texture(LOGO, panel.right - 26, panel.providersY + 2, 24, 24, 0xFFFFFFFF);
         label(
             row == null ? GuiText.tr(COMMON + "no_account_selected") : StandaloneManagerSelection.name(row),
-            detailsX,
-            previewBottom + 8,
+            panel.detailsX,
+            panel.previewBottom + 8,
             span,
             PopupFrame.TEXT_PRIMARY);
         if (row != null) {
             if (row.getProfileUuid() == null) PopupFrame.text(
                 GuiText.tr(MANAGER + "no_profile_bound"),
-                detailsX,
-                accountsY + 1,
+                panel.detailsX,
+                panel.accountsY + 1,
                 .8f,
                 PopupFrame.TEXT_SECONDARY);
             if (!BuiltinProviders.isOfflineProvider(selection.providerName())) {
                 AccountStatus status = status(row);
                 PopupFrame.text(
                     GuiText.tr(MANAGER + "status_line", StatusColors.getLabel(status)),
-                    detailsX,
-                    accountsY + 11,
+                    panel.detailsX,
+                    panel.accountsY + 11,
                     .8f,
                     StatusColors.getColor(status));
             }
             if (saveStatus != null && Minecraft.getSystemTime() < statusUntil) {
-                label(saveStatus, detailsX, bottom - 30, span, PopupFrame.THEME_LIGHTER);
-                if (mouseX >= detailsX && mouseX < right && mouseY >= bottom - 30 && mouseY < bottom - 20)
-                    tooltip = saveStatus;
+                label(saveStatus, panel.detailsX, panel.bottom - 30, span, PopupFrame.THEME_LIGHTER);
+                if (mouseX >= panel.detailsX && mouseX < panel.right
+                    && mouseY >= panel.bottom - 30
+                    && mouseY < panel.bottom - 20) tooltip = saveStatus;
             }
         }
         super.drawScreen(mouseX, mouseY, ticks);
@@ -391,9 +288,9 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
     }
 
     private void sidebar(int y, int rows, int offset, int count, String title) {
-        label(GuiText.tr(MANAGER + title), left, y - 11, SIDE, PopupFrame.THEME_LIGHTER);
-        drawGradientRect(left, y, left + SIDE, y + rows * ROW, STRIP_TOP, STRIP_BOTTOM);
-        PopupFrame.scrollbar(left + SIDE - 7, y, rows * ROW, offset, rows, count);
+        label(GuiText.tr(MANAGER + title), panel.left, y - 11, SIDE, PopupFrame.THEME_LIGHTER);
+        drawGradientRect(panel.left, y, panel.left + SIDE, y + rows * ROW, STRIP_TOP, STRIP_BOTTOM);
+        PopupFrame.scrollbar(panel.left + SIDE - 7, y, rows * ROW, offset, rows, count);
     }
 
     private void label(String text, int x, int y, int w, int color) {
@@ -439,7 +336,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
             }
             if (id >= ACCOUNT) {
                 ClientAccount row = selection.accounts()
-                    .get(accountOffset + id - ACCOUNT);
+                    .get(panel.accountOffset + id - ACCOUNT);
                 boolean active = row == selection.account;
                 PopupFrame.row(x, y, width, height, active, over);
                 AccountFace.draw(displayString, row.getProfileUuid(), selection.provider, x + 2, y + 3, 8, 8, 1f);
@@ -454,7 +351,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 if (over) tooltip = displayString + "\n" + StatusColors.getLabel(status(row));
                 return;
             }
-            ClientProvider source = selection.providers.get(providerIndex(id - PROVIDER));
+            ClientProvider source = panel.providerAt(id);
             boolean active = selection.provider == source;
             PopupFrame.row(x, y, width, height, active, over);
             boolean builtin = BuiltinProviders.isBuiltinProvider(source.getName());
@@ -499,9 +396,9 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
 
         private final AccountActionIcon sprite;
 
-        Action(int id, int x, int y, String key, AccountActionIcon sprite) {
-            super(id, x, y, ACTION, ACTION, GuiText.tr(key));
-            this.sprite = sprite;
+        Action(ManagerPanel.Control item) {
+            super(item.id, item.x, item.y, item.width, item.height, item.title);
+            this.sprite = item.icon;
         }
 
         @Override
@@ -514,7 +411,8 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 xPosition + width,
                 yPosition + height,
                 over ? style.hoverBackground : style.background);
-            sprite.draw(
+            LegacyActionIcons.draw(
+                sprite,
                 game,
                 xPosition + 2,
                 yPosition + 2,
@@ -538,19 +436,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
         if (menu != null || move == 0 || mc.currentScreen != this) return;
         int x = Mouse.getEventX() * width / mc.displayWidth;
         int y = height - Mouse.getEventY() * height / mc.displayHeight - 1;
-        if (x < left || x >= left + SIDE) return;
-        if (y >= providersY && y < providersY + PROVIDER_ROWS * ROW) {
-            providerOffset = StandaloneManagerSelection
-                .reveal(providerOffset + move, -1, providerSlots(), PROVIDER_ROWS);
-        } else if (y >= accountsY && y < bottom) {
-            accountOffset = StandaloneManagerSelection.reveal(
-                accountOffset + move,
-                -1,
-                selection.accounts()
-                    .size(),
-                ACCOUNT_ROWS);
-        } else return;
-        rebuild();
+        if (panel.scroll(x, y, move)) rebuild();
     }
 
     @Override
@@ -563,83 +449,41 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
             mc.displayGuiScreen(parent);
             return;
         }
-        if (key == Keyboard.KEY_TAB || key == Keyboard.KEY_LEFT || key == Keyboard.KEY_RIGHT) {
-            focusAccounts = !selection.accounts()
-                .isEmpty() && (key == Keyboard.KEY_TAB ? !focusAccounts : key == Keyboard.KEY_RIGHT);
-            reveal();
-            return;
-        }
         if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
             if (selection.provider != null)
-                login(null, focusAccounts && !BuiltinProviders.isOfflineProvider(selection.providerName()));
+                login(null, panel.focusAccounts && !BuiltinProviders.isOfflineProvider(selection.providerName()));
             return;
         }
-        if (key == Keyboard.KEY_DELETE && focusAccounts && selection.account != null) {
+        if (key == Keyboard.KEY_DELETE && panel.focusAccounts && selection.account != null) {
             mc.displayGuiScreen(new RemoveConfirmation());
             return;
         }
-        int count = focusAccounts ? selection.accounts()
-            .size() : selection.providerCount();
-        if (count == 0) return;
-        int index = focusAccounts ? selection.accounts()
-            .indexOf(selection.account) : selection.providers.indexOf(selection.provider);
-        int page = focusAccounts ? ACCOUNT_ROWS : PROVIDER_ROWS;
-        switch (key) {
-            case Keyboard.KEY_UP:
-                index--;
-                break;
-            case Keyboard.KEY_DOWN:
-                index++;
-                break;
-            case Keyboard.KEY_PRIOR:
-                index -= page;
-                break;
-            case Keyboard.KEY_NEXT:
-                index += page;
-                break;
-            case Keyboard.KEY_HOME:
-                index = 0;
-                break;
-            case Keyboard.KEY_END:
-                index = count - 1;
-                break;
-            default:
-                return;
+        ManagerPanel.Move move = switch (key) {
+            case Keyboard.KEY_TAB -> Move.TAB;
+            case Keyboard.KEY_LEFT -> Move.LEFT;
+            case Keyboard.KEY_RIGHT -> Move.RIGHT;
+            case Keyboard.KEY_UP -> Move.UP;
+            case Keyboard.KEY_DOWN -> Move.DOWN;
+            case Keyboard.KEY_PRIOR -> Move.PREVIOUS;
+            case Keyboard.KEY_NEXT -> Move.NEXT;
+            case Keyboard.KEY_HOME -> Move.FIRST;
+            case Keyboard.KEY_END -> Move.LAST;
+            default -> null;
+        };
+        if (move != null) {
+            panel.move(move);
+            reveal();
         }
-        index = Math.max(0, Math.min(index, count - 1));
-        if (focusAccounts) selection.account = selection.accounts()
-            .get(index);
-        else selection.select(selection.providers.get(index));
-        reveal();
     }
 
     @Override
     protected void actionPerformed(GuiButton button) {
         int id = button.id;
-        if (id >= ACCOUNT) {
-            selection.account = selection.accounts()
-                .get(accountOffset + id - ACCOUNT);
-            focusAccounts = true;
+        if (panel.select(id)) {
             reveal();
         } else if (id >= SETTINGS || id == ADD) {
-            ClientProvider subject = id == ADD ? null : selection.providers.get(providerIndex(id - SETTINGS));
+            ClientProvider subject = id == ADD ? null : panel.providerAt(id);
             AccountNavigator.openProviderForm(parent, subject, selection.providerName(), selection.accountId());
-        } else if (id >= PROVIDER) {
-            focusAccounts = false;
-            selection.select(selection.providers.get(providerIndex(id - PROVIDER)));
-            reveal();
-        } else if (id == LOCAL) {
-            selection.expanded = !selection.expanded;
-            focusAccounts = false;
-            if (selection.expanded) {
-                revealProvider(selection.firstLocal());
-                rebuild();
-            } else {
-                if (selection.providers.indexOf(selection.provider) >= selection.providerCount()) {
-                    selection.select(selection.providers.get(0));
-                }
-                reveal();
-            }
         } else if (id == DONE) mc.displayGuiScreen(parent);
         else if (id == TRUST) {
             actions.invalidate();
@@ -823,8 +667,9 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 return;
             }
             long id = selection.accountId();
-            if (!currentProvider().getAsBoolean()
-                || new AccountLogins(client.getAccountManager()).resolve(selection.providerName(), id) == null) {
+            if (!currentProvider().getAsBoolean() || !panel.currentAccount(
+                client.getAccountManager()
+                    .getAccount(id))) {
                 reopen(-1);
                 return;
             }

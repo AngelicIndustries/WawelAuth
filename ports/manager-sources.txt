@@ -1,0 +1,9 @@
+client/gui/ManagerPanel.java
+client/gui/PreviewLayout.java
+client/gui/PreviewBackMode.java
+client/gui/StandaloneManagerSelection.java
+client/gui/StatusColors.java
+client/gui/AccountActionIcon.java
+client/gui/ProviderDisplayName.java
+client/gui/PopupPalette.java
+client/picker/AccountPicker.java

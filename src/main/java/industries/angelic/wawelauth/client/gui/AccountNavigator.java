@@ -49,7 +49,9 @@ public final class AccountNavigator {
         WawelClient client = WawelClient.instance();
         if (client == null) return;
         Minecraft mc = Minecraft.getMinecraft();
-        ProviderForms forms = new ProviderForms(client.getProviderRegistry());
+        ProviderForms forms = new ProviderForms(
+            client.getProviderRegistry(),
+            () -> WawelClient.instance() == client ? client.getProviderRegistry() : null);
         if (subject == null) {
             mc.displayGuiScreen(new VanillaAddProviderScreen(forms, added -> {
                 mc.displayGuiScreen(parent);

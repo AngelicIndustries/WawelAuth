@@ -16,6 +16,7 @@ import com.mojang.authlib.GameProfile;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
+import industries.angelic.wawelauth.client.gui.PreviewLayout.View;
 import industries.angelic.wawelauth.compat.ears.EarsCompat;
 import industries.angelic.wawelauth.compat.etfuturum.EtFuturumCompat;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -35,6 +36,10 @@ final class StandaloneManagerPreview {
         return mode;
     }
 
+    ResourceLocation icon() {
+        return new ResourceLocation("wawelauth", mode.icon());
+    }
+
     void cycle() {
         mode = mode.next(EtFuturumCompat.isPreviewElytraAvailable());
     }
@@ -50,16 +55,6 @@ final class StandaloneManagerPreview {
         if (draftId != null) EarsCompat.removeCachedSkin(draftId);
         draftId = null;
         player = null;
-    }
-
-    private static final int CELL_GAP = 6;
-    private static final float PLAYER_HEIGHT = 1.8f;
-    private static final float FACE_HEIGHT = 1.75f;
-
-    private enum View {
-        MANAGER,
-        UPLOAD,
-        CREATOR
     }
 
     void draw(WawelTextureResolver textures, ClientProvider provider, ClientAccount account, int x, int y, int width,
@@ -102,35 +97,13 @@ final class StandaloneManagerPreview {
         player.setForcedSkin(skin);
         player.setForcedSkinModel(model);
         player.setForcedCape(cape);
-        mode.apply(player);
+        boolean elytra = mode == PreviewBackMode.ELYTRA;
+        player.setCapeVisible(mode != PreviewBackMode.NONE);
+        industries.angelic.wawelauth.api.SkinLayersHelper.setCapeHiddenByEquipment(player, elytra);
+        EtFuturumCompat.applyPreviewElytra(player, elytra);
         player.stabilizeCapePhysics();
         player.updatePreviewAge();
-        // The manager centers two 72x66 cells. Upload dialogs use smaller cells, five pixels higher.
-        boolean manager = view == View.MANAGER;
-        boolean both = true;
-        int cellWidth = manager ? 72 : 64;
-        int cellHeight = manager ? 66 : 62;
-        int front = x + (width - CELL_GAP) / 2 - cellWidth / 2;
-        if (view == View.CREATOR) {
-            // The cape editor starts at the left and keeps just the rear view on narrow screens.
-            int available = width - 4;
-            both = available >= 52 * 2 + CELL_GAP;
-            cellWidth = Math.min(84, both ? (available - CELL_GAP) / 2 : available);
-            cellHeight = 100 * cellWidth / 84;
-            front = x + cellWidth / 2;
-        }
-        int rear = both ? front + cellWidth + CELL_GAP : front;
-        cellHeight = Math.min(cellHeight, height - 20);
-        float scale = cellHeight / PLAYER_HEIGHT;
-        // Reserve the mode button row, then lower the player into the free space beside it.
-        int rowHeight = height - (manager ? 25 : 26);
-        int feet = y + (rowHeight + cellHeight) / 2 + (manager ? 13 : 8);
-        int face = Math.round(feet - FACE_HEIGHT * scale);
-        // A modal sends off-screen coordinates to suspend hover on its parent.
-        boolean trackMouse = mouseX >= 0 && mouseY >= 0;
-        float yaw = trackMouse ? (float) Math.toDegrees(Math.atan2(mouseX - front, 40)) : 0;
-        float pitch = trackMouse ? (float) Math.atan2(mouseY - face, 40) * 20 : 0;
-
+        PreviewLayout layout = new PreviewLayout(view, x, y, width, height, mouseX, mouseY);
         PopupFrame.beginScissor(Minecraft.getMinecraft(), x, y, width, height);
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try {
@@ -148,8 +121,8 @@ final class StandaloneManagerPreview {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glColor4f(1, 1, 1, 1);
             try (PreviewRenderContext ignored = new PreviewRenderContext(player)) {
-                if (both) render(front, feet, scale, false, yaw, pitch);
-                render(rear, feet, scale, true, 0, 0);
+                if (layout.both) render(layout.front, layout.feet, layout.scale, false, layout.yaw, layout.pitch);
+                render(layout.rear, layout.feet, layout.scale, true, 0, 0);
             }
             // Keep model depth out of subsequent tooltips and modals.
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);

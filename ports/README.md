@@ -39,7 +39,9 @@ Install the same remapped jar on the client. In **Multiplayer**, select a saved 
 
 Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this file private. It contains session and refresh tokens. To isolate an instance, set `useOsConfigDir` to `false` in `config/wawelauth/local.json` before launching. This uses `config/wawelauth/client/accounts.db` and `config/wawelauth/default-providers/`.
 
-The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Use the 1.7.10 manager to edit shared providers and accounts.
+The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Browsing in the manager leaves the server choice alone.
+
+Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Texture editing, proxy settings and hosted account management still use the 1.7.10 UI.
 
 Two configured API roots use browser sign-in. Set the server's `sessionServerUrl` to the corresponding root followed by `/sessionserver`.
 
@@ -50,7 +52,7 @@ Two configured API roots use browser sign-in. Set the server's `sessionServerUrl
 
 Choose **Open browser**, check the code and approve on the provider site. For LittleSkin, select the character there. Cancel closes the form and discards late results. A rejected session on join gets one validation or renewal attempt through WA. Sign in again if the provider declines.
 
-An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, and in-mod Microsoft sign-in remain open.
+An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. The Microsoft button in the manager uses WA’s browser flow. Select **Launcher** for the launcher’s signed chat session. Hosted accounts, existing world migration and chat signing for external accounts remain open.
 
 ### Provider skins and capes
 
@@ -91,6 +93,8 @@ python3 -B tests/harness/forge1201_gui.py \
 ```
 
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
+
+Pass `--manager` to exercise the manager in a disposable instance. This checks both ways in from multiplayer, the signed skin and cape, cape visibility, offline account removal and cancellation, and the full custom provider lifecycle. Browsing must preserve the server selection without joining.
 
 Pass `--accounts` for a separate three-launch replay. It checks direct rejoin after expiry, clearing the binding with Launcher and choosing the existing account in a second game directory. Both directories share a disposable OS data directory.
 

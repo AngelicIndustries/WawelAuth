@@ -42,7 +42,8 @@ sourceSets.main.java {
     include 'industries/angelic/wawelauth/forge1201/**'
     def wa = 'industries/angelic/wawelauth'
     include "${wa}/client/auth/AccountForm.java", "${wa}/client/auth/LoginFlow.java", "${wa}/client/auth/LoginStep.java"
-    include "$wa/client/gui/PopupPalette.java", "$wa/client/gui/ProviderDisplayName.java", "$wa/client/picker/AccountPicker.java"
+    include "$wa/client/auth/ProviderDiscovery.java", "$wa/client/auth/ProviderEditor.java"
+    file('../manager-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
     file('../account-sources.txt').eachLine { pattern -> include "$wa/wawelclient/$pattern" }
     def core = 'industries/angelic/wawelauth/wawelcore'
     for (def name : [
@@ -62,6 +63,10 @@ sourceSets.test.java {
     srcDir '../../src/test/java'
     include 'industries/angelic/wawelauth/forge1201/**'
     include 'industries/angelic/wawelauth/wawelclient/oauth/DeviceAuthorizationTest.java'
+    include 'industries/angelic/wawelauth/client/gui/StandaloneManagerSelectionTest.java'
+    include 'industries/angelic/wawelauth/client/gui/ManagerPanelTest.java'
+    include 'industries/angelic/wawelauth/client/gui/PreviewBackModeTest.java'
+    include 'industries/angelic/wawelauth/client/auth/ProviderFormTest.java'
     include 'industries/angelic/wawelauth/wawelclient/AccountStoreTest.java'
     include 'industries/angelic/wawelauth/wawelclient/AccountManagerTest.java'
     include 'industries/angelic/wawelauth/wawelclient/DefaultProviderSeedingTest.java'
@@ -71,7 +76,34 @@ sourceSets.test.java {
 }
 
 tasks.processResources {
-    from('../../src/main/resources') { include 'assets/wawelauth/default-providers/**' }
+    def assets = file('../../src/main/resources/assets/wawelauth')
+    from('../../src/main/resources') {
+        include 'assets/wawelauth/default-providers/**'
+        include 'assets/wawelauth/textures/gui/account-action-icons.png', 'assets/wawelauth/textures/gui/gears-sodium.png'
+        include 'assets/wawelauth/textures/gui/logo_2_outline.png', 'assets/wawelauth/textures/icon_player_*.png'
+    }
+    from(assets) {
+        include 'Logo_Dragon_Outline.png'
+        into 'assets/wawelauth'
+        rename { 'logo_dragon_outline.png' }
+    }
+    // Keep a single translation source for shared screens. Preserve modern-only chat messages.
+    def languages = fileTree(new File(assets, 'lang')) { include '*.lang' }
+    inputs.files(languages)
+    doLast {
+        languages.each { source ->
+            def name = source.name.toLowerCase(Locale.ROOT).replace('.lang', '.json')
+            def target = new File(destinationDir, "assets/wawelauth/lang/$name")
+            def entries = target.exists() ? new groovy.json.JsonSlurper().parse(target) : [:]
+            source.eachLine('UTF-8') { line ->
+                int at = line.indexOf('=')
+                if (at > 0 && line =~ /^wawelauth\.gui\.(account_manager|common|status|add_provider|login|factor|local_auth)\./)
+                    entries[line.substring(0, at)] = line.substring(at + 1)
+            }
+            target.parentFile.mkdirs()
+            target.setText(groovy.json.JsonOutput.toJson(entries), 'UTF-8')
+        }
+    }
     inputs.property 'modVersion', project.version
     filesMatching('META-INF/mods.toml') { expand(modVersion: project.version) }
 }

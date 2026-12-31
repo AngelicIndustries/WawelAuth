@@ -1,13 +1,14 @@
 """Drive a private Forge 1.20.1 client through two synthetic issuers with McHarness and Xvfb."""
 import argparse
 import base64
-from contextlib import contextmanager, ExitStack
+from contextlib import closing, contextmanager, ExitStack
 import json
 from pathlib import Path
 import re
 import shlex
 import shutil
 import struct
+import sqlite3
 import subprocess
 import time
 import zlib
@@ -50,6 +51,16 @@ class LoginFixture(Provider):
 
     def do_GET(self):
         route, _, path = self.path.lstrip("/").partition("/")
+        if route in PLAYERS:
+            name, uid = self.server.players[route]
+            if path == f"sessionserver/session/minecraft/profile/{uid.hex}?unsigned=false":
+                body = json.dumps({"name": name, "id": uid.hex, "properties": self.properties(name, uid)}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
         if route in PLAYERS and path in ("", "skin.png", "cape.png"):
             self.server.downloads.append((route, path))
             if not path:
@@ -394,6 +405,91 @@ class Window:
         self.click(580, 393)
 
 
+def manager(ui, issuer):
+    # Query only counts in this replay's disposable instance. Never open the OS account store.
+    db = ui.client_log.parents[1] / "config/wawelauth/client/accounts.db"
+
+    def count(query):
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute(query).fetchone()[0]
+
+    accounts = "SELECT count(*) FROM accounts"
+    review = "SELECT count(*) FROM providers WHERE name='Review'"
+    renamed = "SELECT count(*) FROM providers WHERE name='Renamed'"
+    ui.picker(0)
+    ui.login("WaAlpha", 260, 86)
+    ui.click(333, 415)
+    ui.click(928, 30)
+    ui.x("mousemove", "--window", ui.window, "522", "118")
+    try:
+        ui.check_color("102x154+472+84", COLORS["first"][0], "preview skin")
+        ui.check_color("28x26+664+102", COLORS["first"][0], "adult model above cape")
+        ui.check_color("102x154+630+84", COLORS["first"][1], "preview cape")
+    finally:
+        ui.shot("manager")
+    ui.click(804, 238)
+    ui.check_color("28x44+664+144", COLORS["first"][0], "cape hidden")
+    ui.click(804, 238)
+    ui.check_color("28x44+664+144", COLORS["first"][1], "cape restored")
+    ui.click(240, 190)  # Offline
+    ui.click(384, 482)
+    ui.shot("offline-form")
+    ui.popup(156)
+    ui.x("type", "Preview")
+    ui.x("key", "Return")
+    time.sleep(.5)
+    ui.shot("offline-account")
+    require(count(accounts) == 2, "offline account not added")
+    ui.click(424, 482)
+    ui.shot("remove")
+    ui.popup(176)
+    ui.x("key", "Escape")
+    require(count(accounts) == 2, "cancel removed account")
+    ui.click(424, 482)
+    ui.popup(176)
+    ui.click(600, 325)
+    time.sleep(.5)
+    ui.shot("removed")
+    require(count(accounts) == 1, "offline account not removed")
+    ui.click(236, 250)
+    ui.popup(134)
+    ui.x("type", "Review")
+    ui.x("key", "Tab")
+    ui.x("type", f"http://127.0.0.1:{issuer.server_port}/first")
+    ui.click(600, 367)
+    time.sleep(.8)
+    ui.shot("review")
+    require(count(review) == 0, "discovery saved an unconfirmed provider")
+    ui.click(600, 367)
+    require(count(review) == 1, "provider not saved")
+    ui.click(142, 218)
+    ui.shot("edit")
+    ui.popup(134)
+    ui.x("key", "ctrl+a")
+    ui.x("type", "Renamed")
+    ui.click(318, 367)
+    ui.shot("renamed")
+    require(count(renamed) == 1 and count(review) == 0, "provider not renamed")
+    ui.click(142, 218)
+    ui.popup(134)
+    ui.click(462, 317)
+    ui.popup(176)
+    ui.shot("delete")
+    ui.click(600, 325)
+    require(count(renamed) == 0 and count(accounts) == 1, "provider removal failed")
+    ui.x("key", "Escape")
+    ui.picker(1)
+    ui.click(600, 143)
+    time.sleep(.6)
+    ui.shot("bound")
+    ui.check_color("102x154+472+84", COLORS["first"][0], "unchanged account selection")
+    ui.x("key", "Escape")
+    ui.popup(86)
+    ui.x("key", "Escape")
+    require(not issuer.joins and " joined the game" not in read(ui.log), "manager triggered a join")
+    ui.quit()
+
+
 def drive(ui, args):
     for index, (name, count) in enumerate([("WaAlpha", 1), ("WaBeta", 1), ("WaAlpha", 2)]):
         ui.picker(index)
@@ -582,6 +678,9 @@ def replay(root, issuer, args):
                 return stack.enter_context(client(root, args, port, providers, label, server, log))
 
             first = launch("first")
+            if args.manager:
+                manager(first, issuer)
+                return
             if args.collisions:
                 collide(first, launch("second"), server)
             else:
@@ -608,12 +707,15 @@ def main():
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
+    parser.add_argument("--manager", action="store_true", help="exercise the WA manager and signed previews")
     parser.add_argument("--accounts", action="store_true", help="check global accounts, local server choices and renewal across three launches")
     parser.add_argument("--collisions", action="store_true", help="join simultaneously with two same-name accounts")
     parser.add_argument("--browser-prompts", action="store_true",
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
+    if args.manager and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
+        parser.error("--manager is a separate account manager check")
     if args.accounts and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
@@ -631,7 +733,7 @@ def main():
             print("PASS: Forge 1.20.1 browser prompts")
             return
         replay(root, issuer, args)
-    mode = "simultaneous assigned names" if args.collisions else "account switching"
+    mode = "account manager" if args.manager else "simultaneous assigned names" if args.collisions else "account switching"
     print("PASS: Forge 1.20.1", "shared accounts" if args.accounts else mode, "and cleanup")
 
 

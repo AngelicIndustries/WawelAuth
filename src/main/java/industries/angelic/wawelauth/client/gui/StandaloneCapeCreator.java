@@ -109,8 +109,7 @@ final class StandaloneCapeCreator extends GuiScreen {
                     yPosition + height,
                     hover ? PopupFrame.BUTTON_HOVER : PopupFrame.BUTTON_IDLE);
                 PopupFrame.texture(
-                    playerPreview.mode()
-                        .icon(),
+                    playerPreview.icon(),
                     xPosition + 2,
                     yPosition + 2,
                     18,

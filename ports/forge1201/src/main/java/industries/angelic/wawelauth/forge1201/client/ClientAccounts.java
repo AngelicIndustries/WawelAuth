@@ -2,9 +2,9 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.function.LongConsumer;
 
 import com.mojang.logging.LogUtils;
-import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
@@ -13,11 +13,13 @@ import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
+import net.minecraft.client.gui.screens.AlertScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -50,6 +52,8 @@ public final class ClientAccounts {
             LogUtils.getLogger().warn("Cannot open Wawel Auth account store ({})", failure.getClass().getSimpleName());
         }
     }
+
+    static AccountStore store() { return store; }
 
     static boolean unavailable() {
         return store == null;
@@ -115,8 +119,19 @@ public final class ClientAccounts {
         return new AccountLogins(store, provider, net.minecraft.Util.ioPool());
     }
 
-    static LoginFlow login(TrustedProvider provider, LoginFlow.View view, PickerScreen parent, AccountLogins service) {
-        return new LoginFlow(provider.name(), service, Minecraft.getInstance(), view,
-            id -> parent.signedIn(AccountSelection.row(service.resolve(provider.name(), id), null)));
+    static void openLogin(Screen parent, TrustedProvider provider, String username, LongConsumer result) {
+        AccountLogins service;
+        try {
+            service = logins(provider);
+        } catch (IllegalArgumentException changed) {
+            Minecraft.getInstance().setScreen(new AlertScreen(
+                () -> Minecraft.getInstance().setScreen(parent),
+                Component.literal("Wawel Auth"),
+                Component.translatable("wawelauth.gui.login.error.provider_changed")));
+            return;
+        }
+        var game = Minecraft.getInstance();
+        if (service.device() != null) game.setScreen(new BrowserSignInScreen(parent, provider, service, result));
+        else game.setScreen(new SignInScreen(parent, provider.name(), provider.apiRoot(), username, service, result));
     }
 }

@@ -5,6 +5,7 @@ import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -40,6 +41,12 @@ abstract class AccountPopup extends Screen {
         });
     }
 
+    protected void field(GuiGraphics g, EditBox field) {
+        int y = field.getY() - 5;
+        g.fill(left, y, left + inner, y + CONTROL_HEIGHT, FIELD);
+        g.fill(left, y + CONTROL_HEIGHT - 1, left + inner, y + CONTROL_HEIGHT, field.isFocused() ? 0xFF94E4D3 : FIELD_EDGE);
+    }
+
     @Override
     public void onClose() {
         minecraft.setScreen(parent);
@@ -52,7 +59,7 @@ abstract class AccountPopup extends Screen {
         int x = left - FORM_PADDING, y = top - FORM_PADDING;
         g.fill(x, y, left + inner + FORM_PADDING, bottom + FORM_PADDING, BORDER);
         g.fill(x + 1, y + 1, left + inner + FORM_PADDING - 1, bottom + FORM_PADDING - 1, SURFACE);
-        g.drawString(font, title, left, top, THEME_LIGHTER);
+        g.drawString(font, font.plainSubstrByWidth(title.getString(), inner), left, top, THEME_LIGHTER);
         content(g);
         super.render(g, mouseX, mouseY, partialTick);
     }

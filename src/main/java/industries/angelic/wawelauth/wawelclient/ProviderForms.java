@@ -14,7 +14,10 @@ public final class ProviderForms implements ProviderDiscovery.Service {
 
     private final ProviderRegistry registry;
 
-    public ProviderForms(ProviderRegistry registry) {
+    private final java.util.function.Supplier<ProviderRegistry> active;
+
+    public ProviderForms(ProviderRegistry registry, java.util.function.Supplier<ProviderRegistry> active) {
+        this.active = active;
         this.registry = registry;
     }
 
@@ -38,8 +41,7 @@ public final class ProviderForms implements ProviderDiscovery.Service {
     }
 
     private void checkRegistry() {
-        WawelClient client = WawelClient.instance();
-        if (client == null || client.getProviderRegistry() != registry) {
+        if (active.get() != registry) {
             throw new IllegalStateException("Provider registry changed. Reopen the account manager.");
         }
     }

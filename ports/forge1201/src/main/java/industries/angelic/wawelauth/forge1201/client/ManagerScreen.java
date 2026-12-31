@@ -1,0 +1,326 @@
+package industries.angelic.wawelauth.forge1201.client;
+
+import static industries.angelic.wawelauth.client.gui.ManagerPanel.*;
+import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
+import static net.minecraft.client.resources.language.I18n.get;
+
+import java.util.function.LongConsumer;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import industries.angelic.wawelauth.client.gui.AccountActionIcon;
+import industries.angelic.wawelauth.client.gui.ManagerPanel;
+import industries.angelic.wawelauth.client.gui.StatusColors;
+import industries.angelic.wawelauth.wawelclient.AccountLogins;
+import industries.angelic.wawelauth.wawelclient.AccountSelection;
+import industries.angelic.wawelauth.wawelclient.AccountStore;
+import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import industries.angelic.wawelauth.wawelclient.TrustedProvider;
+import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
+import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
+import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
+import industries.angelic.wawelauth.wawelcore.data.AccountActions;
+import net.minecraft.Util;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.renderer.CubeMap;
+import net.minecraft.client.renderer.PanoramaRenderer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.lwjgl.glfw.GLFW;
+
+/** Forge widgets and rendering for the shared WA panel. Browsing never binds an account. */
+@Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT)
+public final class ManagerScreen extends Screen {
+    private static final ResourceLocation DRAGON = icon("logo_dragon_outline.png");
+    private static final ResourceLocation LOGO = icon("textures/gui/logo_2_outline.png");
+    private static final ResourceLocation GEAR = icon("textures/gui/gears-sodium.png");
+    private static final ResourceLocation ACTIONS = icon("textures/" + AccountActionIcon.PATH + ".png");
+    private static final PanoramaRenderer PANORAMA = new PanoramaRenderer(
+        new CubeMap(ResourceLocation.fromNamespaceAndPath("minecraft", "textures/gui/title/background/panorama")));
+
+    private final Screen parent;
+    private final AccountStore store = ClientAccounts.store();
+    private final ManagerPreview preview = new ManagerPreview();
+    private ManagerPanel panel;
+    private TrustedProvider destination;
+    private boolean loginAvailable;
+    private long copiedUntil;
+    private String notice;
+
+    private static ResourceLocation icon(String path) {
+        return ResourceLocation.fromNamespaceAndPath("wawelauth", path);
+    }
+
+    @SubscribeEvent
+    public static void worlds(ScreenEvent.Init.Post event) {
+        if (event.getScreen() instanceof SelectWorldScreen screen) event.addListener(logo(screen));
+    }
+
+    static Button logo(Screen parent) {
+        var title = Component.translatable(COMMON + "manage_accounts");
+        var logo = Button.builder(title, b -> parent.getMinecraft().setScreen(new ManagerScreen(parent, null)))
+            .bounds(parent.width - 25, 5, 20, 20).build(builder -> new Button(builder) {
+                @Override public void renderWidget(GuiGraphics g, int x, int y, float tick) {
+                    g.blit(DRAGON, getX(), getY(), 0, 0, 20, 20, 20, 20);
+                    if (isHoveredOrFocused()) g.renderOutline(getX() - 1, getY() - 1, 22, 22, TEXT_PRIMARY);
+                }
+            });
+        logo.active = !ClientAccounts.unavailable();
+        logo.setTooltip(Tooltip.create(logo.active ? title : Component.literal("Cannot open WA account store.")));
+        return logo;
+    }
+
+    ManagerScreen(Screen parent, AccountSelection selected) {
+        super(Component.translatable(COMMON + "manage_accounts"));
+        this.parent = parent;
+        refresh(selected == null ? null : selected.provider.name(), selected == null ? -1 : selected.id);
+    }
+
+    private void refresh(String provider, long id) {
+        panel = new ManagerPanel(store.registry.listProviders(), store.manager.listAccounts(), null, provider, id);
+        notice = null;
+    }
+
+    void reopen(String provider, long id) {
+        refresh(provider, id);
+        if (minecraft.screen != this) minecraft.setScreen(this);
+        else rebuildWidgets();
+    }
+
+    @Override protected void init() {
+        panel.resize(width, height);
+        rebuild();
+    }
+
+    @Override public void removed() {
+        preview.close();
+    }
+
+    @Override public void onClose() {
+        minecraft.setScreen(parent);
+    }
+
+    private void rebuild() {
+        clearWidgets();
+        copiedUntil = 0;
+        destination = ClientAccounts.providers().stream().filter(p -> p.name().equals(panel.providerName()))
+            .findFirst().orElse(null);
+        var oauth = ProviderOAuthClients.resolve(panel.providerName());
+        loginAvailable = panel.offline() || destination != null && (oauth == null || oauth.matchesRoot(destination.apiRoot()));
+        for (var control : panel.controls(AccountActions.UNSUPPORTED, loginAvailable, false)) {
+            addRenderableWidget(new Entry(control));
+        }
+        if (panel.account() != null) {
+            var mode = preview.mode;
+            var image = icon(mode.icon());
+            var title = Component.translatable(mode.translationKey());
+            var toggle = Button.builder(title, b -> {
+                preview.mode = mode.next(false);
+                rebuild();
+            }).bounds(panel.right - 25, panel.previewBottom - 25, 22, 22).build(builder -> new Button(builder) {
+                @Override public void renderWidget(GuiGraphics g, int x, int y, float tick) {
+                    if (isHovered()) g.fill(getX(), getY(), getX() + 22, getY() + 22, BUTTON_HOVER);
+                    g.blit(image, getX() + 2, getY() + 2, 0, 0, 18, 18, 18, 18);
+                }
+            });
+            toggle.setTooltip(Tooltip.create(title));
+            addRenderableWidget(toggle);
+        }
+    }
+
+    private void login(boolean reauth) {
+        if (!loginAvailable) return;
+        if (panel.provider() == null || !panel.current(store.registry.getProvider(panel.providerName()))) {
+            reopen(panel.providerName(), -1);
+            return;
+        }
+        String name = panel.providerName();
+        String user = reauth && panel.account() != null ? panel.name() : "";
+        LongConsumer done = id -> reopen(name, id);
+        if (panel.offline()) {
+            minecraft.setScreen(new SignInScreen(this, name, "", user,
+                new AccountLogins(store.manager), done));
+        } else if (destination != null) {
+            ClientAccounts.openLogin(this, destination, user, done);
+        }
+    }
+
+    private void activate(int id) {
+        if (panel.select(id)) rebuild();
+        else if (id == DONE) onClose();
+        else if (id == ADD) minecraft.setScreen(new ProviderScreen(this, null));
+        else if (id >= SETTINGS) minecraft.setScreen(new ProviderScreen(this, panel.providerAt(id)));
+        else if (id == LOGIN || id == REAUTH) login(id == REAUTH);
+        else if (id == REMOVE) minecraft.setScreen(ManagerConfirm.account(this, store, panel));
+        else if (id == UUID || id == FINGERPRINT) {
+            String value = id == UUID ? panel.account().getProfileUuid().toString() : panel.provider().getPublicKeyFingerprint();
+            if (value != null) {
+                minecraft.keyboardHandler.setClipboard(value);
+                copiedUntil = Util.getMillis() + 1600;
+            }
+        }
+    }
+
+    @Override public boolean mouseScrolled(double x, double y, double delta) {
+        if (!panel.scroll((int) x, (int) y, -(int) Math.signum(delta))) return false;
+        rebuild();
+        return true;
+    }
+
+    @Override public boolean keyPressed(int key, int scan, int mods) {
+        Move move = switch (key) {
+            case GLFW.GLFW_KEY_TAB -> Move.TAB;
+            case GLFW.GLFW_KEY_LEFT -> Move.LEFT;
+            case GLFW.GLFW_KEY_RIGHT -> Move.RIGHT;
+            case GLFW.GLFW_KEY_UP -> Move.UP;
+            case GLFW.GLFW_KEY_DOWN -> Move.DOWN;
+            case GLFW.GLFW_KEY_PAGE_UP -> Move.PREVIOUS;
+            case GLFW.GLFW_KEY_PAGE_DOWN -> Move.NEXT;
+            case GLFW.GLFW_KEY_HOME -> Move.FIRST;
+            case GLFW.GLFW_KEY_END -> Move.LAST;
+            default -> null;
+        };
+        if (move != null) {
+            panel.move(move);
+            rebuild();
+        } else if (key == GLFW.GLFW_KEY_DELETE && panel.focusAccounts && panel.account() != null) activate(REMOVE);
+        else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) login(panel.focusAccounts && !panel.offline());
+        else return super.keyPressed(key, scan, mods);
+        return true;
+    }
+
+    private AccountStatus status(ClientAccount account) {
+        var live = store.manager.getAccountStatus(account.getId());
+        return live == null ? account.getStatus() : live;
+    }
+
+    private String fit(String value, int w) {
+        return font.width(value) <= w ? value : font.plainSubstrByWidth(value, w - font.width("...")) + "...";
+    }
+
+    private void text(GuiGraphics g, String text, int x, int y, float scale, int color) {
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(scale, scale, 1);
+        g.drawString(font, text, 0, 0, color, false);
+        g.pose().popPose();
+    }
+
+    private void sidebar(GuiGraphics g, String key, int y, int offset, int rows, int count) {
+        int x = panel.left, h = rows * ROW;
+        text(g, get(MANAGER + key), x, y - 11, 1, THEME_LIGHTER);
+        g.fillGradient(x, y, x + SIDE, y + h, STRIP_TOP, STRIP_BOTTOM);
+        if (count <= rows) return;
+        int length = Math.max(5, h * rows / count), start = y + (h - length) * offset / (count - rows);
+        g.fill(x + SIDE - 7, y, x + SIDE, y + h, 0x96323232);
+        g.fill(x + SIDE - 7, start, x + SIDE, start + length, 0x96646464);
+    }
+
+    @Override public void render(GuiGraphics g, int x, int y, float tick) {
+        if (minecraft.level == null) {
+            PANORAMA.render(tick, 1);
+            g.fillGradient(0, 0, width, height, 0x80FFFFFF, 0x00FFFFFF);
+            g.fillGradient(0, 0, width, height, 0x00000000, 0x80000000);
+        }
+        g.fillGradient(0, 0, width, height, STRIP_TOP, STRIP_BOTTOM);
+        sidebar(g, "providers", panel.providersY, panel.providerOffset, PROVIDER_ROWS, panel.providerSlots());
+        sidebar(g, "accounts", panel.accountsY, panel.accountOffset, ACCOUNT_ROWS, panel.accountCount());
+        int left = panel.detailsX, span = panel.right - left;
+        g.fill(left, panel.providersY, panel.right, panel.previewBottom, 0x50000000);
+        g.blit(LOGO, panel.right - 26, panel.providersY + 2, 0, 0, 24, 24, 24, 24);
+        var account = panel.account();
+        text(g, fit(account == null ? get(COMMON + "no_account_selected") : panel.name(), span), left,
+            panel.previewBottom + 8, 1, TEXT_PRIMARY);
+        if (account != null) {
+            preview.draw(g, panel, x, y);
+            if (account.getProfileUuid() == null)
+                text(g, get(MANAGER + "no_profile_bound"), left, panel.accountsY + 1, .8f, TEXT_SECONDARY);
+            if (!panel.offline()) {
+                var state = status(account);
+                text(g, get(MANAGER + "status_line", StatusColors.getLabel(state)), left, panel.accountsY + 11,
+                    .8f, StatusColors.getColor(state));
+            }
+        }
+        notice = null;
+        super.render(g, x, y, tick);
+        if (notice != null) setTooltipForNextRenderPass(Component.literal(notice));
+    }
+
+    private final class Entry extends Button {
+        private final Control item;
+
+        Entry(Control item) {
+            super(item.x, item.y, item.width, item.height, Component.literal(item.title), b -> activate(item.id),
+                supplier -> supplier.get());
+            this.item = item;
+            active = item.enabled;
+        }
+
+        @Override public void renderWidget(GuiGraphics g, int mx, int my, float tick) {
+            int x = item.x, y = item.y, w = item.width, h = item.height, id = item.id;
+            boolean over = active && isHovered();
+            String title = item.title;
+            if (over) notice = title;
+            if (id == UUID) {
+                String uuid = font.width(title) * .8f <= w ? title : title.substring(0, 8) + "..." + title.substring(24);
+                text(g, uuid, x, y + 1, .8f, over ? THEME_LIGHTER : TEXT_SECONDARY);
+                if (over) notice += "\n" + get(COMMON + (copiedUntil > Util.getMillis() ? "copied" : "click_to_copy"));
+            } else if (id >= ACCOUNT || id >= PROVIDER && id < SETTINGS) {
+                boolean account = id >= ACCOUNT;
+                boolean selected = account ? panel.accountAt(id) == panel.account() : panel.providerAt(id) == panel.provider();
+                g.fill(x, y, x + w, y + h, selected ? 0x78000000 : over ? 0xE0000000 : 0x30000000);
+                if (selected) g.fill(x + w - 3, y, x + w, y + h, 0xFF94E4D3);
+                int color = selected || over ? THEME_LIGHTER : TEXT_SECONDARY;
+                if (account) {
+                    var row = panel.accountAt(id);
+                    var state = status(row);
+                    preview.face(g, row, panel.provider(), x + 2, y + 3);
+                    g.fill(x + 13, y + 3, x + 21, y + 11, 0xB0000000);
+                    g.fill(x + 14, y + 4, x + 20, y + 10, StatusColors.getColor(state));
+                    text(g, fit(title, w - 27), x + 24, y + 3, 1, color);
+                    if (over) notice += "\n" + StatusColors.getLabel(state);
+                } else {
+                    boolean builtin = BuiltinProviders.isBuiltinProvider(panel.providerAt(id).getName());
+                    String label = fit(title, Math.min(84, w - (builtin ? 15 : 5)));
+                    int start = x + (w - font.width(label) - (builtin ? 13 : 0)) / 2;
+                    text(g, label, start, y + 3, 1, color);
+                    if (builtin) {
+                        int mark = start + font.width(label) + 5;
+                        g.fill(mark, y + 6, mark + 1, y + 8, color);
+                        g.fill(mark + 1, y + 7, mark + 2, y + 9, color);
+                        g.fill(mark + 2, y + 6, mark + 3, y + 8, color);
+                        g.fill(mark + 3, y + 5, mark + 4, y + 7, color);
+                    }
+                }
+            } else if (id >= SETTINGS) {
+                if (over) g.fill(x, y, x + w, y + h, BUTTON_HOVER);
+                if (!active) RenderSystem.setShaderColor(.46f, .46f, .46f, 1);
+                g.blit(GEAR, x + 2, y + 2, 0, 0, 10, 10, 10, 10);
+                RenderSystem.setShaderColor(1, 1, 1, 1);
+            } else {
+                g.fill(x, y, x + w, y + h, id == DONE ? over ? SELECTED_HOVER : SELECTED
+                    : over ? BUTTON_HOVER : BUTTON_IDLE);
+                if (item.icon != null) {
+                    if (id == REMOVE) RenderSystem.setShaderColor(over ? 1 : .85f, .27f, .27f, 1);
+                    g.blit(ACTIONS, x + 2, y + 2, item.icon.u, 0, AccountActionIcon.SIZE, AccountActionIcon.SIZE,
+                        AccountActionIcon.SHEET_WIDTH, AccountActionIcon.SIZE);
+                    RenderSystem.setShaderColor(1, 1, 1, 1);
+                    if (over && id == FINGERPRINT) notice += "\n" + panel.provider().getPublicKeyFingerprint();
+                } else {
+                    float scale = id == LOCAL ? .8f : 1;
+                    String label = fit(title, (int) ((w - 4) / scale));
+                    text(g, label, x + (int) (w - font.width(label) * scale) / 2, y + (h - (int) (8 * scale)) / 2,
+                        scale, over ? TEXT_PRIMARY : TEXT_BUTTON_IDLE);
+                    if (over && label.equals(title)) notice = null;
+                }
+            }
+        }
+    }
+}

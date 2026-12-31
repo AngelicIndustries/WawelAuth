@@ -13,6 +13,8 @@ LoginMethod.java
 OAuthSession.java
 OfflineAccount.java
 OsConfigDir.java
+ProviderForms.java
+ProviderProfiles.java
 ProviderRegistry.java
 ServerCapabilities.java
 TextureUploadSupport.java

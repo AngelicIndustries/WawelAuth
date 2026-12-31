@@ -1,6 +1,7 @@
 package industries.angelic.wawelauth.client.gui;
 
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
 public final class StatusColors {
 
@@ -29,20 +30,20 @@ public final class StatusColors {
     }
 
     public static String getLabel(AccountStatus status) {
-        if (status == null) return GuiText.tr("wawelauth.gui.status.unknown");
+        if (status == null) return ClientPlatform.tr("wawelauth.gui.status.unknown");
         switch (status) {
             case VALID:
-                return GuiText.tr("wawelauth.gui.status.valid");
+                return ClientPlatform.tr("wawelauth.gui.status.valid");
             case REFRESHED:
-                return GuiText.tr("wawelauth.gui.status.refreshed");
+                return ClientPlatform.tr("wawelauth.gui.status.refreshed");
             case UNVERIFIED:
-                return GuiText.tr("wawelauth.gui.status.unverified");
+                return ClientPlatform.tr("wawelauth.gui.status.unverified");
             case UNAUTHED:
-                return GuiText.tr("wawelauth.gui.status.unauthed");
+                return ClientPlatform.tr("wawelauth.gui.status.unauthed");
             case EXPIRED:
-                return GuiText.tr("wawelauth.gui.status.expired");
+                return ClientPlatform.tr("wawelauth.gui.status.expired");
             default:
-                return GuiText.tr("wawelauth.gui.status.unknown");
+                return ClientPlatform.tr("wawelauth.gui.status.unknown");
         }
     }
 }

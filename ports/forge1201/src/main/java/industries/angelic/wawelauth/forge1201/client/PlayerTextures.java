@@ -55,7 +55,12 @@ public final class PlayerTextures {
                         byte[] data = asset.pixels();
                         mc.execute(() -> {
                             if (connection == mc.getConnection() && connection.getPlayerInfo(id) == player) {
-                                upload(mc, asset, data, callback);
+                                var location = upload(mc, asset.type(), data);
+                                if (location == null) return;
+                                live.add(location);
+                                var texture = new MinecraftProfileTexture(asset.uri().toString(),
+                                    asset.slim() ? Map.of("model", "slim") : Map.of());
+                                callback.onSkinTextureAvailable(asset.type(), location, texture);
                             }
                         });
                     } catch (Exception failed) {
@@ -69,24 +74,22 @@ public final class PlayerTextures {
         return true;
     }
 
-    private static void upload(Minecraft mc, ProviderTextures.Asset asset, byte[] data,
-                               SkinManager.SkinTextureCallback callback) {
+    static ResourceLocation upload(Minecraft mc, Type type, byte[] data) {
         NativeImage image = null;
         try {
             image = NativeImage.read(new ByteArrayInputStream(data));
-            if (asset.type() == Type.SKIN) {
+            if (type == Type.SKIN) {
                 // Use Minecraft's own legacy arm conversion and transparency rules.
                 var processor = new HttpTexture(null, "", DefaultPlayerSkin.getDefaultSkin(), true, null);
                 image = ((SkinProcessor) processor).wawelauth$prepare(image);
-                if (image == null) return;
+                if (image == null) return null;
             }
             var location = mc.getTextureManager().register("wawelauth/player", new DynamicTexture(image));
             image = null; // TextureManager now owns this image.
-            live.add(location);
-            var texture = new MinecraftProfileTexture(asset.uri().toString(), asset.slim() ? Map.of("model", "slim") : Map.of());
-            callback.onSkinTextureAvailable(asset.type(), location, texture);
+            return location;
         } catch (Exception invalid) {
-            LogUtils.getLogger().debug("Could not load provider texture of type {}", asset.type());
+            LogUtils.getLogger().debug("Could not load provider texture of type {}", type);
+            return null;
         } finally {
             if (image != null) image.close();
         }

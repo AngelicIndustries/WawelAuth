@@ -1,10 +1,4 @@
 {
-  "wawelauth.gui.common.microsoft": "Microsoft",
-  "wawelauth.gui.common.offline_account": "Offline Account",
-  "wawelauth.gui.factor.prompt": "Authenticator or recovery code for %s",
-  "wawelauth.gui.login.status.authenticating": "Authenticating...",
-  "wawelauth.gui.login.error.username_required": "Username is required",
-  "wawelauth.gui.login.error.password_required": "Password is required",
   "wawelauth.gui.chat.missing_key": "No chat key. Chat and /me may fail.",
   "wawelauth.gui.chat.missing_key.detail": "The server requires secure chat. This account has no signing key. You can still try joining.",
   "wawelauth.gui.chat.reports_off": "Server advertises No Chat Reports",

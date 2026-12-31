@@ -278,11 +278,8 @@ public class AccountManager {
         if (BuiltinProviders.isMojangProvider(providerName)) return TextureUploadSupport.SKIN_ONLY;
         TextureUploadSupport support = TextureUploadSupport.NONE;
         if (provider != null && account.getProfileUuid() != null && provider.getSessionServerUrl() != null) {
-            support = TextureUploadSupport.fromProfile(
-                httpClient.getJson(
-                    provider,
-                    provider
-                        .sessionUrl("/session/minecraft/profile/" + UuidUtil.toUnsigned(account.getProfileUuid()))));
+            support = TextureUploadSupport
+                .fromProfile(ProviderProfiles.fetch(httpClient, provider, account.getProfileUuid(), false));
         }
         uploadSupport.put(account.getId(), support);
         return support;

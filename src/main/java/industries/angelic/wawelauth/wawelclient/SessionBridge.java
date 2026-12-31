@@ -1081,12 +1081,6 @@ public class SessionBridge {
             return profile;
         }
         try {
-            String uuid = UuidUtil.toUnsigned(profile.getId());
-            String url = provider.sessionUrl("/session/minecraft/profile/" + uuid);
-            if (requireSecure) {
-                url += "?unsigned=false";
-            }
-
             WawelAuth.debug(
                 "Fetching profile properties for " + profile.getId()
                     + " from provider '"
@@ -1094,7 +1088,7 @@ public class SessionBridge {
                     + "' using proxy "
                     + industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport
                         .describeProxySettings(provider.getProxySettings()));
-            JsonObject response = httpClient.getJson(provider, url);
+            JsonObject response = ProviderProfiles.fetch(httpClient, provider, profile.getId(), requireSecure);
             return buildProfileFromJson(profile, response);
         } catch (Exception e) {
             WawelAuth.debug(

@@ -111,7 +111,9 @@ final class StandaloneManagerSelection {
             .equals(live.getName())
             && expected.getType() == live.getType()
             && Objects.equals(expected.getApiRoot(), live.getApiRoot())
+            && expected.getCreatedAt() == live.getCreatedAt()
             && Objects.equals(expected.getAuthServerUrl(), live.getAuthServerUrl())
+            && Objects.equals(expected.getSessionServerUrl(), live.getSessionServerUrl())
             && Objects.equals(expected.getServicesUrl(), live.getServicesUrl())
             && Objects.equals(expected.getPublicKeyFingerprint(), live.getPublicKeyFingerprint());
     }

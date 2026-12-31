@@ -34,6 +34,7 @@ public final class PickerScreen extends AccountPopup {
     private String footer;
     private int footerColor;
     private boolean started;
+    private int queryId;
     private int page;
     private String storageError;
     private AccountPicker picker;
@@ -54,11 +55,12 @@ public final class PickerScreen extends AccountPopup {
         if (!(event.getScreen() instanceof JoinMultiplayerScreen screen)) return;
         for (var child : screen.children()) {
             if (!(child instanceof ServerSelectionList list)) continue;
+            event.addListener(ManagerScreen.logo(screen));
             event.addListener(Button.builder(Component.literal("Wawel Auth"), b -> {
                 if (list.getSelected() instanceof ServerSelectionList.OnlineServerEntry row) {
                     screen.getMinecraft().setScreen(new PickerScreen(screen, list, row.getServerData()));
                 }
-            }).bounds(screen.width - 86, 6, 80, 20).build(builder -> new Button(builder) {
+            }).bounds(screen.width - 110, 6, 80, 20).build(builder -> new Button(builder) {
                 @Override
                 public void renderWidget(GuiGraphics g, int x, int y, float tick) {
                     active = list.getSelected() instanceof ServerSelectionList.OnlineServerEntry;
@@ -100,8 +102,12 @@ public final class PickerScreen extends AccountPopup {
     protected void init() {
         if (!started) {
             started = true;
+            int request = ++queryId;
+            providers = List.of();
+            status = "Checking server providers...";
             String address = server.ip;
             CompletableFuture.supplyAsync(() -> query(address), Util.ioPool()).thenAcceptAsync(result -> {
+                if (request != queryId) return;
                 providers = result.providers();
                 status = result.message();
                 chat = result.chat();
@@ -122,8 +128,9 @@ public final class PickerScreen extends AccountPopup {
             var oauth = ProviderOAuthClients.resolve(provider.name());
             if (oauth != null && !oauth.matchesRoot(provider.apiRoot())) continue;
             rows.add(new Row("Sign in to " + provider.name() + "...",
-                () -> minecraft.setScreen(oauth == null
-                    ? new SignInScreen(this, provider) : new BrowserSignInScreen(this, provider)), false));
+                () -> ClientAccounts.openLogin(this, provider, "", id ->
+                    signedIn(industries.angelic.wawelauth.wawelclient.AccountSelection.row(
+                        ClientAccounts.store().manager.getAccount(id), null))), false));
         }
         int step = CONTROL_HEIGHT + FORM_GAP;
         int perPage = Math.max(1, (height - 96) / step);
@@ -131,6 +138,14 @@ public final class PickerScreen extends AccountPopup {
         int start = page * perPage, end = Math.min(rows.size(), start + perPage);
         boolean pages = rows.size() > perPage;
         frame(68 + (end - start) * step);
+        if (!ClientAccounts.unavailable()) {
+            button(left + inner - 104, top + 10, 104, Component.translatable("wawelauth.gui.common.manage_accounts").getString(),
+                false, () -> {
+                    started = false;
+                    storageError = null;
+                    minecraft.setScreen(new ManagerScreen(this, selected));
+                });
+        }
         int y = top + 32;
         for (var row : rows.subList(start, end)) {
             button(left, y, inner, (row.active ? "> " : "") + row.label, row.active, row.action);
@@ -200,7 +215,7 @@ public final class PickerScreen extends AccountPopup {
 
     @Override
     protected void content(GuiGraphics g) {
-        g.drawString(font, font.plainSubstrByWidth(server.ip, inner), left, top + 16, TEXT_SECONDARY);
+        g.drawString(font, font.plainSubstrByWidth(server.ip, inner - 108), left, top + 16, TEXT_SECONDARY);
         g.drawString(font, font.plainSubstrByWidth(footer, inner), left, bottom - 33, footerColor);
     }
 }

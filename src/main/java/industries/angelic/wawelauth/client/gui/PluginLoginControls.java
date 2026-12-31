@@ -158,7 +158,7 @@ public final class PluginLoginControls {
             int color = control.icon == AccountActionIcon.REMOVE ? (hovered ? PopupFrame.DANGER : 0xFFD84444)
                 : (hovered ? PopupFrame.TEXT_PRIMARY : PopupFrame.TEXT_BUTTON_IDLE);
             int inset = (SIZE - AccountActionIcon.SIZE) / 2;
-            control.icon.drawWithShadow(mc, xPosition + inset, yPosition + inset, color);
+            LegacyActionIcons.drawWithShadow(control.icon, mc, xPosition + inset, yPosition + inset, color);
             if (!hovered) return;
             int y = yPosition + (SIZE - mc.fontRenderer.FONT_HEIGHT) / 2;
             PopupFrame

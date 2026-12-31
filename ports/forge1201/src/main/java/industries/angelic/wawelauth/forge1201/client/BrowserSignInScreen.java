@@ -2,6 +2,11 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 
+import java.util.function.LongConsumer;
+
+import industries.angelic.wawelauth.wawelclient.AccountLogins;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.Minecraft;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.wawelclient.DeviceLogin;
@@ -19,11 +24,10 @@ final class BrowserSignInScreen extends AccountPopup implements LoginFlow.View {
     private String code;
     private String status = "";
 
-    BrowserSignInScreen(PickerScreen parent, TrustedProvider provider) {
+    BrowserSignInScreen(Screen parent, TrustedProvider provider, AccountLogins service, LongConsumer result) {
         super(parent, "Sign in to " + provider.name());
-        var service = ClientAccounts.logins(provider);
         request = service.device();
-        flow = ClientAccounts.login(provider, this, parent, service);
+        flow = new LoginFlow(provider.name(), service, Minecraft.getInstance(), this, result::accept);
     }
 
     @Override

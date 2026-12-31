@@ -209,8 +209,7 @@ final class StandaloneTextureScreen extends GuiScreen {
             drawRect(xPosition, yPosition, xPosition + width, yPosition + height, bg);
             if (id == PREVIEW_MODE) {
                 PopupFrame.texture(
-                    playerPreview.mode()
-                        .icon(),
+                    playerPreview.icon(),
                     xPosition + 2,
                     yPosition + 2,
                     18,

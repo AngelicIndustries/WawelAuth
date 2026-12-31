@@ -59,7 +59,9 @@ final class StandaloneConfirmScreen extends GuiScreen {
         WawelClient client = WawelClient.instance();
         ClientProvider provider = client == null ? null : client.resolveProviderByName(name);
         if (provider == null) return parent;
-        ProviderEditor editor = new ProviderForms(client.getProviderRegistry()).edit(provider);
+        ProviderEditor editor = new ProviderForms(
+            client.getProviderRegistry(),
+            () -> WawelClient.instance() == client ? client.getProviderRegistry() : null).edit(provider);
         if (!editor.editable) return parent;
         return new StandaloneConfirmScreen(
             parent,

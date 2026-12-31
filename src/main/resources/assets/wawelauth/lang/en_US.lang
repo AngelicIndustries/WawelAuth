@@ -207,6 +207,7 @@ wawelauth.gui.add_provider.no_public_key=(no public key)
 wawelauth.gui.add_provider.reject=Reject
 wawelauth.gui.add_provider.status.discovering=Discovering...
 wawelauth.gui.add_provider.title=Add Provider
+wawelauth.gui.add_provider.too_long=Provider details too long to review.
 wawelauth.gui.add_provider.trust=Trust
 
 wawelauth.gui.local_auth.title=Manage Local Auth: %s
@@ -374,6 +375,8 @@ wawelauth.gui.account_manager.show_local=Show Local
 wawelauth.gui.account_manager.hide_local=Hide Local
 wawelauth.gui.account_manager.reauth=Re-auth
 wawelauth.gui.account_manager.remove_account=Remove Account
+wawelauth.gui.account_manager.remove_from_store=Remove this account from the Wawel Auth account store?
+wawelauth.gui.account_manager.change_failed=Could not save changes. Reopen the account manager and try again.
 wawelauth.gui.account_manager.remove_title=Remove account '%s'?
 wawelauth.gui.account_manager.remove_warning=The token will be invalidated.
 wawelauth.gui.account_manager.reset_complete=Textures reset.
