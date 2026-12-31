@@ -4,6 +4,78 @@ This opt-in test runs a real 1.7.10 client against a disposable dedicated server
 127.0.0.1. All three modes use the built WA client with the vanilla picker enabled.
 Run all three against Forge first, then change only the server distribution.
 
+## Screenshot comparison
+
+Use the normal desktop WA jar and AngelLib. Run from the WawelAuth checkout.
+
+```sh
+python3 -B tests/harness/gui_gallery.py --mcharness ../McHarness \
+  --wa "$WA_JAR" --angel "$ANGEL_JAR" --out build/reports/gui-gallery
+```
+
+Open `build/reports/gui-gallery/index.html`. The page embeds every PNG and
+works offline. Use the arrow keys to browse, click to enlarge or append a
+view ID such as `#credentials` to the URL. Keep the adjacent files for reruns.
+
+- `--list` prints the view IDs.
+- Add `--only login picker` to the capture command to refresh individual views.
+- `--render-only --out build/reports/gui-gallery` rebuilds the page without
+  launching Minecraft. Use a fresh directory when changing the WA jar.
+- Add `--check-frames` to either command to compare the outer borders of
+  paired popups in pixels. This requires Pillow. The page stays available
+  if a check fails. Review control placement and full screens visually.
+
+McHarness launches two disposable Forge clients in sequence. The first omits
+ModularUI and captures the standalone and shared screens. The second runs
+the default ModularUI manager and picker. Both use a 960×540 window at
+scale 2. The probe opens real forms with synthetic profiles, sample keys and
+mock responses. Connection-dependent popups render over a menu without a
+live session. Native file pickers, external browsers and transient animation
+frames are outside this catalog. Use the replays below for behavior checks.
+
+To add a view, declare its steps and expected panel in `gui_gallery.py`.
+Add any new fixture actions to `WawelGalleryVerbs.java`. The harness compiles
+that file only in the scratch probe for this replay.
+
+## Standalone account screens
+
+Use the McHarness checkout with `WawelStandaloneVerbs.java` and the HTTPS
+fixture support in `WawelAuthVerbs.java`. The menu replay
+creates two disposable offline profiles and checks provider settings, proxy
+draft reset and the server binding after reloading the server list. It also
+passes a synthetic file to the drop handler, cancels the preview, checks
+native dialog cancellation, applies a skin, verifies byte-for-byte export,
+exports a cape and tests cancelled and confirmed resets. The scratch probe
+supplies file selections at the platform boundary. Native dialogs and OS
+drag events need separate checks. Pass `--lan` for a scratch world's LAN settings.
+Screenshots are optional and require a new directory. Add `--sizes` to either
+replay to check visible buttons for overlap and clipping. Nine views across
+the two replays also resize to 320×240 and 640×360 GUI units at scale 2,
+then return to the original viewport. With `--shots`, the replay checks each
+PNG's pixel dimensions and keeps a separate capture for each size.
+
+```sh
+python3 -B tests/harness/standalone_ui.py --mcharness ../McHarness \
+  --wa "$WA_JAR" --angel "$ANGEL_JAR" --lan --shots "$NEW_DIRECTORY"
+```
+
+For cape playback replace `--lan` with `--animated-cape first.gif
+--animated-cape second.png`. Each input should be a GIF or APNG with
+visibly different frames. The replay copies the files into scratch,
+applies each in turn, reads back the OpenGL texture across multiple ticks,
+then checks removal. Using several files tests texture reuse. With
+`--shots`, screenshots include the supplied artwork.
+
+The default installs ModularUI and opts into the new manager with
+`-Dwawelauth.standaloneGui=true`. Add `--without-modular-ui` to omit the jar
+and test automatic fallback without that JVM property. To check a registered
+account, replace `--lan` with `--runtime "$CRUCIBLE" --java "$JAVA8_HOME/bin/java"`.
+This mode exercises registration and login against a disposable local server,
+then opens Credentials and reads the initial two-step verification status.
+It stops before enrollment. Install Python `cryptography` and put a JDK with
+`keytool` on PATH for this mode. Only the scratch client's copy of the Java trust
+store receives the local issuer.
+
 ## Run locally
 
 Run the fast checks from WawelAuth with Python 3.10 or later. They use the

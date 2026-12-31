@@ -187,7 +187,10 @@ def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, r
             shutil.copytree(libraries, server / "falsepattern")
         target = server / "mods"
         target.mkdir()
-        for pattern in ("wawelauth-*.jar", "angellib-*.jar", "gtnhlib-*.jar", "modularui2-*.jar", "*unimixins-all*.jar"):
+        patterns = ["wawelauth-*.jar", "angellib-*.jar", "gtnhlib-*.jar", "*unimixins-all*.jar"]
+        if any(mods.glob("modularui2-*.jar")):
+            patterns.append("modularui2-*.jar")
+        for pattern in patterns:
             jar, = mods.glob(pattern)
             shutil.copyfile(jar, target / jar.name)
         cfg = server / "config/wawelauth"
@@ -329,6 +332,9 @@ def client(root, args, observer_port=None):
     if check_space.is_file():
         shutil.copy(check_space, scripts)
     shutil.copytree(args.mcharness / "probe/src", tools / "probe/src")
+    gallery = getattr(args, "gallery", False)
+    if gallery:
+        shutil.copy(Path(__file__).with_name("WawelGalleryVerbs.java"), tools / "probe/src/harness")
     require((tools / "probe/src/harness/WawelAuthVerbs.java").is_file(), "missing McHarness WA verbs")
     base = {"HOME": str(Path.home()), "PATH": os.environ["PATH"], "MC_HARNESS_HOME": str(root / "mc"),
             "MODPACKCI_HOME": os.environ.get("MODPACKCI_HOME", str(Path.home() / ".modpackci"))}
@@ -336,8 +342,11 @@ def client(root, args, observer_port=None):
     mods = str(args.angel) if plain else f"{args.wa},{args.angel}"
     for extra in getattr(args, "extra_mods", ()):
         mods += "," + str(extra)
-    install = [scratch, "new", "wa-forge", "--bare", mods,
-               "--with", "unimixins,gtnhlib,modularui2"]
+    standalone = getattr(args, "standalone_gui", False)
+    no_mui = getattr(args, "without_modular_ui", False)
+    require(not no_mui or standalone, "use standalone GUI for the no-ModularUI client")
+    dependencies = "unimixins,gtnhlib" if no_mui else "unimixins,gtnhlib,modularui2"
+    install = [scratch, "new", "wa-forge", "--bare", mods, "--with", dependencies]
     setup = subprocess.Popen(install, env=base, text=True, stdout=subprocess.PIPE, start_new_session=True)
     try:
         output, _ = setup.communicate(timeout=150)
@@ -351,14 +360,23 @@ def client(root, args, observer_port=None):
         env = {**base, **environment(instance)}
         private_game(instance, game)
         seed_client(game)
+        if no_mui:
+            require(not list((game / "mods").glob("modularui2-*.jar")), "unexpected ModularUI in fixture")
         for marker in ("menu", "wa-fixture"):
             (game / "harness" / marker).touch()
         cfg = instance / "modpack-local.ini"
         settings = cfg.read_text().splitlines()
         indices = [i for i, line in enumerate(settings) if line.startswith("java25JvmArgs = ")]
         require(len(indices) == 1, "expected one client JVM configuration")
-        settings[indices[0]] += (f" -Dwawelauth.vanillaPicker=true -Duser.home={instance}/home"
-                                 f" -Djava.io.tmpdir={instance}/tmp")
+        # Exercise automatic fallback on a bare client, explicit opt-in in the full stack.
+        if not no_mui and not gallery:
+            renderer = "standaloneGui" if standalone else "vanillaPicker"
+            settings[indices[0]] += f" -Dwawelauth.{renderer}=true"
+        settings[indices[0]] += f" -Duser.home={instance}/home -Djava.io.tmpdir={instance}/tmp"
+        if getattr(args, "fixture_trust", None):
+            require(args.fixture_trust == root / "client-cacerts" and args.fixture_trust.is_file(),
+                    "expected a disposable UI trust store")
+            settings[indices[0]] += f" -Djavax.net.ssl.trustStore={args.fixture_trust}"
         if plain:
             injector = args.observer_injector
             require(injector.is_file() and not re.search(r"[=,@\s]", str(injector)), "invalid injector path")
@@ -666,8 +684,13 @@ if __name__ == "__main__":
     modes.add_argument("--provider-screen", action="store_true", help="exercise vanilla provider forms")
     modes.add_argument("--registration-screen", choices=("OPEN", "INVITE_ONLY", "CLOSED"),
                        help="exercise vanilla registration under this server policy")
+    parser.add_argument("--standalone-gui", action="store_true", help="run the full standalone client UI")
+    parser.add_argument("--without-modular-ui", action="store_true", help="exercise automatic standalone fallback")
     parser.set_defaults(mode="stock")
     args = parser.parse_args()
+    args.standalone_gui |= args.without_modular_ui
+    if args.standalone_gui and args.provider_screen:
+        parser.error("--provider-screen drives the classic manager. Use standalone_ui.py for standalone provider forms")
     if args.login_screen or args.registration_screen or args.provider_screen:
         args.mode = "local"
     run(args)

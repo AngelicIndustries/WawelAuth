@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wawel Auth · Screen comparison</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#a4e5d5;--dim:#a9b3b6;--line:#303a3f}
+body{margin:0;background:#121618;color:#edf2f2;font:15px/1.45 system-ui,sans-serif}
+aside{position:fixed;inset:0 auto 0 0;width:242px;background:#191e21;border-right:1px solid var(--line);display:flex;flex-direction:column}
+header{padding:22px 18px 14px}
+strong{font-size:21px;letter-spacing:-.6px}
+header span,small,p{color:var(--dim);font-size:13px}
+header span{display:block}
+input{background:#101416;border:1px solid #3e4a4e;border-radius:5px;width:100%;font:inherit;padding:7px 10px;margin-top:16px}
+nav{overflow:auto;padding:0 10px 30px;scrollbar-color:#455457 transparent;scrollbar-width:thin}
+h2,small{color:var(--mint);font-size:11px;font-weight:600;letter-spacing:1.3px;text-transform:uppercase}
+h2{margin:20px 10px 5px}nav section:first-child h2{margin-top:3px}
+button{background:#293034;border:0;color:inherit;cursor:pointer;font:inherit;padding:7px 10px;border-radius:5px}
+nav button{background:none;width:100%;text-align:left;color:#ccd3d5;font-size:14px}
+button:hover{background:#343e42}
+button[aria-current=true]{color:#bbfff1;background:#24453f}
+:focus-visible{outline:2px solid var(--mint)}
+main{margin-left:242px;padding:5vh 2.6vw;min-height:100vh;display:flex;flex-direction:column;justify-content:center}
+.top,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(22px,2vw,32px);font-weight:550;letter-spacing:-.6px;margin:2px 0 0}
+.tools{display:flex;align-items:center;gap:7px}
+.tools span{font-size:13px;color:var(--dim);margin-right:8px;font-variant-numeric:tabular-nums}
+#images{display:flex;gap:1.2vw;margin:28px 0 12px}
+figure{margin:0;flex:1;min-width:0}
+figure:only-child{max-width:960px;margin:auto}
+figcaption{margin:0 0 8px;font-size:15px;color:#c5cfd2}
+figure:last-child figcaption{color:var(--mint)}
+figure button{padding:0;border-radius:0;display:block;width:100%;cursor:zoom-in}
+img{width:100%;height:auto;display:block;image-rendering:pixelated}
+#note{margin:6px 0 25px;font-size:15px;color:#d3dbdd}
+footer{border-top:1px solid var(--line);padding-top:15px;color:#98a6a9;font-size:12px}
+dialog{border:0;background:transparent;padding:0;max-width:98vw;max-height:98vh}
+dialog::backdrop{background:#080a0bf2}
+dialog img{width:auto;max-width:96vw;max-height:88vh;object-fit:contain;cursor:zoom-out}
+dialog p{margin:4px 0 12px;text-align:center}
+@media(max-width:1090px){#images{flex-direction:column;gap:20px}main{padding-top:22px}figure:only-child{width:100%}}
+@media(max-width:700px){aside{position:static;width:auto;max-height:32vh}header{padding:10px 15px}header span{display:none}nav{padding-bottom:5px}main{margin:0;min-height:0}input{margin-top:6px}}
+</style>
+<aside><header><strong>Wawel Auth</strong><span>Screen comparison</span><input id="filter" type="search" aria-label="Find a screen" placeholder="Find a screen…"></header>
+<nav aria-label="Screens"></nav></aside>
+<main>
+<div class="top"><div><small id="section"></small><h1></h1></div>
+<div class="tools"><span id="count"></span><button id="prev" aria-label="Previous screen">←</button><button id="next" aria-label="Next screen">→</button></div></div>
+<div id="images"></div>
+<p id="note"></p>
+<footer><span>Click to enlarge · ← → to browse · Esc to close</span><span>Forge 1.7.10 · 960 × 540 · Synthetic profiles · Build __BUILD__</span></footer>
+</main>
+<dialog aria-label="Enlarged screenshot"><p></p><img alt=""></dialog>
+<script>
+const screens=__SCENES__;
+const el=selector=>document.querySelector(selector), modal=el('dialog');
+const labels={classic:'Before · ModularUI',standalone:'After · Standalone',shared:'Shared screen · Both versions'};
+const links=[], sections=new Map();
+let index=Math.max(0,screens.findIndex(s=>s.key===location.hash.slice(1)));
+screens.forEach(({key,title,group},i)=>{
+  if(!sections.has(group)){
+    const section=document.createElement('section'),h=document.createElement('h2');
+    h.textContent=group;section.append(h);el('nav').append(section);sections.set(group,section);
+  }
+  const b=document.createElement('button');b.textContent=title;b.onclick=()=>show(i);
+  sections.get(group).append(b);links.push(b);
+});
+function show(i){
+  index=i;
+  const {title,key,group,images,note}=screens[i];
+  location.replace('#'+key);
+  el('#section').textContent=group;el('h1').textContent=title;
+  el('#count').textContent=(i+1)+' / '+screens.length;
+  links.forEach((b,j)=>b.setAttribute('aria-current',i===j));
+  links[i].scrollIntoView({block:'nearest'});
+  el('#images').replaceChildren();
+  for(const [variant,file] of Object.entries(images)){
+    const figure=document.createElement('figure'),cap=document.createElement('figcaption'),b=document.createElement('button'),im=new Image();
+    cap.textContent=labels[variant];im.alt=title+' · '+labels[variant];im.src=file;
+    b.onclick=()=>{el('dialog p').textContent=im.alt;el('dialog img').src=file;modal.showModal()};
+    b.append(im);figure.append(cap,b);el('#images').append(figure);
+  }
+  el('#note').textContent=note;
+}
+function move(d){
+  for(let n=1;n<=links.length;n++){
+    const i=(index+d*n+links.length)%links.length;
+    if(!links[i].hidden){show(i);return}
+  }
+}
+el('#filter').oninput=e=>{
+  const query=e.target.value.toLowerCase().trim();
+  links.forEach((b,i)=>b.hidden=!(screens[i].group+' '+screens[i].title).toLowerCase().includes(query));
+  sections.forEach(s=>s.hidden=!s.querySelector('button:not([hidden])'));
+  if(links[index].hidden)move(1);
+};
+el('#prev').onclick=()=>move(-1);el('#next').onclick=()=>move(1);
+modal.onclick=()=>modal.close();
+document.onkeydown=e=>{
+  if(modal.open||e.target===el('#filter')||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==='ArrowRight')move(1);
+  if(e.key==='ArrowLeft')move(-1);
+};
+show(index);
+</script>
+</html>

@@ -1,6 +1,10 @@
 """Private CA for the dedicated factor replay. Nothing is added to a global trust store."""
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
+from pathlib import Path
+import shutil
 import socket
+import subprocess
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization as ser
@@ -18,7 +22,7 @@ def connect(context, port):
     return context.wrap_socket(sock, server_hostname=SERVER_NAME)
 
 
-def issue(name, key, parent=None, ca=False):
+def issue(name, key, parent=None, ca=False, *, san=None):
     subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, name)])
     issuer, signer = (parent[0].subject, parent[1]) if parent else (subject, key)
     now = datetime.now(timezone.utc)
@@ -27,9 +31,33 @@ def issue(name, key, parent=None, ca=False):
             .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(hours=8760 if ca else 1))
             .add_extension(x509.BasicConstraints(ca, None), critical=True))
     if not ca:
-        cert = cert.add_extension(x509.SubjectAlternativeName([x509.DNSName("*.wa.example.test")]), critical=False)
+        cert = cert.add_extension(x509.SubjectAlternativeName([san or x509.DNSName("*.wa.example.test")]), critical=False)
         cert = cert.add_extension(x509.ExtendedKeyUsage([x509.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
     return cert.sign(signer, hashes.SHA256()), key
+
+
+def loopback_certificate(root):
+    """One local issuer trusted only by the child game. Preserve public roots for mod dependencies."""
+    issuer = issue("Scratch UI fixture", ec.generate_private_key(ec.SECP256R1()), ca=True)
+    cert = root / "issuer.pem"
+    cert.write_bytes(issuer[0].public_bytes(ser.Encoding.PEM))
+    keytool = Path(shutil.which("keytool")).resolve(strict=True)
+    trust = root / "client-cacerts"
+    shutil.copyfile(keytool.parents[1] / "lib/security/cacerts", trust)
+    subprocess.run([keytool, "-importcert", "-noprompt", "-alias", "wa-ui-fixture", "-file", cert,
+                    "-keystore", trust, "-storepass", "changeit"], check=True, timeout=15)
+    leaf, key = issue(HOST, ec.generate_private_key(ec.SECP256R1()), issuer,
+                      san=x509.IPAddress(ip_address(HOST)))
+
+    def provision(server):
+        directory = server.db.parent.parent / "https"
+        directory.mkdir(mode=0o700)
+        (directory / "fullchain.pem").write_bytes(leaf.public_bytes(ser.Encoding.PEM)
+                                                  + issuer[0].public_bytes(ser.Encoding.PEM))
+        (directory / "privkey.pem").write_bytes(key.private_bytes(
+            ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption()))
+
+    return trust, provision
 
 
 def install(server, context):
