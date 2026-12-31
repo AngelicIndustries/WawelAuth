@@ -451,6 +451,7 @@ wawelauth.gui.file_picker.select_file=选择文件
 wawelauth.gui.file_picker.tinyfd_missing=缺少 LWJGL tinyfd
 wawelauth.gui.file_picker.unavailable=当前环境不支持本地文件选择器
 wawelauth.gui.file_picker.unknown_error=未知文件选择器错误
+wawelauth.gui.file_picker.unsupported_type=仅支持 %s 文件。
 wawelauth.gui.local_auth.remove_auth=移除登录
 wawelauth.gui.local_auth.status.removed=本地登录已移除
 

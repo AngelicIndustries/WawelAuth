@@ -5,41 +5,48 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import net.minecraft.client.gui.GuiButton;
-import net.minecraft.client.gui.GuiTextField;
 
 import org.lwjgl.input.Keyboard;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
+import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
 
-/** Vanilla view for the server picker's local sign-in. The caller owns navigation and binding. */
+/** The caller owns navigation and binding. The provider determines which controls are offered. */
 @SideOnly(Side.CLIENT)
 final class VanillaLoginScreen extends VanillaFormScreen implements LoginFlow.View {
 
-    private static final int SUBMIT = 0;
-    private static final int CANCEL = 1;
-    private static final int REVEAL = 2;
-    private static final int BROWSER = 3;
-    private static final int COPY = 4;
+    private static final int SUBMIT = 0, CANCEL = 1, BROWSER = 3, COPY = 4;
 
     private final LoginFlow flow;
-    private final String registered;
-    private String code;
+    private final String initialName;
+    private final boolean afterRegister;
+    private String code, prompt;
     private final BooleanSupplier current;
     private final Consumer<Long> result;
-    private GuiTextField username;
+    private StandaloneField username;
     private VanillaSecretField secret;
     private LoginFlow.Input input;
-    private GuiButton submit, reveal, browser, copy;
+    private GuiButton submit, browser, copy;
 
     VanillaLoginScreen(String provider, String registered, LoginFlow.Service service, BooleanSupplier current,
         Consumer<Long> result) {
+        this(provider, registered, registered != null, service, current, result);
+    }
+
+    static VanillaLoginScreen prefilled(String provider, String username, LoginFlow.Service service,
+        BooleanSupplier current, Consumer<Long> result) {
+        return new VanillaLoginScreen(provider, username, false, service, current, result);
+    }
+
+    private VanillaLoginScreen(String provider, String initialName, boolean afterRegister, LoginFlow.Service service,
+        BooleanSupplier current, Consumer<Long> result) {
         super(provider);
-        this.registered = registered;
+        this.initialName = initialName;
+        this.afterRegister = afterRegister;
         this.current = current;
         this.result = result;
         flow = new LoginFlow(provider, service, task -> mc.func_152344_a(task), this, result);
@@ -48,43 +55,63 @@ final class VanillaLoginScreen extends VanillaFormScreen implements LoginFlow.Vi
     @Override
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
-        buttonList.clear();
         boolean first = username == null;
         if (first) {
-            username = new GuiTextField(fontRendererObj, 0, 0, 0, 20);
+            username = new StandaloneField(fontRendererObj, GuiText.tr("wawelauth.gui.common.username"));
             username.setMaxStringLength(64);
             secret = new VanillaSecretField(fontRendererObj);
-            if (registered != null) {
-                username.setText(registered);
-                message("wawelauth.gui.login.status.after_register", Tone.SUCCESS);
-            }
-            focusSecret(registered != null);
+            if (initialName != null) username.setText(initialName);
+            if (afterRegister) message("wawelauth.gui.login.status.after_register", Tone.SUCCESS);
+            focusSecret(
+                !username.getText()
+                    .isEmpty());
         }
-        layout(flow.supports(LoginMethod.OAUTH) ? 186 : 162);
-        position(username, top + 41, formWidth);
-        position(secret, top + 84, formWidth - 60);
-        reveal = button(REVEAL, left + formWidth - 56, secret.yPosition, 56, "");
-        int half = (formWidth - 4) / 2;
-        submit = button(SUBMIT, left, top + 142, half, "");
-        button(CANCEL, left + formWidth - half, top + 142, half, GuiText.tr("gui.cancel"));
-        browser = button(BROWSER, left, top + 166, formWidth, GuiText.tr("wawelauth.gui.common.oauth"));
-        copy = button(COPY, left, top + 166, formWidth, GuiText.tr("wawelauth.gui.common.copy"));
+        arrange();
         if (first) flow.opened();
-        updateButtons();
     }
 
     private boolean editing() {
         return input != null || flow.ready();
     }
 
+    private boolean password() {
+        return flow.supports(LoginMethod.PASSWORD);
+    }
+
+    @Override
+    void arrange() {
+        boolean offline = flow.supports(LoginMethod.OFFLINE);
+        boolean oauth = flow.supports(LoginMethod.OAUTH);
+        String heading = offline ? GuiText.tr("wawelauth.gui.login.offline_title") : title("wawelauth.gui.login.title");
+        int first = input != null ? Math.max(STEP, textHeight(prompt) + 2)
+            : offline ? Math.max(STEP, smallHeight(GuiText.tr("wawelauth.gui.login.offline_notice"), 240) + GAP) : 0;
+        int fields = input != null ? first + ROW : !flow.showForm() ? 12 : first + (password() ? STEP + ROW : ROW);
+        form(heading, 240, fields, 1, true);
+        username.place(left, bodyY + first, formWidth);
+        secret.hint(input == null ? GuiText.tr("wawelauth.gui.common.password") : "");
+        secret.place(left, bodyY + (input == null ? first + STEP : first), formWidth);
+        int count = oauth ? (flow.showForm() ? 4 : 3) : 2;
+        action(CANCEL, 0, count, 0, "gui.cancel", ButtonStyle.NORMAL);
+        String label = input != null ? "wawelauth.gui.common.continue"
+            : offline ? "wawelauth.gui.common.add" : "wawelauth.gui.common.login";
+        submit = action(
+            SUBMIT,
+            1,
+            count,
+            0,
+            oauth && !flow.showForm() ? "wawelauth.gui.common.oauth" : label,
+            oauth && !flow.showForm() ? ButtonStyle.NORMAL : ButtonStyle.PRIMARY);
+        browser = oauth && flow.showForm()
+            ? action(BROWSER, 2, count, 0, "wawelauth.gui.common.oauth", ButtonStyle.NORMAL)
+            : null;
+        copy = oauth ? action(COPY, count - 1, count, 0, "wawelauth.gui.common.copy", ButtonStyle.NORMAL) : null;
+        if (copy != null) copy.enabled = code != null;
+        updateButtons();
+    }
+
     private void updateButtons() {
         submit.enabled = editing();
-        submit.displayString = GuiText
-            .tr(input == null ? "wawelauth.gui.common.login" : "wawelauth.gui.common.continue");
-        reveal.enabled = editing();
-        reveal.displayString = GuiText.tr(secret.revealed() ? "wawelauth.gui.login.hide" : "wawelauth.gui.login.show");
-        browser.visible = flow.supports(LoginMethod.OAUTH) && flow.ready();
-        copy.visible = code != null;
+        if (browser != null) browser.enabled = flow.ready();
     }
 
     @Override
@@ -94,41 +121,43 @@ final class VanillaLoginScreen extends VanillaFormScreen implements LoginFlow.Vi
     }
 
     @Override
+    int progressColor() {
+        // A browser code or second factor asks the player to act, unlike a waiting message.
+        return input != null || code != null ? PopupFrame.TEXT_PRIMARY : super.progressColor();
+    }
+
+    @Override
     public void drawScreen(int mouseX, int mouseY, float ticks) {
-        heading("wawelauth.gui.login.title");
-        if (input == null) {
-            drawString(fontRendererObj, GuiText.tr("wawelauth.gui.common.username"), left, top + 28, 0xAAAAAA);
-            username.drawTextBox();
-            drawString(fontRendererObj, GuiText.tr("wawelauth.gui.common.password"), left, top + 71, 0xAAAAAA);
-        } else {
-            drawCenteredString(
-                fontRendererObj,
-                GuiText.ellipsizeToPixelWidth(username.getText(), formWidth),
-                width / 2,
-                top + 18,
-                0xAAAAAA);
-        }
-        secret.drawTextBox();
+        background();
+        if (input != null) paragraph(prompt, bodyY + 2, PopupFrame.TEXT_SECONDARY);
+        else if (flow.showForm()) {
+            if (flow.supports(LoginMethod.OFFLINE))
+                smallText(GuiText.tr("wawelauth.gui.login.offline_notice"), bodyY + 5.5f);
+            username.draw(mouseX, mouseY);
+        } else paragraph(
+            GuiText.tr("wawelauth.gui.login.status.microsoft_starting"),
+            bodyY + 2,
+            PopupFrame.TEXT_SECONDARY);
+        if (input != null || password()) secret.draw(mouseX, mouseY);
         updateButtons();
         super.drawScreen(mouseX, mouseY, ticks);
-        drawStatus(input == null ? 112 : 69, input == null ? 2 : 3, input != null, mouseX, mouseY);
-        if (code != null && copy.func_146115_a()) {
+        if (code != null && copy != null && copy.func_146115_a())
             drawHoveringText(Collections.singletonList(code), mouseX, mouseY, fontRendererObj);
-        }
     }
 
     @Override
     protected void mouseClicked(int x, int y, int button) {
         if (editing()) {
-            if (input == null) username.mouseClicked(x, y, button);
-            secret.mouseClicked(x, y, button);
+            if (input == null && flow.showForm()) username.mouseClicked(x, y, button);
+            if (input != null || password()) secret.mouseClicked(x, y, button);
         }
         super.mouseClicked(x, y, button);
     }
 
     private void focusSecret(boolean focus) {
-        username.setFocused(!focus);
-        secret.setFocused(focus);
+        boolean active = input != null || password() && focus;
+        username.setFocused(flow.showForm() && !active);
+        secret.setFocused(active);
     }
 
     @Override
@@ -138,10 +167,10 @@ final class VanillaLoginScreen extends VanillaFormScreen implements LoginFlow.Vi
         } else if (editing()) {
             switch (key) {
                 case Keyboard.KEY_RETURN, Keyboard.KEY_NUMPADENTER -> submit();
-                case Keyboard.KEY_TAB -> focusSecret(input != null || username.isFocused());
+                case Keyboard.KEY_TAB -> focusSecret(username.isFocused());
                 default -> {
-                    if (input == null && username.isFocused()) username.textboxKeyTyped(character, key);
-                    else secret.textboxKeyTyped(character, key);
+                    if (username.isFocused()) username.textboxKeyTyped(character, key);
+                    else if (secret.isFocused()) secret.textboxKeyTyped(character, key);
                 }
             }
         }
@@ -153,10 +182,6 @@ final class VanillaLoginScreen extends VanillaFormScreen implements LoginFlow.Vi
         switch (button.id) {
             case CANCEL -> result.accept(null);
             case SUBMIT -> submit();
-            case REVEAL -> {
-                secret.reveal(!secret.revealed());
-                focusSecret(true);
-            }
             case BROWSER -> {
                 if (checkProvider()) {
                     secret.clear();
@@ -181,14 +206,15 @@ final class VanillaLoginScreen extends VanillaFormScreen implements LoginFlow.Vi
         if (!editing() || !checkProvider()) return;
         secret.reveal(false);
         if (input != null) input.submit(secret.value());
-        else flow.submit(username.getText(), secret.value());
+        else if (flow.showForm()) flow.submit(username.getText(), secret.value());
+        else flow.browser("");
     }
 
     @Override
     public void prompt(String message, LoginFlow.Input request) {
         input = request;
-        status = message;
-        tone = Tone.PROGRESS;
+        prompt = message;
+        super.text("", Tone.PROGRESS);
         secret.clear();
         focusSecret(true);
     }
@@ -197,6 +223,7 @@ final class VanillaLoginScreen extends VanillaFormScreen implements LoginFlow.Vi
     public void text(String text, Tone tone) {
         if (input != null) {
             input = null;
+            prompt = null;
             secret.clear();
         }
         super.text(text, tone);
@@ -209,6 +236,7 @@ final class VanillaLoginScreen extends VanillaFormScreen implements LoginFlow.Vi
     @Override
     public void deviceCode(String code) {
         this.code = code;
+        if (username != null) arrange();
     }
 
     @Override

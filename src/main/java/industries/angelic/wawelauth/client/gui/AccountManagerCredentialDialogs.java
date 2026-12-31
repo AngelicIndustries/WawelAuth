@@ -10,6 +10,7 @@ import com.cleanroommc.modularui.widgets.layout.Column;
 import com.cleanroommc.modularui.widgets.layout.Row;
 
 import industries.angelic.angellib.util.GuiText;
+import industries.angelic.wawelauth.client.auth.PasswordChange;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -95,20 +96,9 @@ final class AccountManagerCredentialDialogs {
             String newPassword = newPasswordField.getText();
             String confirmPassword = confirmPasswordField.getText();
 
-            if (currentPassword == null || currentPassword.isEmpty()) {
-                statusText[0] = GuiText.tr("wawelauth.gui.credentials.error.current_required");
-                return true;
-            }
-            if (newPassword == null || newPassword.isEmpty()) {
-                statusText[0] = GuiText.tr("wawelauth.gui.credentials.error.new_required");
-                return true;
-            }
-            if (!newPassword.equals(confirmPassword)) {
-                statusText[0] = GuiText.tr("wawelauth.gui.credentials.error.mismatch");
-                return true;
-            }
-            if (newPassword.equals(currentPassword)) {
-                statusText[0] = GuiText.tr("wawelauth.gui.credentials.error.same_password");
+            String error = PasswordChange.error(currentPassword, newPassword, confirmPassword);
+            if (error != null) {
+                statusText[0] = GuiText.tr(error);
                 return true;
             }
 

@@ -1,13 +1,11 @@
 package industries.angelic.wawelauth.client.gui;
 
 import java.io.File;
-import java.util.Arrays;
 import java.util.function.IntSupplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.multiplayer.ServerAddress;
 import net.minecraft.client.multiplayer.ServerData;
 
 import org.lwjgl.input.Mouse;
@@ -41,11 +39,6 @@ import industries.angelic.angellib.util.drop.GuiTransitionScheduler;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
-import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
-import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
-import industries.angelic.wawelauth.wawelclient.ServerConnectionProxySupport;
-import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
-import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 
 @SideOnly(Side.CLIENT)
 public class ServerAccountPickerScreen extends ParentAwareModularScreen {
@@ -452,89 +445,7 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             return ProxySettingsDialog.messageDialog(dialog, "wawelauth.gui.common.no_server_selected");
         }
 
-        IServerDataExt ext = (IServerDataExt) targetServerData;
-        ServerAddress serverAddress = ServerAddress.func_78860_a(targetServerData.serverIP);
-        final String targetHost = serverAddress != null ? serverAddress.getIP() : targetServerData.serverIP;
-        final int targetPort = serverAddress != null ? serverAddress.getPort() : 25565;
-        final String serverName = notBlank(targetServerData.serverName) ? targetServerData.serverName
-            : GuiText.tr("wawelauth.gui.common.server");
-        final String targetLine = targetHost + ":" + targetPort;
-
-        ProxySettingsDialog.Config cfg = new ProxySettingsDialog.Config();
-        cfg.name = "wawelauth_server_proxy";
-        cfg.subjectLines = Arrays.asList(
-            GuiText.key("wawelauth.gui.server_picker.proxy_server_line", serverName),
-            GuiText.key("wawelauth.gui.server_picker.proxy_target_line", targetLine));
-        cfg.initialSettings = ServerConnectionProxySupport.copySettings(ext.getWawelServerProxySettings());
-        cfg.secondaryStatusKey = "wawelauth.gui.server_picker.proxy_status_server";
-        cfg.secondaryTestingText = GuiText.tr("wawelauth.gui.server_picker.proxy_testing_server");
-        cfg.finisher = formSettings -> {
-            ProviderProxySettings normalized = ServerConnectionProxySupport.normalizeSettings(formSettings);
-            ServerConnectionProxySupport.validateSettings(normalized);
-            return normalized;
-        };
-        cfg.probe = formSettings -> probeServerProxy(targetHost, targetPort, formSettings);
-        cfg.saver = formSettings -> {
-            ext.setWawelServerProxySettings(formSettings);
-            ServerBindingPersistence.persistServerSelection(targetServerData);
-        };
-        return ProxySettingsDialog.build(cfg);
-    }
-
-    private ProxySettingsDialog.ProbeResult probeServerProxy(String targetHost, int targetPort,
-        ProviderProxySettings settings) {
-        ProviderProxySettings normalized = ServerConnectionProxySupport.normalizeSettings(settings);
-        ServerConnectionProxySupport.validateSettings(normalized);
-
-        ProxySettingsDialog.ProbeResult result = new ProxySettingsDialog.ProbeResult();
-        try {
-            ProviderProxySupport.probeEndpoint(normalized, 10_000);
-            result.proxyOutcome = ProviderRegistry.ProbeOutcome.SUCCESS;
-            result.proxyText = GuiText.tr("wawelauth.gui.server_picker.proxy_status_ok");
-        } catch (Exception e) {
-            result.proxyOutcome = ProviderRegistry.ProbeOutcome.ERROR;
-            result.proxyText = describeProxyProbeFailure(normalized, e);
-            return result;
-        }
-
-        try {
-            ServerConnectionProxySupport.probeGameServerConnection(targetHost, targetPort, normalized);
-            result.secondaryOutcome = ProviderRegistry.ProbeOutcome.SUCCESS;
-            result.secondaryText = GuiText
-                .tr("wawelauth.gui.server_picker.proxy_server_ok", targetHost + ":" + targetPort);
-        } catch (Exception e) {
-            result.secondaryOutcome = ProviderRegistry.ProbeOutcome.ERROR;
-            result.secondaryText = describeServerProbeFailure(targetHost, targetPort, e);
-        }
-        return result;
-    }
-
-    private static String describeProxyProbeFailure(ProviderProxySettings settings, Throwable error) {
-        String target = settings.getHost() + ":" + settings.getPort();
-        String detail = firstMeaningfulMessage(error);
-        return detail != null ? "Proxy test failed via " + target + ": " + detail : "Proxy test failed via " + target;
-    }
-
-    private static String describeServerProbeFailure(String host, int port, Throwable error) {
-        String detail = firstMeaningfulMessage(error);
-        String target = host + ":" + port;
-        return detail != null ? "Game server test failed via proxy to " + target + ": " + detail
-            : "Game server test failed via proxy to " + target;
-    }
-
-    private static String firstMeaningfulMessage(Throwable error) {
-        Throwable current = error;
-        while (current != null) {
-            String message = current.getMessage();
-            if (message != null) {
-                String trimmed = message.trim();
-                if (!trimmed.isEmpty() && !trimmed.startsWith("java.lang.RuntimeException:")) {
-                    return trimmed;
-                }
-            }
-            current = current.getCause();
-        }
-        return null;
+        return ProxySettingsDialog.build(ProxyEditorTarget.server(targetServerData), () -> {}, () -> {});
     }
 
     private Row buildAccountEntry(AccountPicker.Row account, long selectedAccountId) {
@@ -671,11 +582,6 @@ public class ServerAccountPickerScreen extends ParentAwareModularScreen {
             return true;
         });
         return entry;
-    }
-
-    private static boolean notBlank(String value) {
-        return value != null && !value.trim()
-            .isEmpty();
     }
 
     private static Widget<?> nonHoverable(int width, int height) {

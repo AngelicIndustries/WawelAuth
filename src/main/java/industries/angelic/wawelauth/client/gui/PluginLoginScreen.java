@@ -10,7 +10,6 @@ import net.minecraft.util.Session;
 
 import org.lwjgl.input.Keyboard;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.PluginAction;
 import industries.angelic.wawelauth.client.auth.PluginPrompts;
 import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;

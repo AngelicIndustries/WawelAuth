@@ -1,12 +1,14 @@
 package industries.angelic.wawelauth.api;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.ITextureObject;
 import net.minecraft.util.ResourceLocation;
 
+import org.lwjgl.opengl.GL11;
+
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.ClientUtil;
 import industries.angelic.wawelauth.client.render.SkinTextureState;
 
 @SideOnly(Side.CLIENT)
@@ -50,7 +52,37 @@ public class WawelFaceRendererClient {
             return;
         }
 
-        ClientUtil.drawPlayerFace(skin, WawelTextureResolver.getDefaultSkin(), x, y, width, height, alpha);
+        if (!bind(skin) && !bind(WawelTextureResolver.getDefaultSkin())) return;
+        int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+        int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+        // Each face spans one eighth of the atlas width, independent of HD scaling.
+        double v = h > 0 && w == h * 2 ? 0.25 : 0.125;
+        GL11.glColor4f(1, 1, 1, alpha);
+        layer(x, y, width, height, 0.125, v);
+        GL11.glEnable(GL11.GL_ALPHA_TEST);
+        layer(x, y, width, height, 0.625, v);
+    }
+
+    private static boolean bind(ResourceLocation skin) {
+        if (skin == null) return false;
+        try {
+            Minecraft.getMinecraft()
+                .getTextureManager()
+                .bindTexture(skin);
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static void layer(float x, float y, int width, int height, double u, double v) {
+        Tessellator mesh = Tessellator.instance;
+        mesh.startDrawingQuads();
+        mesh.addVertexWithUV(x, y + height, 0, u, 2 * v);
+        mesh.addVertexWithUV(x + width, y + height, 0, u + 0.125, 2 * v);
+        mesh.addVertexWithUV(x + width, y, 0, u + 0.125, v);
+        mesh.addVertexWithUV(x, y, 0, u, v);
+        mesh.draw();
     }
 
     private static ResourceLocation resolveBindableSkin(ResourceLocation skin) {

@@ -13,14 +13,13 @@ import cpw.mods.fml.common.event.FMLInterModComms;
 import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
-import industries.angelic.angellib.util.drop.GuiTransitionScheduler;
 import industries.angelic.wawelauth.client.WindowDropHandler;
+import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.AccountToast;
 import industries.angelic.wawelauth.client.gui.GuiFactory;
 import industries.angelic.wawelauth.client.gui.GuiSkinCustomizationHandler;
 import industries.angelic.wawelauth.client.gui.PluginLoginControls;
 import industries.angelic.wawelauth.client.gui.WawelAuthKeybind;
-import industries.angelic.wawelauth.client.gui.WawelAuthTooltipStyle;
 import industries.angelic.wawelauth.client.render.SkinResolverClientHandler;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeClientHandler;
 import industries.angelic.wawelauth.client.skin.SkinSnapshots;
@@ -71,13 +70,12 @@ public class ClientProxy extends CommonProxy {
         WawelPingClientHooks.register();
         LanHost.registerPingHandler();
         LanWorld.register();
-        GuiTransitionScheduler.register();
+        AccountNavigator.registerScreens();
         AnimatedCapeClientHandler.register();
         SkinResolverClientHandler.register();
         ClientSkinSync.register();
         SkinSnapshots.register();
         SsbSlim.register();
-        WawelAuthTooltipStyle.register();
 
         // Window drag-and-drop detection (lwjgl3ify check is inside AngelLib)
         WindowDropHandler.register();

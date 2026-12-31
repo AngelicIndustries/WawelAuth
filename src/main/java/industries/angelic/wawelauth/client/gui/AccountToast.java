@@ -17,7 +17,6 @@ import org.lwjgl.opengl.GL11;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.wawelclient.WawelClient;

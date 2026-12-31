@@ -23,7 +23,6 @@ final class VanillaPanoramaBackdrop {
         int width = resolution.getScaledWidth();
         int height = resolution.getScaledHeight();
         mainMenu.setWorldAndResolution(mc, width, height);
-        mainMenu.initGui();
         scaledWidth = width;
         scaledHeight = height;
     }

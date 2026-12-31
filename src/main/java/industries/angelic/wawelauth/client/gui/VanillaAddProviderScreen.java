@@ -4,30 +4,29 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import net.minecraft.client.gui.GuiButton;
-import net.minecraft.client.gui.GuiTextField;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.gui.sodiumgui.SodiumGui;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.ProviderDiscovery;
+import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.compat.ScrollAxis;
 
 @SideOnly(Side.CLIENT)
 final class VanillaAddProviderScreen extends VanillaFormScreen {
 
     private static final int DISCOVER = 0, CANCEL = 1, TRUST = 2;
-    private static final int ROOT_ROWS = 5;
+    private static final int MAX_ROOT_ROWS = 5;
     private final Consumer<String> result;
     private final ProviderDiscovery discovery;
-    private GuiTextField name, url;
+    private StandaloneField name, url;
     private ProviderDiscovery.Review review;
     private List<String> rootLines;
-    private static final int LINE_HEIGHT = 10;
+    private int rootRows;
+    private List<String> fingerprintLines;
     private final ScrollAxis wheelAxis = new ScrollAxis();
     private float scrollPixels;
     private GuiButton discover, trust;
@@ -46,30 +45,38 @@ final class VanillaAddProviderScreen extends VanillaFormScreen {
         Keyboard.enableRepeatEvents(true);
         buttonList.clear();
         if (name == null) {
-            name = new GuiTextField(fontRendererObj, 0, 0, 0, 20);
-            url = new GuiTextField(fontRendererObj, 0, 0, 0, 20);
+            name = new StandaloneField(fontRendererObj, GuiText.tr("wawelauth.gui.add_provider.hint.display_name"));
+            url = new StandaloneField(fontRendererObj, GuiText.tr("wawelauth.gui.add_provider.hint.url"));
             name.setMaxStringLength(32);
             url.setMaxStringLength(256);
             name.setFocused(true);
         }
-        layout(review == null ? 170 : 204);
-        int half = (formWidth - 4) / 2;
+        arrange();
+    }
+
+    @Override
+    void arrange() {
         if (review == null) {
-            position(name, top + 41, formWidth);
-            position(url, top + 85, formWidth);
-            discover = button(DISCOVER, left, top + 150, half, GuiText.tr("wawelauth.gui.add_provider.discover"));
+            form(GuiText.tr("wawelauth.gui.add_provider.title"), 220, STEP + ROW, 1, true);
+            name.place(left, bodyY, formWidth);
+            url.place(left, bodyY + STEP, formWidth);
+            action(CANCEL, 0, 2, 0, "gui.cancel", ButtonStyle.NORMAL);
+            discover = action(DISCOVER, 1, 2, 0, "wawelauth.gui.add_provider.discover", ButtonStyle.PRIMARY);
             discover.enabled = discovery.ready();
-            button(CANCEL, left + formWidth - half, top + 150, half, GuiText.tr("gui.cancel"));
         } else {
-            rootLines = fontRendererObj.listFormattedStringToWidth(review.root, formWidth - 8);
+            String fingerprint = review.fingerprint == null ? GuiText.tr("wawelauth.gui.add_provider.no_public_key")
+                : review.fingerprint;
+            int innerWidth = available(260);
+            fingerprintLines = fontRendererObj.listFormattedStringToWidth(fingerprint, (int) (innerWidth / 0.7f));
+            rootLines = fontRendererObj.listFormattedStringToWidth(
+                GuiText.tr("wawelauth.gui.common.api_root", review.root),
+                (int) ((innerWidth - 4) / 0.8f));
+            rootRows = Math.min(MAX_ROOT_ROWS, rootLines.size());
+            int extra = (rootRows - 1) * LINE + Math.max(0, fingerprintLines.size() - 2) * 7;
+            form(GuiText.tr("wawelauth.gui.add_provider.confirm_title", review.name), 260, 36 + extra, 1, false);
             scroll(0);
-            button(CANCEL, left, top + 184, half, GuiText.tr("wawelauth.gui.add_provider.reject"));
-            trust = button(
-                TRUST,
-                left + formWidth - half,
-                top + 184,
-                half,
-                GuiText.tr("wawelauth.gui.add_provider.trust"));
+            action(CANCEL, 0, 2, 0, "wawelauth.gui.add_provider.reject", ButtonStyle.NORMAL);
+            trust = action(TRUST, 1, 2, 0, "wawelauth.gui.add_provider.trust", ButtonStyle.PRIMARY);
             trust.enabled = tone != Tone.ERROR;
         }
     }
@@ -85,64 +92,56 @@ final class VanillaAddProviderScreen extends VanillaFormScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float ticks) {
+        background();
         if (review == null) {
-            heading("wawelauth.gui.add_provider.title");
-            drawString(
-                fontRendererObj,
-                GuiText.tr("wawelauth.gui.add_provider.hint.display_name"),
-                left,
-                top + 28,
-                0xAAAAAA);
-            name.drawTextBox();
-            drawString(
-                fontRendererObj,
-                GuiText.ellipsizeToPixelWidth(GuiText.tr("wawelauth.gui.add_provider.hint.url"), formWidth),
-                left,
-                top + 72,
-                0xAAAAAA);
-            url.drawTextBox();
+            name.draw(mouseX, mouseY);
+            url.draw(mouseX, mouseY);
         } else {
-            confirmationHeading("wawelauth.gui.add_provider.confirm_title", review.name);
-            drawString(fontRendererObj, GuiText.tr("wawelauth.gui.common.api_root_label"), left, top + 23, 0xAAAAAA);
-            int y = top + 37;
-            int area = ROOT_ROWS * LINE_HEIGHT;
+            int y = bodyY - 4;
+            int area = rootRows * LINE;
             scrollPixels = wheelAxis.position(scrollPixels, maxScroll());
             int offset = Math.round(scrollPixels);
-            SodiumGui.beginScissor(mc, left, y, formWidth, area);
-            for (int i = offset / LINE_HEIGHT; i < rootLines.size() && i * LINE_HEIGHT < offset + area; i++) {
-                drawString(fontRendererObj, rootLines.get(i), left, y + LINE_HEIGHT * i - offset, 0xFFFFFF);
+            PopupFrame.beginScissor(mc, left, y, formWidth, area);
+            try {
+                for (int i = offset / LINE; i < rootLines.size() && i * LINE < offset + area; i++) {
+                    PopupFrame
+                        .text(rootLines.get(i), left, y + 1.5f + LINE * i - offset, 0.8f, PopupFrame.TEXT_SECONDARY);
+                }
+            } finally {
+                PopupFrame.endScissor();
             }
-            SodiumGui.endScissor();
             if (maxScroll() > 0) {
                 int x = left + formWidth - 3;
-                int size = Math.max(4, area * ROOT_ROWS / rootLines.size());
+                int size = Math.max(4, area * rootRows / rootLines.size());
                 int bar = y + (area - size) * offset / maxScroll();
-                drawRect(x, y, x + 3, y + area, 0xFF333333);
-                drawRect(x, bar, x + 3, bar + size, 0xFFBBBBBB);
+                drawRect(x, y, x + 3, y + area, PopupFrame.BUTTON_IDLE);
+                drawRect(x, bar, x + 3, bar + size, PopupFrame.accent());
             }
-            drawString(fontRendererObj, GuiText.tr("wawelauth.gui.common.fingerprint"), left, top + 96, 0xAAAAAA);
-            String fingerprint = review.fingerprint == null ? GuiText.tr("wawelauth.gui.add_provider.no_public_key")
-                : review.fingerprint;
-            fontRendererObj.drawSplitString(fingerprint, left, top + 110, formWidth, 0xFFFFFF);
+            int label = y + area + 4;
+            fontRendererObj
+                .drawString(GuiText.tr("wawelauth.gui.common.fingerprint"), left, label, PopupFrame.TEXT_SECONDARY);
+            for (int i = 0; i < fingerprintLines.size(); i++) {
+                PopupFrame
+                    .text(fingerprintLines.get(i), left, label + 12.5f + 6.3f * i, 0.7f, PopupFrame.THEME_LIGHTER);
+            }
         }
         super.drawScreen(mouseX, mouseY, ticks);
-        drawStatus(review == null ? 114 : 156, review == null ? 3 : 2, false, mouseX, mouseY);
     }
 
     private int maxScroll() {
-        return Math.max(0, rootLines.size() - ROOT_ROWS) * LINE_HEIGHT;
+        return (rootLines.size() - rootRows) * LINE;
     }
 
     private void scroll(int amount) {
         wheelAxis.stop();
-        scrollPixels = Math.max(0, Math.min(maxScroll(), scrollPixels + amount * LINE_HEIGHT));
+        scrollPixels = Math.max(0, Math.min(maxScroll(), scrollPixels + amount * LINE));
     }
 
     @Override
     public void handleMouseInput() {
         super.handleMouseInput();
         int rows = -Integer.signum(Mouse.getEventDWheel());
-        if (review != null && rows != 0 && !wheelAxis.wheel(scrollPixels, rows * LINE_HEIGHT, maxScroll())) {
+        if (review != null && rows != 0 && !wheelAxis.wheel(scrollPixels, rows * LINE, maxScroll())) {
             scroll(rows);
         }
     }

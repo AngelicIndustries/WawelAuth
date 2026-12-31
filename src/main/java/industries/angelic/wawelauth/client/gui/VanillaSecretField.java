@@ -2,19 +2,58 @@ package industries.angelic.wawelauth.client.gui;
 
 import java.util.Arrays;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
-import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.util.ChatAllowedCharacters;
+import net.minecraft.util.ResourceLocation;
+
+import org.lwjgl.opengl.GL11;
 
 /** Keep the vanilla cursor, selection and scroll calculations on the displayed characters. */
-class VanillaSecretField extends GuiTextField {
+class VanillaSecretField extends StandaloneField {
+
+    private static final ResourceLocation EYE = new ResourceLocation("wawelauth", "textures/gui/password_eye.png");
+    private boolean eye = true;
 
     private String value = "";
     private boolean revealed;
 
     VanillaSecretField(FontRenderer font) {
-        super(font, 0, 0, 0, 20);
+        this(font, "");
+    }
+
+    VanillaSecretField(FontRenderer font, String hint) {
+        super(font, hint);
         setMaxStringLength(128);
+    }
+
+    final void showControl(boolean visible) {
+        eye = visible;
+    }
+
+    @Override
+    int trailingWidth() {
+        return eye ? PopupFrame.CONTROL_HEIGHT : 0;
+    }
+
+    @Override
+    public void mouseClicked(int x, int y, int button) {
+        if (button == 0 && overControl(x, y)) {
+            setFocused(true);
+            reveal(!revealed);
+        } else super.mouseClicked(x, y, button);
+    }
+
+    @Override
+    void drawControl(int right, int top, boolean hover) {
+        float color = hover ? 1f : 0.88f;
+        GL11.glColor4f(color, color, color, 1f);
+        Minecraft.getMinecraft()
+            .getTextureManager()
+            .bindTexture(EYE);
+        Gui.func_152125_a(right - 17, top + 3, revealed ? 0 : 24, 0, 24, 24, 12, 12, 48, 24);
+        GL11.glColor4f(1f, 1f, 1f, 1f);
     }
 
     String value() {

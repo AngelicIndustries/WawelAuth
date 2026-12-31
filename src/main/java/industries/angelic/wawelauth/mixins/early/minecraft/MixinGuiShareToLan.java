@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import industries.angelic.angellib.util.GuiText;
-import industries.angelic.wawelauth.client.gui.LanAccessScreen;
+import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.wawelclient.lan.LanWorld;
 
 /** Open to LAN also sets which providers' players may join. */
@@ -36,7 +36,7 @@ public abstract class MixinGuiShareToLan extends GuiScreen {
     @Inject(method = "actionPerformed", at = @At("HEAD"), cancellable = true)
     private void wawelauth$openLanAccess(GuiButton button, CallbackInfo ci) {
         if (button.id == WAWELAUTH_LAN_ACCESS_BUTTON_ID) {
-            LanAccessScreen.open(LanWorld.worldDirectory());
+            AccountNavigator.openLanAccess(LanWorld.worldDirectory());
             ci.cancel();
         }
     }

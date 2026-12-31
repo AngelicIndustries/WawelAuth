@@ -1,6 +1,5 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -58,17 +57,14 @@ import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.Tags;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.SkinLayersHelper;
-import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.api.account.AccountInfo;
 import industries.angelic.wawelauth.api.gui.AccountPreviewButtons;
 import industries.angelic.wawelauth.client.ClipboardHelper;
 import industries.angelic.wawelauth.client.fakeworld.DummyEntityClientPlayerMP;
 import industries.angelic.wawelauth.client.fakeworld.DummyWorldClient;
 import industries.angelic.wawelauth.client.fakeworld.PreviewEntityRenderContext;
-import industries.angelic.wawelauth.client.render.IProviderAwareSkinManager;
-import industries.angelic.wawelauth.client.render.LocalTextureLoader;
-import industries.angelic.wawelauth.client.render.ProviderThreadDownloadImageData;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTexture;
+import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTracker;
 import industries.angelic.wawelauth.compat.ears.EarsCompat;
 import industries.angelic.wawelauth.compat.etfuturum.EtFuturumCompat;
 import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
@@ -121,7 +117,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
     private static final long STATUS_UI_REFRESH_INTERVAL_MS = 1000L;
     private static final AtomicBoolean TEXTURE_FILE_PICKER_OPEN = new AtomicBoolean(false);
-    private static final String POJAV_CALLBACK_BRIDGE = "org.lwjgl.glfw.CallbackBridge";
     private static final int TEXTURE_STATUS_MAX_WIDTH_PX = 212;
     private static final int DETAIL_PRIMARY_TEXT_COLOR = WawelAuthStyle.TEXT_PRIMARY;
     private static final int DETAIL_SECONDARY_TEXT_COLOR = WawelAuthStyle.TEXT_SECONDARY;
@@ -1235,68 +1230,12 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
 
     // -- Saving the skin and cape --
 
-    /** Whether the selected account has this texture to save: an offline account's file, or a downloaded one. */
+    private StandaloneManagerTexture textureForExport(TextureType type) {
+        return StandaloneManagerTexture.capture(state.selectedProvider, state.selectedAccount, type);
+    }
+
     private boolean hasSavableTexture(TextureType type) {
-        ClientAccount account = state.selectedAccount;
-        if (account == null) return false;
-        if (ProviderDisplayName.isOfflineProvider(account.getProviderName())) {
-            String path = type == TextureType.SKIN ? account.getLocalSkinPath() : account.getLocalCapePath();
-            return !isBlank(path) && new File(path).isFile();
-        }
-        ResourceLocation location = selectedTextureLocation(type);
-        return location != null && !location.equals(WawelTextureResolver.getDefaultCape())
-            && !location.equals(WawelTextureResolver.getDefaultSkin());
-    }
-
-    private ResourceLocation selectedTextureLocation(TextureType type) {
-        ClientAccount account = state.selectedAccount;
-        WawelClient client = WawelClient.instance();
-        if (account == null || account.getProfileUuid() == null || client == null) return null;
-        ClientProvider provider = resolveProvider(
-            client.getProviderRegistry()
-                .getProvider(account.getProviderName()));
-        if (provider == null) return null;
-        String name = account.getProfileName() != null ? account.getProfileName() : "?";
-        return type == TextureType.SKIN ? client.getTextureResolver()
-            .getSkin(account.getProfileUuid(), name, provider, false)
-            : client.getTextureResolver()
-                .getCape(account.getProfileUuid(), name, provider, false);
-    }
-
-    /**
-     * The texture as it was downloaded or set, so an animated cape stays animated: an offline account's file, the
-     * skin cache's copy of a download, or the downloaded image as a last resort.
-     */
-    private byte[] selectedTextureBytes(TextureType type) throws IOException {
-        ClientAccount account = state.selectedAccount;
-        if (account == null) return null;
-        if (ProviderDisplayName.isOfflineProvider(account.getProviderName())) {
-            String path = type == TextureType.SKIN ? account.getLocalSkinPath() : account.getLocalCapePath();
-            return isBlank(path) ? null : java.nio.file.Files.readAllBytes(new File(path).toPath());
-        }
-        ResourceLocation location = selectedTextureLocation(type);
-        if (location == null) return null;
-        Minecraft mc = Minecraft.getMinecraft();
-        String path = location.getResourcePath();
-        if ("minecraft".equals(location.getResourceDomain()) && path.startsWith("skins/")
-            && mc.func_152342_ad() instanceof IProviderAwareSkinManager) {
-            File cached = ((IProviderAwareSkinManager) mc.func_152342_ad())
-                .wawelauth$getCacheFile(path.substring("skins/".length()));
-            if (cached != null && cached.isFile()) {
-                return java.nio.file.Files.readAllBytes(cached.toPath());
-            }
-        }
-        net.minecraft.client.renderer.texture.ITextureObject texture = mc.getTextureManager()
-            .getTexture(location);
-        if (texture instanceof ProviderThreadDownloadImageData) {
-            BufferedImage image = ((ProviderThreadDownloadImageData) texture).getOriginalImage();
-            if (image != null) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                javax.imageio.ImageIO.write(image, "png", out);
-                return out.toByteArray();
-            }
-        }
-        return null;
+        return textureForExport(type) != null;
     }
 
     /** Asks where to save the selected account's skin or cape, then writes it there. */
@@ -1304,7 +1243,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         ClientAccount account = state.selectedAccount;
         byte[] data;
         try {
-            data = selectedTextureBytes(type);
+            StandaloneManagerTexture source = textureForExport(type);
+            data = source == null ? null : source.read();
         } catch (IOException e) {
             state.textureUploadStatus = GuiText.tr("wawelauth.gui.account_manager.texture_save_failed", e.getMessage());
             return;
@@ -1315,18 +1255,20 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         }
         boolean skin = type == TextureType.SKIN;
         String extension = AnimatedCapeTexture.isGif(data) ? "gif" : "png";
-        String name = (account.getProfileName() != null ? account.getProfileName() : "player")
-            + (skin ? "-skin." : "-cape.")
-            + extension;
+        String name = StandaloneManagerTexture.suggestedName(account.getProfileName(), type, data);
         String title = GuiText.tr(
             skin ? "wawelauth.gui.account_manager.save_skin_title" : "wawelauth.gui.account_manager.save_cape_title");
         File directory = getTexturePickerInitialDirectory(skin);
         Thread thread = new Thread(() -> {
-            FileUtil.FilePickerResult result = FileUtil.pickSaveFile(title, directory, name, extension);
+            TextureFileDialogs.FilePickerResult result = TextureFileDialogs
+                .pickSaveFile(title, directory, name, extension);
             String status;
-            if (result.getStatus() == FileUtil.FilePickerResult.Status.SELECTED && result.getFile() != null) {
+            if (result.getStatus() == TextureFileDialogs.FilePickerResult.Status.SELECTED && result.getFile() != null) {
                 try {
-                    FileUtil.writeFileBytes(result.getFile(), data);
+                    java.nio.file.Files.write(
+                        result.getFile()
+                            .toPath(),
+                        data);
                     status = GuiText.tr(
                         "wawelauth.gui.account_manager.texture_saved",
                         result.getFile()
@@ -1334,7 +1276,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
                 } catch (IOException e) {
                     status = GuiText.tr("wawelauth.gui.account_manager.texture_save_failed", e.getMessage());
                 }
-            } else if (result.getStatus() == FileUtil.FilePickerResult.Status.CANCELLED) {
+            } else if (result.getStatus() == TextureFileDialogs.FilePickerResult.Status.CANCELLED) {
                 return;
             } else {
                 status = result.getMessage() != null ? result.getMessage() : "";
@@ -2169,7 +2111,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             return;
         }
 
-        if (isAndroidLauncher()) {
+        if (DesktopFilePicker.isAndroidLauncher()) {
             state.textureUploadStatus = "";
             openTexturePickerUnsupportedDialog();
             return;
@@ -2187,14 +2129,14 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
         state.textureUploadStatus = title + "...";
 
         Thread pickerThread = new Thread(() -> {
-            FileUtil.FilePickerResult result;
+            TextureFileDialogs.FilePickerResult result;
             try {
-                result = FileUtil.pickFile(title, initialDirectory);
+                result = TextureFileDialogs.pickTexture(title, initialDirectory, skin);
             } catch (Throwable t) {
                 WawelAuth.LOG.warn("Texture file picker failed", t);
                 result = null;
             }
-            final FileUtil.FilePickerResult pickerResult = result;
+            final TextureFileDialogs.FilePickerResult pickerResult = result;
             Minecraft.getMinecraft()
                 .func_152344_a(() -> handleTextureFilePickerResult(skin, accountId, requestId, pickerResult));
         }, "WawelAuth-TextureFilePicker");
@@ -2203,7 +2145,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
     }
 
     private void handleTextureFilePickerResult(boolean skin, long accountId, long requestId,
-        FileUtil.FilePickerResult result) {
+        TextureFileDialogs.FilePickerResult result) {
         if (requestId != state.textureFilePickerRequestId) {
             TEXTURE_FILE_PICKER_OPEN.set(false);
             return;
@@ -2218,7 +2160,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             return;
         }
 
-        if (result != null && result.getStatus() == FileUtil.FilePickerResult.Status.SELECTED) {
+        if (result != null && result.getStatus() == TextureFileDialogs.FilePickerResult.Status.SELECTED) {
             File picked = result.getFile();
             if (skin) {
                 state.selectedSkinFile = picked;
@@ -2230,7 +2172,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             return;
         }
 
-        if (result != null && result.getStatus() == FileUtil.FilePickerResult.Status.CANCELLED) {
+        if (result != null && result.getStatus() == TextureFileDialogs.FilePickerResult.Status.CANCELLED) {
             state.textureUploadStatus = "";
             return;
         }
@@ -2635,7 +2577,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             if (state.selectedAccount.getProfileUuid() != null) {
                 client.getTextureResolver()
                     .invalidate(state.selectedAccount.getProfileUuid());
-                LocalTextureLoader.invalidateOfflineCape(state.selectedAccount.getProfileUuid());
+                if (!BuiltinProviders.isOfflineProvider(state.selectedAccount.getProviderName()))
+                    AnimatedCapeTracker.remove(state.selectedAccount.getProfileUuid());
             }
             loadSkinForAccount(state.selectedAccount);
         }
@@ -2694,7 +2637,7 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             return otherParent;
         }
 
-        return FileUtil.getDefaultFileSelectionDirectory();
+        return TextureFileDialogs.getDefaultFileSelectionDirectory();
     }
 
     private static File parentDirectory(File file) {
@@ -2706,17 +2649,6 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             return parent;
         }
         return file.isDirectory() ? file : null;
-    }
-
-    private static boolean isAndroidLauncher() {
-        try {
-            Class<?> bridgeCls = Class
-                .forName(POJAV_CALLBACK_BRIDGE, false, AccountManagerScreen.class.getClassLoader());
-            bridgeCls.getMethod("nativeClipboard", int.class, byte[].class);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
     }
 
     private boolean hasSelectedTextureAccount() {
@@ -2894,7 +2826,8 @@ public class AccountManagerScreen extends ParentAwareModularScreen {
             if (state.selectedAccount.getProfileUuid() != null) {
                 client.getTextureResolver()
                     .invalidate(state.selectedAccount.getProfileUuid());
-                LocalTextureLoader.invalidateOfflineCape(state.selectedAccount.getProfileUuid());
+                if (!BuiltinProviders.isOfflineProvider(state.selectedAccount.getProviderName()))
+                    AnimatedCapeTracker.remove(state.selectedAccount.getProfileUuid());
             }
             loadSkinForAccount(state.selectedAccount);
         }

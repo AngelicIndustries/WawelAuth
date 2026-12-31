@@ -17,7 +17,9 @@ import industries.angelic.angellib.util.drop.DropListener;
 import industries.angelic.angellib.util.drop.WindowDropTarget;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.gui.AccountManagerScreen;
+import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.ServerDropScreen;
+import industries.angelic.wawelauth.client.gui.StandaloneServerDropScreen;
 import industries.angelic.wawelauth.client.gui.TextureDropOverlay;
 
 /**
@@ -40,7 +42,40 @@ public final class WindowDropHandler implements DropListener {
 
     public static void register() {
         WindowDropTarget.register();
-        WindowDropTarget.addListener(new WindowDropHandler());
+        WindowDropTarget.addListener(AccountNavigator.standalone() ? new StandaloneDrops() : new WindowDropHandler());
+    }
+
+    /** The standalone path never queries the ModularUI texture overlay, even when a drag is cancelled. */
+    private static final class StandaloneDrops implements DropListener {
+
+        @Override
+        public void onDragBegin() {
+            if (!isOnServerAddScreen()) return;
+            Minecraft mc = Minecraft.getMinecraft();
+            mc.displayGuiScreen(new StandaloneServerDropScreen(mc.currentScreen));
+        }
+
+        @Override
+        public void onDragText(String text) {
+            if (startsWithServerUri(text)) onDragBegin();
+        }
+
+        @Override
+        public void onDragPositionMainThread(float x, float y) {
+            if (Minecraft.getMinecraft().currentScreen instanceof StandaloneServerDropScreen drop) drop.pulse();
+        }
+
+        @Override
+        public void onDragComplete(WindowDropTarget.DropResult result) {
+            if (!(Minecraft.getMinecraft().currentScreen instanceof StandaloneServerDropScreen drop)) {
+                if (result.getFilePath() != null) AccountNavigator.dropTexture(new java.io.File(result.getFilePath()));
+                return;
+            }
+            String text = result.getText();
+            ServerAddRequest request = startsWithServerUri(text) ? parseServerUri(text) : null;
+            if (request == null || !request.canDisplayAddress()) drop.dismissHint();
+            else drop.confirm(request.name, request.address);
+        }
     }
 
     @Override
@@ -191,6 +226,16 @@ public final class WindowDropHandler implements DropListener {
         ServerAddRequest(String name, String address) {
             this.name = name;
             this.address = address;
+        }
+
+        /** Bound the confirmation's wrapped text to a handshake host and optional port, with no hidden formatting. */
+        boolean canDisplayAddress() {
+            if (address.length() > 255 + 6) return false;
+            for (int i = 0; i < address.length(); i++) {
+                char c = address.charAt(i);
+                if (c == '\u00a7' || Character.isWhitespace(c) || Character.isISOControl(c)) return false;
+            }
+            return true;
         }
     }
 }

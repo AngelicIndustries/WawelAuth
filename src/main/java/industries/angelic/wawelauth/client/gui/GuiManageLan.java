@@ -8,7 +8,6 @@ import net.minecraft.world.WorldSettings;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.wawelclient.lan.LanWorld;
 
 /**
@@ -100,7 +99,7 @@ public class GuiManageLan extends GuiScreen {
                 this.cheats = !this.cheats;
                 LanWorld.setCheatsForNewPlayers(this.cheats);
             }
-            case LAN_ACCESS -> LanAccessScreen.open(LanWorld.worldDirectory());
+            case LAN_ACCESS -> AccountNavigator.openLanAccess(LanWorld.worldDirectory());
             case STOP -> {
                 LanWorld.stop();
                 this.mc.ingameGUI.getChatGUI()

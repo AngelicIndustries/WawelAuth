@@ -14,7 +14,6 @@ import java.util.UUID;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.util.EnumChatFormatting;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.ServerTooltip;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;

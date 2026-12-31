@@ -13,7 +13,6 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.util.EnumChatFormatting;
 
 import cpw.mods.fml.client.FMLClientHandler;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Target;

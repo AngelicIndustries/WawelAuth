@@ -15,8 +15,8 @@ public class AccountNavigatorTest {
 
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-                if (name.startsWith("industries.angelic.wawelauth.") || name.startsWith("com.cleanroommc.modularui."))
-                    throw new ClassNotFoundException(name);
+                if (name.startsWith("industries.angelic.wawelauth.") || name.startsWith("com.cleanroommc.modularui.")
+                    || name.startsWith("industries.angelic.angellib.")) throw new ClassNotFoundException(name);
                 return super.loadClass(name, resolve);
             }
         };
@@ -26,6 +26,21 @@ public class AccountNavigatorTest {
         try (URLClassLoader isolated = new URLClassLoader(new URL[] { classes }, dependencies)) {
             Class.forName(AccountNavigator.class.getName(), true, isolated)
                 .getDeclaredMethods();
+            for (String screen : new String[] { "StandaloneAccountManagerScreen", "StandaloneManagerPreview",
+                "StandaloneTextureScreen", "TextureFileDialogs", "DesktopFilePicker", "StandaloneCapeCreator",
+                "StandaloneCapeColorPicker", "StandaloneCredentials", "StandaloneProxyScreen", "StandaloneLanScreen",
+                "StandaloneConfirmScreen", "VanillaAccountPickerScreen", "VanillaLoginScreen",
+                "VanillaRegistrationScreen", "VanillaAddProviderScreen", "VanillaProviderSettingsScreen",
+                "FactorScreen", "StandaloneServerDropScreen" }) {
+                Class<?> type = Class.forName(
+                    AccountNavigator.class.getPackage()
+                        .getName() + "." + screen,
+                    false,
+                    isolated);
+                type.getDeclaredMethods();
+                type.getDeclaredFields();
+                type.getDeclaredConstructors();
+            }
             Assert.assertThrows(
                 ClassNotFoundException.class,
                 () -> isolated.loadClass("com.cleanroommc.modularui.screen.ModularScreen"));

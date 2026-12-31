@@ -20,7 +20,6 @@ import net.minecraftforge.client.event.GuiScreenEvent;
 import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.LoginPlugin;
 import industries.angelic.wawelauth.client.auth.PluginAction;
 import industries.angelic.wawelauth.client.auth.PluginPrompts;

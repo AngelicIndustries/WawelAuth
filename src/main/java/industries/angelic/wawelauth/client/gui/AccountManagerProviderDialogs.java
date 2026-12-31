@@ -1,6 +1,5 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.Collections;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -17,7 +16,6 @@ import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.auth.ProviderEditor;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.ProviderForms;
-import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
@@ -331,41 +329,8 @@ final class AccountManagerProviderDialogs {
             return unavailableDialog("wawelauth_provider_proxy", "wawelauth.gui.account_manager.provider_gone");
         }
 
-        ProxySettingsDialog.Config cfg = new ProxySettingsDialog.Config();
-        cfg.name = "wawelauth_provider_proxy";
-        cfg.subjectLines = Collections.singletonList(
-            GuiText.key(
-                "wawelauth.gui.account_manager.provider_line",
-                ProviderDisplayName.displayName(provider.getName())));
-        cfg.initialSettings = provider.getProxySettings();
-        if (BuiltinProviders.isOfflineProvider(provider.getName())) {
-            cfg.initialSecondaryText = GuiText.tr("wawelauth.gui.account_manager.proxy_not_supported_offline");
-        }
-        cfg.secondaryStatusKey = "wawelauth.gui.account_manager.proxy_status_provider_api";
-        cfg.secondaryTestingText = GuiText.tr("wawelauth.gui.account_manager.proxy_testing_provider");
-        cfg.showHttpAuthNote = true;
-        cfg.probe = formSettings -> {
-            ProxySettingsDialog.ProbeResult result = new ProxySettingsDialog.ProbeResult();
-            try {
-                ProviderRegistry.ProviderProbeResult probe = client.getProviderRegistry()
-                    .probeProviderConnection(provider.getName(), formSettings);
-                result.proxyOutcome = probe.getProxyStatus()
-                    .getOutcome();
-                result.proxyText = probe.getProxyStatus()
-                    .getMessage();
-                result.secondaryOutcome = probe.getProviderApiStatus()
-                    .getOutcome();
-                result.secondaryText = probe.getProviderApiStatus()
-                    .getMessage();
-            } catch (Exception e) {
-                result.secondaryOutcome = ProviderRegistry.ProbeOutcome.ERROR;
-                result.secondaryText = ProxySettingsDialog.formatThrowableMessage(e);
-            }
-            return result;
-        };
-        cfg.saver = formSettings -> {
-            client.getProviderRegistry()
-                .updateProxySettings(provider.getName(), formSettings);
+        ProxyEditorTarget target = ProxyEditorTarget.provider(client.getProviderRegistry(), provider);
+        Runnable saved = () -> {
             ClientProvider current = state.selectedProvider;
             if (current != null && provider.getName()
                 .equals(current.getName())) {
@@ -375,8 +340,7 @@ final class AccountManagerProviderDialogs {
             }
             invalidateProviderSettingsDialog.run();
         };
-        cfg.onClose = () -> state.pendingProviderProxyName = null;
-        return ProxySettingsDialog.build(cfg);
+        return ProxySettingsDialog.build(target, saved, () -> state.pendingProviderProxyName = null);
     }
 
     private static TextWidget<?> statusText(String[] statusText) {

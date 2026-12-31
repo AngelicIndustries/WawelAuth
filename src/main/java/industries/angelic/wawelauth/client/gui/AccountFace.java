@@ -23,9 +23,16 @@ final class AccountFace {
     static void draw(String displayName, UUID profileUuid, String providerName, int x, int y, int width, int height,
         float alpha) {
         WawelClient client = WawelClient.instance();
+        ClientProvider provider = client == null || profileUuid == null ? null
+            : client.resolveProviderByName(providerName);
+        draw(displayName, profileUuid, provider, x, y, width, height, alpha);
+    }
+
+    static void draw(String displayName, UUID profileUuid, ClientProvider provider, int x, int y, int width, int height,
+        float alpha) {
+        WawelClient client = WawelClient.instance();
         ResourceLocation skin;
         if (client != null && profileUuid != null) {
-            ClientProvider provider = client.resolveProviderByName(providerName);
             skin = client.getTextureResolver()
                 .getSkin(profileUuid, displayName, provider, false);
         } else {

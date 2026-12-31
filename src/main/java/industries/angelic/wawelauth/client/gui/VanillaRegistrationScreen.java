@@ -1,19 +1,20 @@
 package industries.angelic.wawelauth.client.gui;
 
+import java.util.Collections;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import net.minecraft.client.gui.GuiButton;
-import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.util.ResourceLocation;
 
 import org.lwjgl.input.Keyboard;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.ClipboardHelper;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.RegistrationFlow;
+import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
 @SideOnly(Side.CLIENT)
@@ -21,18 +22,19 @@ final class VanillaRegistrationScreen extends VanillaFormScreen {
 
     private static final int REGISTER = 0;
     private static final int CANCEL = 1;
-    private static final int PASSWORD = 2;
-    private static final int CONFIRM = 3;
     private static final int PASTE = 4;
+    private static final ResourceLocation CLIPBOARD = new ResourceLocation(
+        "wawelauth",
+        "textures/gui/clipboard-note.png");
 
     private final RegistrationFlow flow;
     private final BooleanSupplier current;
     private final Consumer<String> result;
     private final String inviteLabel;
-    private GuiTextField username, invite;
+    private StandaloneField username, invite;
     private VanillaSecretField password, confirm;
-    private GuiTextField[] fields;
-    private GuiButton submit, showPassword, showConfirm, paste;
+    private StandaloneField[] fields;
+    private GuiButton submit, paste;
 
     VanillaRegistrationScreen(String provider, AccountActions actions, RegistrationFlow.Service service,
         BooleanSupplier current, Consumer<String> result) {
@@ -57,68 +59,67 @@ final class VanillaRegistrationScreen extends VanillaFormScreen {
         Keyboard.enableRepeatEvents(true);
         buttonList.clear();
         if (fields == null) {
-            username = new GuiTextField(fontRendererObj, 0, 0, 0, 20);
+            username = new StandaloneField(fontRendererObj, GuiText.tr("wawelauth.gui.common.username"));
             username.setMaxStringLength(64);
             username.setFocused(true);
-            password = new VanillaSecretField(fontRendererObj);
-            confirm = new VanillaSecretField(fontRendererObj);
-            invite = new GuiTextField(fontRendererObj, 0, 0, 0, 20);
+            password = new VanillaSecretField(fontRendererObj, GuiText.tr("wawelauth.gui.common.password"));
+            confirm = new VanillaSecretField(
+                fontRendererObj,
+                GuiText.tr("wawelauth.gui.register.hint.confirm_password"));
+            invite = new StandaloneField(fontRendererObj, GuiText.tr(inviteLabel));
             invite.setMaxStringLength(128);
-            fields = new GuiTextField[] { username, password, confirm, invite };
+            fields = new StandaloneField[] { username, password, confirm, invite };
         }
-        layout(224);
-        position(username, top + 30, formWidth);
-        position(password, top + 70, formWidth - 60);
-        position(confirm, top + 110, formWidth - 60);
-        position(invite, top + 150, formWidth - 60);
-        int right = left + formWidth - 56;
-        showPassword = button(PASSWORD, right, password.yPosition, 56, "");
-        showConfirm = button(CONFIRM, right, confirm.yPosition, 56, "");
-        paste = button(PASTE, right, invite.yPosition, 56, GuiText.tr("wawelauth.gui.common.paste"));
-        int half = (formWidth - 4) / 2;
-        submit = button(REGISTER, left, top + 204, half, GuiText.tr("wawelauth.gui.common.register"));
-        button(CANCEL, left + formWidth - half, top + 204, half, GuiText.tr("gui.cancel"));
-        updateButtons();
+        arrange();
     }
 
-    private void updateButtons() {
-        submit.enabled = showPassword.enabled = showConfirm.enabled = paste.enabled = flow.ready();
-        showPassword.displayString = GuiText
-            .tr(password.revealed() ? "wawelauth.gui.login.hide" : "wawelauth.gui.login.show");
-        showConfirm.displayString = GuiText
-            .tr(confirm.revealed() ? "wawelauth.gui.login.hide" : "wawelauth.gui.login.show");
+    @Override
+    void arrange() {
+        form(title("wawelauth.gui.register.title"), 240, 3 * STEP + ROW, 1, true);
+        username.place(left, bodyY, formWidth);
+        password.place(left, bodyY + STEP, formWidth);
+        confirm.place(left, bodyY + STEP * 2, formWidth);
+        invite.place(left, bodyY + STEP * 3, formWidth - GAP - ROW);
+        paste = button(PASTE, left + formWidth - ROW, bodyY + STEP * 3, ROW, "");
+        action(CANCEL, 0, 2, 0, "gui.cancel", ButtonStyle.NORMAL);
+        submit = action(REGISTER, 1, 2, 0, "wawelauth.gui.common.register", ButtonStyle.PRIMARY);
+        submit.enabled = paste.enabled = flow.ready();
     }
 
     @Override
     public void updateScreen() {
-        for (GuiTextField field : fields) field.updateCursorCounter();
+        for (StandaloneField field : fields) field.updateCursorCounter();
     }
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float ticks) {
-        heading("wawelauth.gui.register.title");
-        drawField(username, "wawelauth.gui.common.username");
-        drawField(password, "wawelauth.gui.common.password");
-        drawField(confirm, "wawelauth.gui.register.hint.confirm_password");
-        drawField(invite, inviteLabel);
-        updateButtons();
+        background();
+        for (StandaloneField field : fields) field.draw(mouseX, mouseY);
+        submit.enabled = paste.enabled = flow.ready();
         super.drawScreen(mouseX, mouseY, ticks);
-        drawStatus(178, 2, false, mouseX, mouseY);
+        boolean hover = paste.func_146115_a();
+        PopupFrame.texture(
+            CLIPBOARD,
+            paste.xPosition + 3,
+            paste.yPosition + 3,
+            12,
+            12,
+            hover ? PopupFrame.TEXT_PRIMARY : PopupFrame.TEXT_BUTTON_IDLE);
+        if (hover) drawHoveringText(
+            Collections.singletonList(GuiText.tr("wawelauth.gui.common.paste_clipboard")),
+            mouseX,
+            mouseY,
+            fontRendererObj);
     }
 
-    private void drawField(GuiTextField field, String label) {
-        drawString(fontRendererObj, GuiText.tr(label), left, field.yPosition - 13, 0xAAAAAA);
-        field.drawTextBox();
-    }
-
-    private void focus(GuiTextField next) {
-        for (GuiTextField field : fields) field.setFocused(field == next);
+    private void focus(StandaloneField next) {
+        for (StandaloneField field : fields) field.setFocused(field == next);
     }
 
     @Override
     protected void mouseClicked(int x, int y, int button) {
         if (flow.ready()) {
-            for (GuiTextField field : fields) field.mouseClicked(x, y, button);
+            for (StandaloneField field : fields) field.mouseClicked(x, y, button);
         }
         super.mouseClicked(x, y, button);
     }
@@ -152,11 +153,6 @@ final class VanillaRegistrationScreen extends VanillaFormScreen {
         if (!flow.ready()) return;
         switch (button.id) {
             case REGISTER -> submit();
-            case PASSWORD, CONFIRM -> {
-                VanillaSecretField field = button.id == PASSWORD ? password : confirm;
-                field.reveal(!field.revealed());
-                focus(field);
-            }
             case PASTE -> {
                 invite.setText(RegistrationFlow.inviteFromClipboard(ClipboardHelper.readFromClipboard(), true));
                 focus(invite);

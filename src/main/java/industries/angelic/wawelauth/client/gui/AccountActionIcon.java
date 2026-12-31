@@ -37,6 +37,13 @@ enum AccountActionIcon {
         GL11.glColor4f(1f, 1f, 1f, 1f);
     }
 
+    void draw(Minecraft mc, int x, int y, int color) {
+        mc.getTextureManager()
+            .bindTexture(TEXTURE);
+        draw(x, y, color);
+        GL11.glColor4f(1, 1, 1, 1);
+    }
+
     private void draw(int x, int y, int color) {
         GL11.glColor4ub((byte) (color >> 16), (byte) (color >> 8), (byte) color, (byte) (color >> 24));
         Gui.func_146110_a(x, y, u, 0, SIZE, SIZE, SHEET_WIDTH, SIZE);

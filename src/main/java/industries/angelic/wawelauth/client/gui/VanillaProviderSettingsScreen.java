@@ -3,15 +3,14 @@ package industries.angelic.wawelauth.client.gui;
 import java.util.function.BiConsumer;
 
 import net.minecraft.client.gui.GuiButton;
-import net.minecraft.client.gui.GuiTextField;
 
 import org.lwjgl.input.Keyboard;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.ProviderEditor;
+import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 
 @SideOnly(Side.CLIENT)
 final class VanillaProviderSettingsScreen extends VanillaFormScreen {
@@ -19,7 +18,8 @@ final class VanillaProviderSettingsScreen extends VanillaFormScreen {
     private static final int APPLY = 0, DONE = 1, RESET = 2, DELETE = 3, PROXY = 4, CONFIRM = 5, CANCEL = 6;
     private final ProviderEditor editor;
     private final BiConsumer<String, Boolean> result;
-    private GuiTextField name;
+    private StandaloneField name;
+    private String detail, providerLabel;
     private GuiButton apply, reset, delete, proxy, done;
     private boolean confirming;
 
@@ -32,41 +32,54 @@ final class VanillaProviderSettingsScreen extends VanillaFormScreen {
     @Override
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
-        buttonList.clear();
-        layout(confirming || !editor.editable ? 122 : 194);
-        int half = (formWidth - 4) / 2;
-        int right = left + formWidth - half;
-        if (confirming) {
-            button(CANCEL, left, top + 102, half, GuiText.tr("gui.cancel"));
-            button(CONFIRM, right, top + 102, half, GuiText.tr("wawelauth.gui.common.delete"));
-            return;
+        if (editor.editable && name == null) {
+            name = new StandaloneField(fontRendererObj, GuiText.tr("wawelauth.gui.account_manager.provider_name"));
+            name.setMaxStringLength(32);
+            name.setText(editor.name());
+            name.setFocused(true);
         }
+        arrange();
+    }
+
+    @Override
+    void arrange() {
+        String heading = GuiText.tr("wawelauth.gui.account_manager.provider_settings");
+        providerLabel = editor.editable ? GuiText.tr("wawelauth.gui.account_manager.provider_name")
+            : GuiText.tr("wawelauth.gui.account_manager.provider_line", ProviderDisplayName.displayName(editor.name()));
         if (editor.editable) {
-            if (name == null) {
-                name = new GuiTextField(fontRendererObj, 0, 0, 0, 20);
-                name.setMaxStringLength(32);
-                name.setText(editor.name());
-                name.setFocused(true);
-            }
-            position(name, top + 40, formWidth);
-            apply = button(APPLY, left, top + 101, half, GuiText.tr("wawelauth.gui.account_manager.apply"));
-            reset = button(RESET, right, top + 101, half, GuiText.tr("wawelauth.gui.common.reset"));
-            String remove = GuiText.tr("wawelauth.gui.account_manager.delete_provider");
-            if (fontRendererObj.getStringWidth(remove) > half - 8) remove = GuiText.tr("wawelauth.gui.common.delete");
-            delete = button(DELETE, left, top + 126, half, remove);
+            detail = null;
+            form(heading, 264, 10 + ROW, 2, true);
+            name.place(left, bodyY + 10, formWidth);
+            delete = action(DELETE, 1, 2, 0, "wawelauth.gui.account_manager.delete_provider", ButtonStyle.DANGER);
+            proxy = action(PROXY, 0, 2, 0, "wawelauth.gui.account_manager.proxy_settings", ButtonStyle.NORMAL);
+            apply = action(APPLY, 0, 3, 1, "wawelauth.gui.account_manager.apply", ButtonStyle.PRIMARY);
+            reset = action(RESET, 1, 3, 1, "wawelauth.gui.common.reset", ButtonStyle.NORMAL);
+            done = action(DONE, 2, 3, 1, "gui.done", ButtonStyle.PRIMARY);
+        } else {
+            detail = GuiText.tr("wawelauth.gui.account_manager.provider_builtin_config_note");
+            form(heading, 264, 11 + smallHeight(detail, 264), 1, false);
+            proxy = action(PROXY, 0, 2, 0, "wawelauth.gui.account_manager.proxy_settings", ButtonStyle.NORMAL);
+            done = action(DONE, 1, 2, 0, "gui.done", ButtonStyle.PRIMARY);
         }
-        proxy = button(
-            PROXY,
-            editor.editable ? right : left,
-            top + (editor.editable ? 126 : 77),
-            editor.editable ? half : formWidth,
-            GuiText.tr("wawelauth.gui.account_manager.proxy_settings"));
-        done = button(DONE, left, top + (editor.editable ? 174 : 102), formWidth, GuiText.tr("gui.done"));
         updateButtons();
+        if (confirming) {
+            detail = GuiText.tr("wawelauth.gui.account_manager.delete_provider_warning");
+            int x = left, y = bodyY - 1;
+            confirmation(
+                GuiText.tr("wawelauth.gui.account_manager.delete_provider_title", editor.name()),
+                240,
+                detail,
+                () -> {
+                    fontRendererObj.drawString(providerLabel, x, y, PopupFrame.TEXT_SECONDARY);
+                    name.draw(-1, -1);
+                });
+            action(CANCEL, 0, 2, 0, "gui.cancel", ButtonStyle.NORMAL);
+            action(CONFIRM, 1, 2, 0, "wawelauth.gui.common.delete", ButtonStyle.DANGER);
+        }
     }
 
     private void updateButtons() {
-        if (!editor.editable || confirming) return;
+        if (!editor.editable) return;
         boolean dirty = editor.dirty(name.getText());
         apply.enabled = reset.enabled = dirty;
         delete.enabled = proxy.enabled = done.enabled = !dirty;
@@ -79,42 +92,19 @@ final class VanillaProviderSettingsScreen extends VanillaFormScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float ticks) {
-        if (confirming) {
-            confirmationHeading("wawelauth.gui.account_manager.delete_provider_title", editor.name());
-            fontRendererObj.drawSplitString(
-                GuiText.tr("wawelauth.gui.account_manager.delete_provider_warning"),
+        background();
+        if (confirming) smallText(detail, bodyY + 1.5f);
+        else {
+            fontRendererObj.drawString(
+                GuiText.ellipsizeToPixelWidth(providerLabel, formWidth),
                 left,
-                top + 30,
-                formWidth,
-                0xFF5555);
-        } else {
-            heading("wawelauth.gui.account_manager.provider_settings");
-            if (editor.editable) {
-                drawString(
-                    fontRendererObj,
-                    GuiText.tr("wawelauth.gui.account_manager.provider_name"),
-                    left,
-                    top + 27,
-                    0xAAAAAA);
-                name.drawTextBox();
-            } else {
-                drawCenteredString(
-                    fontRendererObj,
-                    GuiText.ellipsizeToPixelWidth(ProviderDisplayName.displayName(editor.name()), formWidth),
-                    width / 2,
-                    top + 20,
-                    0xFFFFFF);
-                fontRendererObj.drawSplitString(
-                    GuiText.tr("wawelauth.gui.account_manager.provider_managed_locked"),
-                    left,
-                    top + 40,
-                    formWidth,
-                    0xAAAAAA);
-            }
+                bodyY - 1,
+                PopupFrame.TEXT_SECONDARY);
+            if (editor.editable) name.draw(mouseX, mouseY);
+            else smallText(detail, bodyY + 12.5f);
         }
         updateButtons();
         super.drawScreen(mouseX, mouseY, ticks);
-        if (editor.editable) drawStatus(69, 2, false, mouseX, mouseY);
     }
 
     @Override
@@ -155,8 +145,8 @@ final class VanillaProviderSettingsScreen extends VanillaFormScreen {
     private void reset() {
         name.setText(editor.name());
         name.setFocused(true);
-        status = "";
-        updateButtons();
+        text("", Tone.PROGRESS);
+        arrange();
     }
 
     @Override

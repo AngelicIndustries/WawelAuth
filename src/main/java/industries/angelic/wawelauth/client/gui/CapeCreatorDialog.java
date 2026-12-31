@@ -31,7 +31,6 @@ import com.cleanroommc.modularui.widgets.layout.Row;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.FileUtil;
 import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.capecreator.CapeCreator;
@@ -89,7 +88,6 @@ final class CapeCreatorDialog {
     private static final int SIZE_LABEL_WIDTH = 50;
     private static final int SECONDARY_TEXT = 0xFFA8A8A8;
     private static final int BOX_SIZE = 9;
-    private static final String[] IMAGE_EXTENSIONS = { "gif", "png", "jpg", "jpeg" };
 
     private final Host host;
     private final CapeCreator creator = new CapeCreator();
@@ -507,7 +505,7 @@ final class CapeCreatorDialog {
     // -- Files --
 
     private void chooseImage() {
-        pick("wawelauth.gui.cape_creator.pick_image", IMAGE_EXTENSIONS, file -> {
+        pick("wawelauth.gui.cape_creator.pick_image", false, file -> {
             CapeSource source = CapeCreator.loadImage(file);
             onClientThread(() -> {
                 creator.setImage(source, file.getName());
@@ -520,7 +518,7 @@ final class CapeCreatorDialog {
     }
 
     private void chooseBackground() {
-        pick("wawelauth.gui.cape_creator.pick_background", new String[] { "png" }, file -> {
+        pick("wawelauth.gui.cape_creator.pick_background", true, file -> {
             java.awt.image.BufferedImage background = CapeCreator.loadBackground(file);
             onClientThread(() -> {
                 creator.setBackground(background, file.getName());
@@ -534,12 +532,12 @@ final class CapeCreatorDialog {
         void run(File file) throws IOException;
     }
 
-    private void pick(String titleKey, String[] extensions, FileTask then) {
+    private void pick(String titleKey, boolean background, FileTask then) {
         String title = GuiText.tr(titleKey);
-        File directory = lastDirectory != null ? lastDirectory : FileUtil.getDefaultFileSelectionDirectory();
+        File directory = lastDirectory != null ? lastDirectory : TextureFileDialogs.getDefaultFileSelectionDirectory();
         Thread thread = new Thread(() -> {
-            FileUtil.FilePickerResult result = FileUtil.pickFile(title, directory, extensions);
-            if (result.getStatus() != FileUtil.FilePickerResult.Status.SELECTED || result.getFile() == null) {
+            TextureFileDialogs.FilePickerResult result = TextureFileDialogs.pickArtwork(title, directory, background);
+            if (result.getStatus() != TextureFileDialogs.FilePickerResult.Status.SELECTED || result.getFile() == null) {
                 reportPicker(result);
                 return;
             }
@@ -557,9 +555,9 @@ final class CapeCreatorDialog {
         thread.start();
     }
 
-    private void reportPicker(FileUtil.FilePickerResult result) {
-        if (result.getStatus() == FileUtil.FilePickerResult.Status.UNAVAILABLE
-            || result.getStatus() == FileUtil.FilePickerResult.Status.ERROR) {
+    private void reportPicker(TextureFileDialogs.FilePickerResult result) {
+        if (result.getStatus() == TextureFileDialogs.FilePickerResult.Status.UNAVAILABLE
+            || result.getStatus() == TextureFileDialogs.FilePickerResult.Status.ERROR) {
             String message = result.getMessage();
             onClientThread(() -> status = message != null ? message : "");
         }
@@ -571,12 +569,12 @@ final class CapeCreatorDialog {
         CapeExport.Format format = saveFormat;
         String extension = creator.isAnimated() && format == CapeExport.Format.GIF ? "gif" : "png";
         String title = GuiText.tr("wawelauth.gui.cape_creator.save_title");
-        File directory = lastDirectory != null ? lastDirectory : FileUtil.getDefaultFileSelectionDirectory();
+        File directory = lastDirectory != null ? lastDirectory : TextureFileDialogs.getDefaultFileSelectionDirectory();
         busy = true;
         Thread thread = new Thread(() -> {
-            FileUtil.FilePickerResult result = FileUtil
+            TextureFileDialogs.FilePickerResult result = TextureFileDialogs
                 .pickSaveFile(title, directory, base + "-cape." + extension, extension);
-            if (result.getStatus() != FileUtil.FilePickerResult.Status.SELECTED || result.getFile() == null) {
+            if (result.getStatus() != TextureFileDialogs.FilePickerResult.Status.SELECTED || result.getFile() == null) {
                 onClientThread(() -> busy = false);
                 reportPicker(result);
                 return;
@@ -585,7 +583,7 @@ final class CapeCreatorDialog {
             lastDirectory = file.getParentFile();
             try {
                 CapeExport export = snapshot.export(this::reportProgress, format);
-                FileUtil.writeFileBytes(file, export.getData());
+                Files.write(file.toPath(), export.getData());
                 onClientThread(() -> {
                     busy = false;
                     status = GuiText.tr("wawelauth.gui.cape_creator.saved", file.getAbsolutePath(), size(export));

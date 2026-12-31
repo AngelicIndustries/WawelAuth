@@ -1,9 +1,12 @@
 package industries.angelic.wawelauth.client.gui;
 
+import java.io.File;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
 
+import cpw.mods.fml.common.Loader;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.ProviderForms;
@@ -18,12 +21,45 @@ public final class AccountNavigator {
 
     private AccountNavigator() {}
 
+    static boolean classicAvailable() {
+        return Loader.isModLoaded("modularui2");
+    }
+
+    public static boolean standalone() {
+        return Boolean.getBoolean("wawelauth.standaloneGui") || !classicAvailable();
+    }
+
+    private static boolean independentPicker() {
+        return standalone() || Boolean.getBoolean("wawelauth.vanillaPicker");
+    }
+
+    public static void dropTexture(File image) {
+        GuiScreen screen = Minecraft.getMinecraft().currentScreen;
+        if (screen instanceof StandaloneAccountManagerScreen manager) manager.openTextures(image);
+        else if (screen instanceof StandaloneTextureScreen editor) editor.offer(image);
+    }
+
+    public static void registerScreens() {
+        if (classicAvailable()) ModularAccountScreens.register();
+    }
+
     public static void openAccounts() {
         openForProvider(null, -1L);
     }
 
     public static void openForProvider(String providerName, long accountId) {
-        ModularAccountScreens.manager(providerName, accountId, null);
+        if (standalone()) {
+            Minecraft mc = Minecraft.getMinecraft();
+            mc.displayGuiScreen(new StandaloneAccountManagerScreen(mc.currentScreen, providerName, accountId));
+        } else {
+            ModularAccountScreens.manager(providerName, accountId, null);
+        }
+    }
+
+    static void openClassicManager(GuiScreen parent, String providerName, long accountId) {
+        Minecraft.getMinecraft()
+            .displayGuiScreen(parent);
+        if (classicAvailable()) ModularAccountScreens.manager(providerName, accountId, null);
     }
 
     /** ClientGUI captures the current screen as parent. Restore the manager's caller before reopening it. */
@@ -38,7 +74,7 @@ public final class AccountNavigator {
     /** A null subject opens Add. Settings may belong to a row other than the selected account. */
     static boolean openProviderForm(GuiScreen parent, ClientProvider subject, String selected, long accountId) {
         WawelClient client = WawelClient.instance();
-        if (!Boolean.getBoolean("wawelauth.vanillaPicker") || client == null) return false;
+        if (!independentPicker() || client == null) return false;
         Minecraft mc = Minecraft.getMinecraft();
         ProviderForms forms = new ProviderForms(client.getProviderRegistry());
         if (subject == null) {
@@ -51,11 +87,16 @@ public final class AccountNavigator {
             boolean editingSelected = subject.getName()
                 .equals(selected);
             mc.displayGuiScreen(new VanillaProviderSettingsScreen(forms.edit(subject), (name, proxy) -> {
-                mc.displayGuiScreen(parent);
-                ModularAccountScreens.manager(
-                    editingSelected ? name : selected,
-                    editingSelected && name == null ? -1L : accountId,
-                    proxy ? name : null);
+                String next = editingSelected ? name : selected;
+                long id = editingSelected && name == null ? -1L : accountId;
+                if (standalone()) {
+                    Runnable back = returnToManager(parent, next, id);
+                    if (proxy && name != null) mc.displayGuiScreen(StandaloneProxyScreen.provider(name, back));
+                    else back.run();
+                } else {
+                    mc.displayGuiScreen(parent);
+                    ModularAccountScreens.manager(next, id, proxy ? name : null);
+                }
             }));
         }
         return true;
@@ -111,8 +152,7 @@ public final class AccountNavigator {
     }
 
     private static void showPicker(PickerTarget target, String status) {
-        if (Boolean.getBoolean("wawelauth.vanillaPicker")
-            && (target.server != null || target.picker.target.isWorld())) {
+        if (independentPicker() && (target.server != null || target.picker.target.isWorld())) {
             Minecraft mc = Minecraft.getMinecraft();
             mc.displayGuiScreen(new VanillaAccountPickerScreen(mc.currentScreen, target, status));
         } else {
@@ -167,11 +207,41 @@ public final class AccountNavigator {
     }
 
     static void openDialog(PickerTarget target, PickerTarget.Dialog dialog) {
-        ModularAccountScreens.picker(target.refresh(), null, dialog);
+        if (!standalone()) {
+            ModularAccountScreens.picker(target.refresh(), null, dialog);
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        GuiScreen parent = mc.currentScreen instanceof VanillaAccountPickerScreen picker ? picker.parentScreen()
+            : mc.currentScreen;
+        Runnable back = () -> mc.displayGuiScreen(new VanillaAccountPickerScreen(parent, target.refresh(), null));
+        if (dialog == PickerTarget.Dialog.PROXY && target.server != null) {
+            mc.displayGuiScreen(StandaloneProxyScreen.server(target.server, back));
+        } else if (dialog == PickerTarget.Dialog.LAN && target.worldDirectory != null) {
+            mc.displayGuiScreen(new StandaloneLanScreen(target.worldDirectory, back));
+        } else {
+            back.run();
+        }
+    }
+
+    public static void openLanAccess(File directory) {
+        if (directory == null) return;
+        if (standalone()) {
+            Minecraft mc = Minecraft.getMinecraft();
+            GuiScreen parent = mc.currentScreen;
+            mc.displayGuiScreen(new StandaloneLanScreen(directory, () -> mc.displayGuiScreen(parent)));
+        } else {
+            ModularAccountScreens.lan(directory);
+        }
     }
 
     public static void confirmProviderRemoval(GuiScreen parent, String provider, String title, String subtitle,
         String hint) {
-        ModularAccountScreens.confirmRemoval(parent, provider, title, subtitle, hint);
+        if (standalone()) {
+            Minecraft.getMinecraft()
+                .displayGuiScreen(StandaloneConfirmScreen.removeProvider(parent, provider, title, subtitle, hint));
+        } else {
+            ModularAccountScreens.confirmRemoval(parent, provider, title, subtitle, hint);
+        }
     }
 }

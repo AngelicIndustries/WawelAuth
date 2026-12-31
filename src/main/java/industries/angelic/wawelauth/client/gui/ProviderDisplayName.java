@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.client.gui;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 
 @SideOnly(Side.CLIENT)

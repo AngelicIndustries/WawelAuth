@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.client.gui;
 
 import net.minecraft.client.gui.GuiScreen;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 
 /** In-game plugin prompts keep ticking on the current play connection. */

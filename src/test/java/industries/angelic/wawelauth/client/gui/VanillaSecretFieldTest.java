@@ -41,6 +41,28 @@ public class VanillaSecretFieldTest {
     }
 
     @Test
+    public void eyeTracksResizedFieldWithoutMovingTheSelection() {
+        field.place(10, 20, 120);
+        field.setText("abc");
+        field.setSelectionPos(1);
+        field.mouseClicked(130, 21, 0);
+        Assert.assertFalse(field.revealed());
+        field.mouseClicked(129, 21, 0);
+        Assert.assertTrue(field.revealed());
+        Assert.assertTrue(field.isFocused());
+        Assert.assertEquals("bc", field.getSelectedText());
+
+        field.place(20, 30, 90);
+        field.mouseClicked(129, 21, 0);
+        Assert.assertTrue(field.revealed());
+        field.mouseClicked(109, 31, 0);
+        Assert.assertFalse(field.revealed());
+        Assert.assertEquals("**", field.getSelectedText());
+        field.showControl(false);
+        Assert.assertFalse(field.overControl(109, 31));
+    }
+
+    @Test
     public void clearingResetsVisibilityForTheNextQuestion() {
         field.reveal(true);
         field.writeText("one");

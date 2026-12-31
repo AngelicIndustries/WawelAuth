@@ -10,7 +10,6 @@ import org.lwjgl.input.Keyboard;
 
 import com.google.zxing.common.BitMatrix;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.ClipboardHelper;
 import industries.angelic.wawelauth.client.auth.LimboAuthSetup;
 import industries.angelic.wawelauth.client.auth.LimboAuthSetup.Action;

@@ -1,6 +1,5 @@
 package industries.angelic.wawelauth.client.gui;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 
 public final class StatusColors {

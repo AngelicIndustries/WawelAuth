@@ -1,8 +1,8 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 
@@ -24,66 +24,22 @@ import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxyType;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 
-/**
- * Shared proxy settings dialog used by both the provider proxy dialog
- * (account manager) and the server connection proxy dialog (server picker).
- * Callers supply the subject lines, the async probe, and the save action.
- */
+/** ModularUI renderer for provider and server proxy settings. */
 @SideOnly(Side.CLIENT)
 final class ProxySettingsDialog {
 
-    private static final int STATUS_NEUTRAL_COLOR = 0xFFAAAAAA;
-
-    interface SettingsFinisher {
-
-        ProviderProxySettings finish(ProviderProxySettings formSettings) throws Exception;
-    }
-
-    interface Probe {
-
-        ProbeResult run(ProviderProxySettings formSettings);
-    }
-
-    interface Saver {
-
-        void save(ProviderProxySettings formSettings) throws Exception;
-    }
-
-    static final class ProbeResult {
-
-        ProviderRegistry.ProbeOutcome proxyOutcome = ProviderRegistry.ProbeOutcome.NEUTRAL;
-        String proxyText = notTested();
-        ProviderRegistry.ProbeOutcome secondaryOutcome = ProviderRegistry.ProbeOutcome.NEUTRAL;
-        String secondaryText = notTested();
-    }
-
-    static final class Config {
-
-        String name;
-        List<IKey> subjectLines;
-        ProviderProxySettings initialSettings;
-        String initialSecondaryText = notTested();
-        String secondaryStatusKey;
-        String secondaryTestingText;
-        boolean showHttpAuthNote;
-        SettingsFinisher finisher = formSettings -> formSettings;
-        Probe probe;
-        Saver saver;
-        Runnable onClose = () -> {};
-    }
-
     private ProxySettingsDialog() {}
 
-    static Dialog<Boolean> build(Config cfg) {
-        Dialog<Boolean> dialog = new Dialog<>(cfg.name);
+    static Dialog<Boolean> build(ProxyEditorTarget target, Runnable onSaved, Runnable onClose) {
+        Dialog<Boolean> dialog = new Dialog<>(target.provider ? "wawelauth_provider_proxy" : "wawelauth_server_proxy");
         dialog.setCloseOnOutOfBoundsClick(false);
 
-        final ProviderProxySettings[] persistedSettings = { copySettings(cfg.initialSettings) };
-        final boolean[] proxyEnabled = { persistedSettings[0].isEnabled() };
-        final ProviderProxyType[] proxyType = { persistedSettings[0].getType() };
-        final String[] proxyStatusText = { notTested() };
+        final ProxyEditor[] persistedSettings = { target.initial };
+        final boolean[] proxyEnabled = { persistedSettings[0].enabled };
+        final ProviderProxyType[] proxyType = { persistedSettings[0].type };
+        final String[] proxyStatusText = { ProxyEditorTarget.notTested() };
         final ProviderRegistry.ProbeOutcome[] proxyStatusOutcome = { ProviderRegistry.ProbeOutcome.NEUTRAL };
-        final String[] secondaryStatusText = { cfg.initialSecondaryText };
+        final String[] secondaryStatusText = { target.secondaryIdle };
         final ProviderRegistry.ProbeOutcome[] secondaryStatusOutcome = { ProviderRegistry.ProbeOutcome.NEUTRAL };
         final boolean[] busy = { false };
 
@@ -115,29 +71,32 @@ final class ProxySettingsDialog {
             .height(18)
             .setMaxLength(128);
 
-        writeSettingsToForm(
-            persistedSettings[0],
-            proxyEnabled,
-            proxyType,
-            hostField,
-            portField,
-            usernameField,
-            passwordField);
-
-        Runnable resetProbeStatus = () -> {
-            proxyStatusText[0] = notTested();
-            proxyStatusOutcome[0] = ProviderRegistry.ProbeOutcome.NEUTRAL;
-            secondaryStatusText[0] = cfg.initialSecondaryText;
-            secondaryStatusOutcome[0] = ProviderRegistry.ProbeOutcome.NEUTRAL;
+        Runnable restore = () -> {
+            ProxyEditor saved = persistedSettings[0];
+            proxyEnabled[0] = saved.enabled;
+            proxyType[0] = saved.type;
+            hostField.setText(saved.host);
+            portField.setText(saved.port);
+            usernameField.setText(saved.username);
+            passwordField.setText(saved.password);
         };
-        BooleanSupplier dirty = () -> isProxyFormDirty(
-            persistedSettings[0],
+        restore.run();
+        Supplier<ProxyEditor> draft = () -> new ProxyEditor(
             proxyEnabled[0],
             proxyType[0],
-            hostField,
-            portField,
-            usernameField,
-            passwordField);
+            hostField.getText(),
+            portField.getText(),
+            usernameField.getText(),
+            passwordField.getText());
+
+        Runnable resetProbeStatus = () -> {
+            proxyStatusText[0] = ProxyEditorTarget.notTested();
+            proxyStatusOutcome[0] = ProviderRegistry.ProbeOutcome.NEUTRAL;
+            secondaryStatusText[0] = target.secondaryIdle;
+            secondaryStatusOutcome[0] = ProviderRegistry.ProbeOutcome.NEUTRAL;
+        };
+        BooleanSupplier dirty = () -> draft.get()
+            .differsFrom(persistedSettings[0]);
 
         ButtonWidget<?> enabledBtn = new ButtonWidget<>();
         enabledBtn.onMousePressed(btn -> {
@@ -168,31 +127,23 @@ final class ProxySettingsDialog {
             .onMousePressed(btn -> {
                 if (busy[0]) return true;
                 try {
-                    ProviderProxySettings formSettings = cfg.finisher.finish(
-                        readSettingsFromForm(
-                            proxyEnabled[0],
-                            true,
-                            proxyType[0],
-                            hostField,
-                            portField,
-                            usernameField,
-                            passwordField));
+                    ProviderProxySettings formSettings = target.settings(draft.get(), true);
                     busy[0] = true;
                     proxyStatusOutcome[0] = ProviderRegistry.ProbeOutcome.NEUTRAL;
                     secondaryStatusOutcome[0] = ProviderRegistry.ProbeOutcome.NEUTRAL;
                     proxyStatusText[0] = GuiText.tr("wawelauth.gui.account_manager.proxy_testing_proxy");
-                    secondaryStatusText[0] = cfg.secondaryTestingText;
+                    secondaryStatusText[0] = target.testing;
 
-                    CompletableFuture.supplyAsync(() -> cfg.probe.run(formSettings))
+                    CompletableFuture.supplyAsync(() -> target.probe(formSettings))
                         .whenComplete(
                             (probeResult, err) -> Minecraft.getMinecraft()
                                 .func_152344_a(() -> {
                                     busy[0] = false;
                                     if (err != null) {
                                         proxyStatusOutcome[0] = ProviderRegistry.ProbeOutcome.ERROR;
-                                        proxyStatusText[0] = formatThrowableMessage(err);
+                                        proxyStatusText[0] = ProxyEditorTarget.message(err);
                                         secondaryStatusOutcome[0] = ProviderRegistry.ProbeOutcome.NEUTRAL;
-                                        secondaryStatusText[0] = notTested();
+                                        secondaryStatusText[0] = ProxyEditorTarget.notTested();
                                         return;
                                     }
                                     proxyStatusOutcome[0] = probeResult.proxyOutcome;
@@ -202,9 +153,9 @@ final class ProxySettingsDialog {
                                 }));
                 } catch (Exception e) {
                     proxyStatusOutcome[0] = ProviderRegistry.ProbeOutcome.ERROR;
-                    proxyStatusText[0] = formatThrowableMessage(e);
+                    proxyStatusText[0] = ProxyEditorTarget.message(e);
                     secondaryStatusOutcome[0] = ProviderRegistry.ProbeOutcome.NEUTRAL;
-                    secondaryStatusText[0] = notTested();
+                    secondaryStatusText[0] = ProxyEditorTarget.notTested();
                 }
                 return true;
             });
@@ -217,28 +168,14 @@ final class ProxySettingsDialog {
         applyBtn.onMousePressed(btn -> {
             if (!dirty.getAsBoolean() || busy[0]) return false;
             try {
-                ProviderProxySettings formSettings = cfg.finisher.finish(
-                    readSettingsFromForm(
-                        proxyEnabled[0],
-                        false,
-                        proxyType[0],
-                        hostField,
-                        portField,
-                        usernameField,
-                        passwordField));
-                cfg.saver.save(formSettings);
-                persistedSettings[0] = copySettings(formSettings);
-                writeSettingsToForm(
-                    persistedSettings[0],
-                    proxyEnabled,
-                    proxyType,
-                    hostField,
-                    portField,
-                    usernameField,
-                    passwordField);
+                ProviderProxySettings formSettings = target.settings(draft.get(), false);
+                target.save(formSettings);
+                onSaved.run();
+                persistedSettings[0] = ProxyEditor.from(formSettings);
+                restore.run();
             } catch (Exception e) {
                 proxyStatusOutcome[0] = ProviderRegistry.ProbeOutcome.ERROR;
-                proxyStatusText[0] = formatThrowableMessage(e);
+                proxyStatusText[0] = ProxyEditorTarget.message(e);
             }
             return true;
         });
@@ -248,14 +185,7 @@ final class ProxySettingsDialog {
         ButtonWidget<?> resetBtn = new ButtonWidget<>();
         resetBtn.onMousePressed(btn -> {
             if (!dirty.getAsBoolean() || busy[0]) return false;
-            writeSettingsToForm(
-                persistedSettings[0],
-                proxyEnabled,
-                proxyType,
-                hostField,
-                portField,
-                usernameField,
-                passwordField);
+            restore.run();
             resetProbeStatus.run();
             return true;
         });
@@ -264,7 +194,7 @@ final class ProxySettingsDialog {
         ButtonWidget<?> doneBtn = new ButtonWidget<>();
         doneBtn.onMousePressed(btn -> {
             if (dirty.getAsBoolean()) return false;
-            cfg.onClose.run();
+            onClose.run();
             dialog.closeIfOpen();
             return true;
         });
@@ -275,9 +205,9 @@ final class ProxySettingsDialog {
             new TextWidget<>(GuiText.key("wawelauth.gui.account_manager.proxy_settings")).widthRel(1.0f)
                 .height(14)
                 .color(WawelAuthStyle.THEME_LIGHTER));
-        for (IKey subjectLine : cfg.subjectLines) {
+        for (String subjectLine : target.subjectLines) {
             content.child(
-                new TextWidget<>(subjectLine).color(WawelAuthStyle.TEXT_SECONDARY)
+                new TextWidget<>(IKey.str(subjectLine)).color(WawelAuthStyle.TEXT_SECONDARY)
                     .scale(0.8f)
                     .widthRel(1.0f)
                     .height(10));
@@ -295,7 +225,7 @@ final class ProxySettingsDialog {
             .child(usernameField)
             .child(WawelAuthStyle.formGap())
             .child(passwordField);
-        if (cfg.showHttpAuthNote) {
+        if (target.provider) {
             content.child(
                 new TextWidget<>(
                     IKey.dynamic(() -> unsupportedHttpProxyAuthNote(proxyType[0], usernameField, passwordField)))
@@ -314,7 +244,7 @@ final class ProxySettingsDialog {
                     .height(12))
             .child(new Widget<>().size(1, 3))
             .child(
-                new TextWidget<>(IKey.dynamic(() -> GuiText.tr(cfg.secondaryStatusKey, secondaryStatusText[0])))
+                new TextWidget<>(IKey.dynamic(() -> GuiText.tr(target.secondaryStatusKey, secondaryStatusText[0])))
                     .color(() -> probeOutcomeColor(secondaryStatusOutcome[0]))
                     .widthRel(1.0f)
                     .height(12))
@@ -342,175 +272,6 @@ final class ProxySettingsDialog {
         return dialog;
     }
 
-    static String notTested() {
-        return GuiText.tr("wawelauth.gui.account_manager.proxy_status_not_tested");
-    }
-
-    static String formatThrowableMessage(Throwable throwable) {
-        String fallback = null;
-        Throwable current = throwable;
-        while (current != null) {
-            String message = StringUtil.trimToNull(current.getMessage());
-            boolean wrapper = current instanceof java.util.concurrent.CompletionException
-                || current instanceof java.util.concurrent.ExecutionException
-                || current.getClass() == RuntimeException.class;
-            if (message != null) {
-                if (!wrapper) {
-                    return message;
-                }
-                if (fallback == null) {
-                    fallback = message;
-                }
-            }
-            if (current.getCause() == null || current.getCause() == current) {
-                break;
-            }
-            current = current.getCause();
-        }
-        return fallback != null ? fallback : (throwable != null ? throwable.toString() : "");
-    }
-
-    private static ProviderProxySettings copySettings(ProviderProxySettings source) {
-        ProviderProxySettings copy = new ProviderProxySettings();
-        if (source == null) {
-            return copy;
-        }
-        copy.setEnabled(source.isEnabled());
-        copy.setType(source.getType());
-        copy.setHost(StringUtil.trimToNull(source.getHost()));
-        copy.setPort(source.getPort());
-        copy.setUsername(StringUtil.trimToNull(source.getUsername()));
-        copy.setPassword(StringUtil.trimToNull(source.getPassword()));
-        return copy;
-    }
-
-    private static void writeSettingsToForm(ProviderProxySettings settings, boolean[] proxyEnabled,
-        ProviderProxyType[] proxyType, TextFieldWidget hostField, TextFieldWidget portField,
-        TextFieldWidget usernameField, PasswordInputWidget passwordField) {
-        ProviderProxySettings safeSettings = settings != null ? settings : new ProviderProxySettings();
-        proxyEnabled[0] = safeSettings.isEnabled();
-        proxyType[0] = safeSettings.getType();
-        hostField.setText(textOrEmpty(safeSettings.getHost()));
-        portField.setText(safeSettings.getPort() != null ? String.valueOf(safeSettings.getPort()) : "");
-        usernameField.setText(textOrEmpty(safeSettings.getUsername()));
-        passwordField.setText(textOrEmpty(safeSettings.getPassword()));
-    }
-
-    private static boolean isProxyFormDirty(ProviderProxySettings settings, boolean proxyEnabled,
-        ProviderProxyType proxyType, TextFieldWidget hostField, TextFieldWidget portField,
-        TextFieldWidget usernameField, PasswordInputWidget passwordField) {
-        ProviderProxySettings safeSettings = settings != null ? settings : new ProviderProxySettings();
-        return proxyEnabled != safeSettings.isEnabled() || proxyType != safeSettings.getType()
-            || !fieldText(hostField).equals(textOrEmpty(safeSettings.getHost()))
-            || !fieldText(portField)
-                .equals(safeSettings.getPort() != null ? String.valueOf(safeSettings.getPort()) : "")
-            || !fieldText(usernameField).equals(textOrEmpty(safeSettings.getUsername()))
-            || !passwordText(passwordField).equals(textOrEmpty(safeSettings.getPassword()));
-    }
-
-    private static String fieldText(TextFieldWidget field) {
-        return textOrEmpty(field.getText());
-    }
-
-    private static String passwordText(PasswordInputWidget field) {
-        return textOrEmpty(field.getText());
-    }
-
-    private static String textOrEmpty(String text) {
-        String trimmed = StringUtil.trimToNull(text);
-        return trimmed != null ? trimmed : "";
-    }
-
-    private static ProviderProxySettings readSettingsFromForm(boolean proxyEnabled, boolean ignoreEnabledToggle,
-        ProviderProxyType proxyType, TextFieldWidget hostField, TextFieldWidget portField,
-        TextFieldWidget usernameField, PasswordInputWidget passwordField) {
-        ProviderProxySettings settings = new ProviderProxySettings();
-        settings.setType(proxyType);
-
-        ParsedProxyEndpoint endpoint = parseProxyEndpoint(
-            StringUtil.trimToNull(hostField.getText()),
-            StringUtil.trimToNull(portField.getText()));
-        settings.setHost(endpoint.host);
-        if (endpoint.port != null) {
-            settings.setPort(endpoint.port);
-        }
-
-        String username = StringUtil.trimToNull(usernameField.getText());
-        String password = StringUtil.trimToNull(passwordField.getText());
-        settings.setUsername(username);
-        settings.setPassword(password);
-        settings.setEnabled(
-            ignoreEnabledToggle ? endpoint.host != null || endpoint.port != null || username != null || password != null
-                : proxyEnabled);
-        return settings;
-    }
-
-    private static ParsedProxyEndpoint parseProxyEndpoint(String rawHost, String rawPort) {
-        String host = rawHost;
-        Integer explicitPort = parseProxyPort(rawPort);
-
-        ParsedProxyEndpoint embedded = parseEmbeddedProxyEndpoint(host);
-        host = embedded.host;
-
-        ParsedProxyEndpoint resolved = new ParsedProxyEndpoint();
-        resolved.host = host;
-        resolved.port = explicitPort != null ? explicitPort : embedded.port;
-        return resolved;
-    }
-
-    private static ParsedProxyEndpoint parseEmbeddedProxyEndpoint(String rawHost) {
-        ParsedProxyEndpoint result = new ParsedProxyEndpoint();
-        result.host = rawHost;
-        result.port = null;
-
-        if (rawHost == null) {
-            return result;
-        }
-
-        if (rawHost.startsWith("[")) {
-            int endBracket = rawHost.indexOf(']');
-            if (endBracket > 0) {
-                String hostPart = rawHost.substring(1, endBracket);
-                if (endBracket + 1 < rawHost.length() && rawHost.charAt(endBracket + 1) == ':') {
-                    result.host = hostPart;
-                    result.port = parseProxyPort(rawHost.substring(endBracket + 2));
-                    return result;
-                }
-                if (endBracket == rawHost.length() - 1) {
-                    result.host = hostPart;
-                }
-            }
-            return result;
-        }
-
-        int firstColon = rawHost.indexOf(':');
-        int lastColon = rawHost.lastIndexOf(':');
-        if (firstColon > 0 && firstColon == lastColon) {
-            String hostPart = StringUtil.trimToNull(rawHost.substring(0, lastColon));
-            String portPart = StringUtil.trimToNull(rawHost.substring(lastColon + 1));
-            if (hostPart != null && portPart != null) {
-                result.host = hostPart;
-                result.port = parseProxyPort(portPart);
-            }
-        }
-        return result;
-    }
-
-    private static Integer parseProxyPort(String portText) {
-        if (portText == null) {
-            return null;
-        }
-        try {
-            int port = Integer.parseInt(portText.trim());
-            if (port < 1 || port > 65535) {
-                throw new IllegalArgumentException("Proxy port must be between 1 and 65535.");
-            }
-            return Integer.valueOf(port);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(GuiText.tr("wawelauth.gui.account_manager.proxy_port_invalid"));
-        }
-    }
-
     private static int probeOutcomeColor(ProviderRegistry.ProbeOutcome outcome) {
         if (outcome == ProviderRegistry.ProbeOutcome.SUCCESS) {
             return 0xFF55FF55;
@@ -518,7 +279,7 @@ final class ProxySettingsDialog {
         if (outcome == ProviderRegistry.ProbeOutcome.ERROR) {
             return 0xFFFF5555;
         }
-        return STATUS_NEUTRAL_COLOR;
+        return PopupFrame.TEXT_SECONDARY;
     }
 
     private static String unsupportedHttpProxyAuthNote(ProviderProxyType proxyType, TextFieldWidget usernameField,
@@ -531,11 +292,5 @@ final class ProxySettingsDialog {
             return "";
         }
         return GuiText.tr("wawelauth.gui.account_manager.proxy_java8_basic_auth_unsupported");
-    }
-
-    private static final class ParsedProxyEndpoint {
-
-        private String host;
-        private Integer port;
     }
 }
