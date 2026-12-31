@@ -42,10 +42,10 @@ abstract class ClientLogin {
     private void wawelauth$authenticate(String hash, CallbackInfoReturnable<Component> ci) {
         if (wawelauth$account == null) return;
         try {
-            wawelauth$account.join(hash);
+            ClientAccounts.join(wawelauth$account, hash);
             wawelauth$joined = true;
             ci.setReturnValue(null);
-        } catch (AuthenticationException | RuntimeException failure) {
+        } catch (AuthenticationException | java.io.IOException | RuntimeException failure) {
             ci.setReturnValue(Component.literal("Provider sign-in failed. Sign in again in Wawel Auth."));
         }
     }

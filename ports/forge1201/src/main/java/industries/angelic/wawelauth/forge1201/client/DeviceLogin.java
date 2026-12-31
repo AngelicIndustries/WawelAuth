@@ -1,7 +1,6 @@
 package industries.angelic.wawelauth.forge1201.client;
 
 import java.io.IOException;
-import java.net.HttpURLConnection;
 import java.net.URI;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -14,18 +13,20 @@ final class DeviceLogin {
     private final TrustedProvider provider;
     private final DeviceAuthorization grant;
     private final DeviceAuthorization.Http http;
+    private final boolean remember;
     private volatile URI page;
     private volatile boolean closed;
 
-    DeviceLogin(TrustedProvider provider) {
-        this(provider, (url, mime, body, bearer) -> {
-            var connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
-            connection.setRequestProperty("User-Agent", "WawelAuth");
-            return DeviceAuthorization.exchange(connection, mime, body, bearer);
-        });
+    DeviceLogin(TrustedProvider provider, boolean remember) {
+        this(provider, remember, SessionRenewal.HTTP);
     }
 
     DeviceLogin(TrustedProvider provider, DeviceAuthorization.Http http) {
+        this(provider, false, http);
+    }
+
+    DeviceLogin(TrustedProvider provider, boolean remember, DeviceAuthorization.Http http) {
+        this.remember = remember;
         this.provider = provider;
         this.grant = new DeviceAuthorization(java.util.Objects.requireNonNull(provider.browser()));
         this.http = http;
@@ -44,8 +45,7 @@ final class DeviceLogin {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 if (closed) throw new IOException();
-                // No refresh tokens or offline access for the in-memory account list.
-                var prompt = grant.begin(http, false);
+                var prompt = grant.begin(http, remember);
                 if (closed) throw new IOException();
                 page = prompt.page;
                 code.accept(prompt.userCode);

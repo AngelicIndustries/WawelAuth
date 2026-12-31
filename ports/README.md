@@ -45,7 +45,7 @@ Install the same remapped jar on the client. List trusted Yggdrasil API roots in
 }
 ```
 
-Select a saved server in **Multiplayer**, click **Wawel Auth**, and sign in to a matching provider. The picker checks the advertised `/authserver` and `/sessionserver` against the local configuration. Use **Join Server** or **Done** followed by the ordinary multiplayer join. Choose the launcher row to clear the binding. The **x** forgets the account across servers in this game session.
+Select a saved server in **Multiplayer**, click **Wawel Auth**, and sign in to a matching provider. The picker checks the advertised `/authserver` and `/sessionserver` against the local configuration. Use **Join Server** or **Done** followed by the ordinary multiplayer join. Choose the launcher row to clear the binding. The **x** removes the local account and all its server choices, including saved ones.
 
 Two configured API roots use browser sign-in. Set the server's `sessionServerUrl` to the corresponding root followed by `/sessionserver`.
 
@@ -56,7 +56,11 @@ Two configured API roots use browser sign-in. Set the server's `sessionServerUrl
 
 Choose **Open browser**, check the code and approve on the provider site. For LittleSkin, select the character there. Cancel closes the form and discards late results. The display name can be customized. Other configured roots use password login with one selected profile.
 
-Account sessions and bindings live in memory until exit. Sign in again when a session expires. An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, in-mod Microsoft sign-in and two-step prompts on the modern client remain open.
+Check **Remember** before signing in to save that account and its server choices across restarts. The default is off. A new sign-in for the same API root and profile UUID replaces the previous one, including its remember setting. Remembered browser sign-ins request offline access. If a provider reports an expired session when joining, WA tries to renew a remembered account once. Sign in again if the provider declines.
+
+WA stores encrypted sessions in `.wawelauth-sessions` under the game directory. The key is `.wawelauth-forge1201.key` in Java's user home, which must be outside the game directory. Neither passwords nor launcher credentials are saved. Keep both files private and out of exports. This protects a copied instance, but another mod running as you can access both files. Moving the instance or losing the key makes the saved file unreadable. To start over, close the game and move the instance's session file aside. Other instances can share the key.
+
+An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. Hosted accounts, migration of existing worlds, chat signing for external accounts, in-mod Microsoft sign-in and two-step prompts on the modern client remain open.
 
 ### Provider skins and capes
 
@@ -97,6 +101,8 @@ python3 -B tests/harness/forge1201_gui.py \
 ```
 
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
+
+Pass `--remember` for a separate restart test. Three game processes sign in once, join with a saved binding after session expiry, then verify the renewed session and forget it. A fourth checks that an unreadable file prompts before using the launcher. The test uses a synthetic account and a private home directory.
 
 Pass `--collisions` to launch two clients on separate private displays. Both providers issue `WaAlpha` with distinct UUIDs. The replay checks each player’s view of the other’s skin, cape, tab face and chat name, then reconnects `WaAlpha_2` alone. This mode uses optional secure profiles so both synthetic accounts can send chat.
 

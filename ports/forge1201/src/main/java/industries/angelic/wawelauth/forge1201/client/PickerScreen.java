@@ -13,6 +13,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ScreenEvent;
@@ -29,8 +30,17 @@ public final class PickerScreen extends AccountPopup {
     private Component detail;
     private String footer;
     private int footerColor;
-    private boolean started;
+    private boolean started, remember;
     private int page;
+    private String storageError;
+
+    ServerAddress address() {
+        return ServerAddress.parseString(server.ip);
+    }
+
+    boolean remember() {
+        return remember;
+    }
 
     private PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server) {
         super(parent, "Select account");
@@ -84,7 +94,7 @@ public final class PickerScreen extends AccountPopup {
             }
             var accepted = trusted.stream().filter(p -> p.acceptedBy(capabilities)).toList();
             return new Result(accepted, accepted.isEmpty() ? "No matching trusted provider"
-                : "Accounts stay signed in until you quit.", discovery.chat());
+                : "Choose an account or sign in.", discovery.chat());
         } catch (IOException | RuntimeException e) {
             return new Result("Could not read server providers");
         }
@@ -107,8 +117,9 @@ public final class PickerScreen extends AccountPopup {
         var rows = new ArrayList<Row>();
         rows.add(new Row(minecraft.getUser().getName() + "   (Launcher)", null, () -> choose(null), selected == null));
         for (var account : ClientAccounts.accounts()) {
-            if (account == selected || providers.contains(account.provider)) {
-                rows.add(new Row(account.identity().getName() + "   (" + account.provider.name() + ")",
+            if (account == selected || providers.stream().anyMatch(p -> p.apiRoot().equals(account.provider.apiRoot()))) {
+                rows.add(new Row(account.identity().getName() + "   (" + account.provider.name() + ")"
+                    + (ClientAccounts.remembered(account) ? "   [saved]" : ""),
                     account, () -> choose(account), account == selected));
             }
         }
@@ -123,13 +134,28 @@ public final class PickerScreen extends AccountPopup {
         int start = page * perPage, end = Math.min(rows.size(), start + perPage);
         boolean pages = rows.size() > perPage;
         frame(68 + (end - start) * step);
+        if (!providers.isEmpty()) {
+            var toggle = button(left + inner - 84, top + 10, 84, remember ? "[x] Remember" : "[ ] Remember",
+                remember, () -> {
+                    remember = !remember;
+                    rebuildWidgets();
+                });
+            toggle.active = !ClientAccounts.unavailable();
+            toggle.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                "Save new sign-ins and their server choices on this device. Passwords are never saved.")));
+        }
         int y = top + 32;
         for (var row : rows.subList(start, end)) {
             int w = row.account == null ? inner : inner - step;
             button(left, y, w, (row.active ? "> " : "") + row.label, row.active, row.action);
             if (row.account != null) {
                 button(left + inner - CONTROL_HEIGHT, y, CONTROL_HEIGHT, "x", false, () -> {
-                    ClientAccounts.forget(row.account);
+                    try {
+                        ClientAccounts.forget(row.account);
+                        storageError = null;
+                    } catch (IllegalStateException failure) {
+                        storageError = failure.getMessage();
+                    }
                     rebuildWidgets();
                 }).setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Forget on all servers")));
             }
@@ -148,6 +174,11 @@ public final class PickerScreen extends AccountPopup {
         footer = status;
         footerColor = TEXT_SECONDARY;
         detail = null;
+        if (storageError != null || ClientAccounts.unavailable()) {
+            footer = storageError != null ? storageError : "Can't open saved sign-ins. Saving disabled.";
+            footerColor = DANGER;
+            return;
+        }
         if (providers.isEmpty() && !lacksChatKey) return;
         var notice = chat.notice(lacksChatKey);
         if (notice == ChatPolicy.Notice.NONE) return;
@@ -169,7 +200,12 @@ public final class PickerScreen extends AccountPopup {
     private record Row(String label, ClientAccount account, Runnable action, boolean active) {}
 
     void choose(ClientAccount account) {
-        ClientAccounts.select(server, account);
+        try {
+            ClientAccounts.select(server, account);
+            storageError = null;
+        } catch (IllegalStateException failure) {
+            storageError = failure.getMessage();
+        }
         page = 0;
         if (minecraft.screen == this) rebuildWidgets();
         else minecraft.setScreen(this);
@@ -177,7 +213,7 @@ public final class PickerScreen extends AccountPopup {
 
     @Override
     protected void content(GuiGraphics g) {
-        g.drawString(font, font.plainSubstrByWidth(server.ip, inner), left, top + 16, TEXT_SECONDARY);
+        g.drawString(font, font.plainSubstrByWidth(server.ip, providers.isEmpty() ? inner : inner - 90), left, top + 16, TEXT_SECONDARY);
         g.drawString(font, font.plainSubstrByWidth(footer, inner), left, bottom - 33, footerColor);
     }
 }

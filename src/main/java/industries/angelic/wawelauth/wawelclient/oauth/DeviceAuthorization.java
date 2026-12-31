@@ -155,7 +155,7 @@ public class DeviceAuthorization {
         }
     }
 
-    protected LoginResult renew(Http http, String refresh, UUID id, String name) throws IOException {
+    public LoginResult renew(Http http, String refresh, UUID id, String name) throws IOException {
         JsonObject tokens = form(http, service.tokenUrl, "grant_type", "refresh_token", "refresh_token", refresh);
         return finish(http, tokens, refresh, id, name);
     }

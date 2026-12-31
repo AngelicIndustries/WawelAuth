@@ -19,8 +19,8 @@ final class BrowserSignInScreen extends AccountPopup implements LoginFlow.View {
 
     BrowserSignInScreen(PickerScreen parent, TrustedProvider provider) {
         super(parent, "Sign in to " + provider.name());
-        request = new DeviceLogin(provider);
-        flow = ClientAccounts.login(provider, this, parent::choose, request);
+        request = new DeviceLogin(provider, parent.remember());
+        flow = ClientAccounts.login(provider, this, parent, request);
     }
 
     @Override

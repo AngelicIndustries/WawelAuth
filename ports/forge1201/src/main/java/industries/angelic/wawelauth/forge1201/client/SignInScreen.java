@@ -25,7 +25,7 @@ final class SignInScreen extends AccountPopup implements LoginFlow.View {
     SignInScreen(PickerScreen parent, TrustedProvider provider) {
         super(parent, "Sign in to " + provider.name());
         this.provider = provider;
-        this.flow = ClientAccounts.login(provider, this, parent::choose);
+        this.flow = ClientAccounts.login(provider, this, parent, null);
     }
 
     @Override

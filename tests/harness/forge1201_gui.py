@@ -83,15 +83,28 @@ class LoginFixture(Provider):
         body = json.loads(self.rfile.read(size))
         name, uid = self.server.players[route]
         token = "fixture-" + route
+        profile = {"name": name, "id": uid.hex}
+        if self.server.renewed:
+            token += "-renewed"
         if (self.path == f"/{route}/authserver/authenticate" and body.get("username") == name
                 and body.get("password") == "synthetic"):
-            profile = {"name": name, "id": uid.hex}
+            self.server.signins += 1
+            self.server.client_id = body["clientToken"]
             self.send_response(200)
             self.end_headers()
             self.wfile.write(json.dumps({"accessToken": token, "clientToken": body["clientToken"],
                                          "availableProfiles": [profile], "selectedProfile": profile,
                                          "user": {"id": uid.hex, "properties": []}}).encode())
+        elif (self.path == f"/{route}/authserver/refresh" and self.server.expire and not self.server.renewed
+              and body.get("clientToken") == self.server.client_id and body.get("selectedProfile") == profile
+              and body.get("accessToken") == token):
+            self.server.renewed = True
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(dict(accessToken=token + "-renewed", clientToken=self.server.client_id,
+                                             selectedProfile=profile)).encode())
         elif (self.path == f"/{route}/sessionserver/session/minecraft/join" and body.get("accessToken") == token
+              and (not self.server.expire or self.server.renewed)
               and body.get("selectedProfile") == uid.hex):
             self.server.joins[(f"/{route}/sessionserver/session/minecraft/hasJoined", name, body["serverId"])] = uid
             self.send_response(204)
@@ -124,7 +137,7 @@ def launch_args(args, game):
                 classpath[key] = str(path)
     options = [s.replace("${library_directory}", str(libs)).replace("${classpath_separator}", ":")
                .replace("${version_name}", VERSION) for s in forge["arguments"]["jvm"]]
-    return [str(args.java), "-XX:ActiveProcessorCount=4", "-Xmx1700m", "-Duser.home=" + str(game),
+    return [str(args.java), "-XX:ActiveProcessorCount=4", "-Xmx1700m", "-Duser.home=" + str(game.parent),
             *options, "-cp", ":".join(classpath.values()), forge["mainClass"], *forge["arguments"]["game"],
             "--version", VERSION, "--gameDir", str(game), "--assetsDir", str(args.fjord / "assets"),
             "--assetIndex", "5", "--username", "WAStartup", "--uuid", "91fb3cbeeb1c4c1aa061d2041439ab9f",
@@ -150,8 +163,12 @@ def client_config(game, args, port, providers):
 def client_files(instance, args, port, providers):
     # McHarness expects this relative directory. The launch command selects Java 17.
     game = instance / "run/client-java25"
-    client_config(game, args, port, providers)
-    (game / "harness").mkdir()
+    if game.exists():
+        require(args.remember, "unexpected existing game directory")
+        (game / "logs/latest.log").replace(game / "logs/previous.log")
+    else:
+        client_config(game, args, port, providers)
+        (game / "harness").mkdir()
     launcher = instance / "modpackw"
     launcher.write_text('#!/bin/bash\nset -e\ncd run/client-java25\n'
                         'echo "$DISPLAY" > ../../display\necho "$XAUTHORITY" > ../../auth\n'
@@ -446,6 +463,8 @@ def local_providers(issuer, collisions=False):
         issuer.players["second"] = ("WaAlpha", BETA)
     issuer.keys = {key: rsa.generate_private_key(public_exponent=65537, key_size=2048) for key in PLAYERS}
     issuer.downloads = []
+    issuer.signins = 0
+    issuer.expire = issuer.renewed = False
     providers = [dict(name=key.capitalize(), apiRoot=f"http://{HOST}:{issuer.server_port}/{key}") for key in PLAYERS]
     return providers, [dict(p, sessionServerUrl=p["apiRoot"] + "/sessionserver") for p in providers]
 
@@ -481,6 +500,59 @@ def browser_prompts(root, args):
     require(json.loads((root / "world/data/wawelauth-names.json").read_text()) == [], "unexpected admission")
 
 
+def remembered_joins(root, args, issuer, port, providers, server, log):
+    # Three launches join with one disposable account. A fourth checks the unreadable-file warning.
+    initial = None
+    for index in range(3):
+        issuer.expire = index > 0
+        with client(root, args, port, providers, "saved", server, log) as ui:
+            ui.prefix = f"{index}-"
+            saved = ui.client_log.parents[1] / ".wawelauth-sessions"
+            if not index:
+                ui.picker(0)
+                ui.click(625, 169)
+                ui.x("mousemove", "--window", ui.window, "830", "185")
+                ui.shot("remember")
+                ui.login("WaAlpha", 260, 86)
+                ui.click(600, 415)
+            else:
+                ui.click(480, 100)
+                ui.click(271, 450)
+            ui.joined(0, "WaAlpha", index + 1, "first")
+            ui.tab(0, ["first"])
+            ui.disconnect("WaAlpha", index + 1)
+            require(issuer.signins == 1 and issuer.renewed == (index > 0), "unexpected sign-in or renewal count")
+            if index == 0:
+                initial = saved.read_bytes()
+                require(b"fixture-first" not in initial and b"synthetic" not in initial, "plain session data")
+            elif index == 1:
+                require(saved.read_bytes() != initial, "renewed session not saved")
+            else:
+                ui.picker(1)
+                ui.shot("restored")
+                ui.click(702, 238)
+                ui.popup(110)
+                require(not saved.exists(), "forget left the session on disk")
+                ui.shot("forgotten")
+            ui.quit()
+    require(not issuer.joins, "unconsumed joins")
+    print("Verified saved choice, automatic renewal, second restart and forget", flush=True)
+    saved.write_bytes(b"incomplete")
+    with client(root, args, port, providers, "saved", server, log) as ui:
+        ui.click(480, 100)
+        ui.click(271, 450)
+        ui.popup(178)
+        ui.shot("unreadable")
+        ui.click(365, 325)
+        ui.picker(0)
+        ui.shot("saving-disabled")
+        ui.x("key", "Escape")
+        ui.quit()
+    require(saved.read_bytes() == b"incomplete", "unreadable data was replaced")
+    require(read(log).count(" joined the game") == 3, "unexpected join")
+    print("Verified unreadable data prompts before using launcher", flush=True)
+
+
 def replay(root, issuer, args):
     providers, servers = local_providers(issuer, args.collisions)
     port = prepare(root, args, servers, gui=True)
@@ -501,6 +573,9 @@ def replay(root, issuer, args):
             require(secure is (args.chat == "required" or bool(args.ncr_server)),
                     f"unexpected secure chat announcement {secure!r}")
             print("Verified", args.chat, "secure chat flag", secure, "NCR server", bool(args.ncr_server), flush=True)
+        if args.remember:
+            remembered_joins(root, args, issuer, port, providers, server, log)
+            return
         with ExitStack() as stack:
             def launch(label):
                 return stack.enter_context(client(root, args, port, providers, label, server, log))
@@ -532,11 +607,14 @@ def main():
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
+    parser.add_argument("--remember", action="store_true", help="check persistence, renewal and storage errors across four launches")
     parser.add_argument("--collisions", action="store_true", help="join simultaneously with two same-name accounts")
     parser.add_argument("--browser-prompts", action="store_true",
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
+    if args.remember and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
+        parser.error("--remember is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--browser-prompts is a separate sign-in check")
     if args.collisions:
@@ -552,7 +630,8 @@ def main():
             print("PASS: Forge 1.20.1 browser prompts")
             return
         replay(root, issuer, args)
-    print("PASS: Forge 1.20.1", "simultaneous assigned names" if args.collisions else "account switching", "and cleanup")
+    mode = "simultaneous assigned names" if args.collisions else "account switching"
+    print("PASS: Forge 1.20.1", "remembered sign-ins" if args.remember else mode, "and cleanup")
 
 
 if __name__ == "__main__":

@@ -1,23 +1,35 @@
 package industries.angelic.wawelauth.forge1201.client;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.util.EnumSet;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
+import com.mojang.authlib.exceptions.AuthenticationException;
+import com.mojang.logging.LogUtils;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.client.auth.LoginStep;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.fml.loading.FMLPaths;
 
 /** The UI owns the account list. Each connector takes one snapshot for its own connection. */
+@Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class ClientAccounts {
     // ConnectScreen can install the handshake listener before Netty calls channelActive.
     public interface AccountConnection {
@@ -27,30 +39,70 @@ public final class ClientAccounts {
         User wawelauth$user();
     }
 
-    private static final Map<ServerAddress, ClientAccount> bindings = new ConcurrentHashMap<>();
-    private static final Map<Long, ClientAccount> accounts = new LinkedHashMap<>();
-    private static long sequence;
+    private static volatile AccountBook book = new AccountBook(null);
+    private static volatile boolean unavailable;
+    private static final Set<ServerAddress> explicitLauncher = new HashSet<>();
 
     private ClientAccounts() {}
 
+    @SubscribeEvent
+    public static void setup(FMLClientSetupEvent event) {
+        try {
+            var file = new SessionFile(FMLPaths.GAMEDIR.get(), Path.of(System.getProperty("user.home")));
+            List<TrustedProvider> providers;
+            try {
+                providers = TrustedProvider.configured();
+            } catch (IOException | RuntimeException invalid) {
+                providers = List.of();
+            }
+            book = AccountBook.load(file, providers);
+        } catch (IOException | GeneralSecurityException | RuntimeException invalid) {
+            // Do not overwrite an unreadable store or include any of its contents in a log.
+            unavailable = true;
+            LogUtils.getLogger().warn("Cannot open Wawel Auth saved sign-ins. Saving disabled.");
+        }
+    }
+
+    static boolean unavailable() {
+        return unavailable;
+    }
+
+    static boolean remembered(ClientAccount account) {
+        return book.remembered(account);
+    }
+
     static List<ClientAccount> accounts() {
-        return List.copyOf(accounts.values());
+        return book.accounts();
     }
 
     static void select(ServerData server, ClientAccount account) {
         var address = ServerAddress.parseString(server.ip);
-        if (account == null) bindings.remove(address);
-        else bindings.put(address, account);
+        book.select(address, account);
+        if (unavailable && account == null) explicitLauncher.add(address);
     }
 
     static ClientAccount selected(ServerData server) {
         if (server == null || server.isLan()) return null;
-        return bindings.get(ServerAddress.parseString(server.ip));
+        return book.selected(ServerAddress.parseString(server.ip));
     }
 
     static void forget(ClientAccount account) {
-        bindings.values().removeIf(bound -> bound == account);
-        accounts.values().remove(account);
+        book.forget(account);
+    }
+
+    public static void join(ClientAccount account, String hash) throws AuthenticationException, IOException {
+        account.join(hash, book);
+    }
+
+    public static boolean confirmLauncher(Screen parent, Minecraft game, ServerAddress address, ServerData server,
+                                           boolean quickPlay) {
+        if (!unavailable || server == null || server.isLan() || selected(server) != null
+            || explicitLauncher.contains(ServerAddress.parseString(server.ip))) return false;
+        game.setScreen(new LauncherWarning(parent, () -> {
+            select(server, null);
+            ConnectScreen.startConnecting(parent, game, address, server, quickPlay);
+        }));
+        return true;
     }
 
     public static ClientAccount attach(AccountConnection connection, ServerData server) {
@@ -64,34 +116,19 @@ public final class ClientAccounts {
         return listener == null ? null : (AccountConnection) listener.getConnection();
     }
 
-    static LoginFlow login(TrustedProvider provider, LoginFlow.View view, Consumer<ClientAccount> success) {
-        return login(provider, view, success, null);
+    static LoginFlow login(TrustedProvider provider, LoginFlow.View view, PickerScreen parent, DeviceLogin browser) {
+        var service = new ProviderService(provider, browser, parent.address(), parent.remember());
+        return new LoginFlow(provider.apiRoot(), service, Minecraft.getInstance(), view,
+            id -> parent.choose(book.get(id)));
     }
 
-    static LoginFlow login(TrustedProvider provider, LoginFlow.View view, Consumer<ClientAccount> success,
-                           DeviceLogin browser) {
-        return new LoginFlow(provider.apiRoot(), new ProviderService(provider, browser), Minecraft.getInstance(), view,
-            id -> success.accept(accounts.get(id)));
-    }
+    private record ProviderService(TrustedProvider provider, DeviceLogin browser, ServerAddress address,
+                                   boolean remember) implements LoginFlow.Service {
+        private LoginStep pending(ClientAccount account) {
+            // LoginFlow saves only if this form is still open on the UI thread.
+            return LoginStep.ready(() -> CompletableFuture.completedFuture(book.save(account, remember, address)));
+        }
 
-    private static LoginStep pending(ClientAccount account) {
-        // LoginFlow calls save on the UI thread only if the screen is still open.
-        return LoginStep.ready(() -> {
-            for (var entry : accounts.entrySet()) {
-                var existing = entry.getValue();
-                if (existing.provider.equals(account.provider)
-                    && existing.identity().getProfileId().equals(account.identity().getProfileId())) {
-                    entry.setValue(account);
-                    bindings.replaceAll((address, current) -> current == existing ? account : current);
-                    return CompletableFuture.completedFuture(entry.getKey());
-                }
-            }
-            accounts.put(++sequence, account);
-            return CompletableFuture.completedFuture(sequence);
-        });
-    }
-
-    private record ProviderService(TrustedProvider provider, DeviceLogin browser) implements LoginFlow.Service {
         public EnumSet<LoginMethod> loginMethods(String key) {
             return EnumSet.of(provider.browser() == null ? LoginMethod.PASSWORD : LoginMethod.OAUTH);
         }
@@ -99,12 +136,12 @@ public final class ClientAccounts {
         public CompletableFuture<LoginStep> beginPassword(String key, String username, String password,
                                                            Consumer<String> progress) {
             return CompletableFuture.supplyAsync(() -> ClientAccount.login(provider, username, password), Util.ioPool())
-                .thenApply(ClientAccounts::pending);
+                .thenApply(this::pending);
         }
 
         public CompletableFuture<LoginStep> beginOAuth(String key, String hint, Consumer<String> progress,
                                                         Consumer<String> code) {
-            return browser.start(code, Util.ioPool()).thenApply(ClientAccounts::pending);
+            return browser.start(code, Util.ioPool()).thenApply(this::pending);
         }
 
         public CompletableFuture<Long> authenticate(String key, String username, String password) {

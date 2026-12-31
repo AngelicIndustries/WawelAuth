@@ -33,6 +33,20 @@ public class DeviceLoginTest {
     }
 
     @Test
+    public void onlyRememberedLoginsRequestOfflineAccess() {
+        for (boolean remember : new boolean[] {true, false}) {
+            var calls = new AtomicInteger();
+            var request = new DeviceLogin(provider, remember, (url, mime, body, bearer) -> {
+                assertEquals(remember, body.contains("offline_access"));
+                calls.incrementAndGet();
+                return challenge();
+            });
+            request.start(code -> request.close(), Runnable::run);
+            assertEquals(1, calls.get());
+        }
+    }
+
+    @Test
     public void closingAtPromptStopsPollingAndClearsTheLink() {
         var calls = new AtomicInteger();
         var request = new DeviceLogin(provider, (url, mime, body, bearer) -> {

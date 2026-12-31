@@ -2,7 +2,7 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import java.util.UUID;
 
-import com.mojang.authlib.GameProfile;
+import industries.angelic.wawelauth.wawelclient.oauth.DeviceAuthorization.LoginResult;
 import industries.angelic.wawelauth.forge1201.mixin.ClientHello;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.multiplayer.ServerData;
@@ -37,7 +37,7 @@ public class ClientConnectionTest {
     }
 
     private static ClientAccount account(String name) {
-        return new ClientAccount(new TrustedProvider(name, "https://example.org"),
-            new GameProfile(UUID.randomUUID(), name), null, "");
+        return ClientAccount.authorized(new TrustedProvider(name, "https://example.org"),
+            new LoginResult(name, UUID.randomUUID(), "fixture", null, null));
     }
 }
