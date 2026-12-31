@@ -5,8 +5,6 @@ import net.minecraft.client.entity.EntityClientPlayerMP;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.stats.StatFileWriter;
 
-import com.cleanroommc.modularui.utils.fakeworld.DummyWorld;
-
 public class DummyEntityClientPlayerMP extends EntityClientPlayerMP {
 
     public static final DummyEntityClientPlayerMP INSTANCE = new DummyEntityClientPlayerMP();
@@ -14,7 +12,7 @@ public class DummyEntityClientPlayerMP extends EntityClientPlayerMP {
     public DummyEntityClientPlayerMP() {
         super(
             Minecraft.getMinecraft(),
-            DummyWorld.INSTANCE,
+            DummyWorldClient.INSTANCE,
             Minecraft.getMinecraft()
                 .getSession(),
             null,

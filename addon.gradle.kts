@@ -209,8 +209,6 @@ val curseForgeJar = tasks.register<Jar>("curseForgeJar") {
             "META-INF/MANIFEST.MF",
             "assets/wawelauth/lang/**/*.lang",
             "industries/angelic/wawelauth/client/gui/LauncherImportPromptHandler.class",
-            "industries/angelic/wawelauth/client/gui/LauncherImportPromptScreen.class",
-            "industries/angelic/wawelauth/client/gui/LauncherImportPromptScreen\$*.class",
             "industries/angelic/wawelauth/wawelclient/ClientStartupExtensions.class",
             "industries/angelic/wawelauth/wawelclient/LauncherAccountImport.class",
             "industries/angelic/wawelauth/wawelclient/LauncherAccountImport\$*.class",
@@ -371,7 +369,7 @@ afterEvaluate {
 // Check the actual release artifacts, including the stub added after downgrading.
 val verifyLegacyBytecode = tasks.register("verifyLegacyBytecode") {
     group = "verification"
-    description = "Checks Java 8 bytecode and JVM Downgrader notices in the mod distributions."
+    description = "Checks Java 8 bytecode, optional library boundaries and JVM Downgrader notices in the mod distributions."
     val jars = listOf(fatJar, fatDevJar, reobfJar, shadedDevJar, androidJar, reobfCurseForgeJar, curseForgeFatJar)
     val archives = files(jars.map { it.flatMap { task -> task.archiveFile } })
     inputs.files(archives)
@@ -389,7 +387,19 @@ val verifyLegacyBytecode = tasks.register("verifyLegacyBytecode") {
                         val header = DataInputStream(input)
                         check(header.readInt() == 0xCAFEBABE.toInt()) { "Invalid class file $name" }
                         header.readUnsignedShort() // minor
-                        header.readUnsignedShort() // major
+                        val major = header.readUnsignedShort()
+                        val body = String(header.readBytes(), StandardCharsets.ISO_8859_1)
+                        check("com/cleanroommc/modularui/" !in body && "com.cleanroommc.modularui." !in body) {
+                            "Unexpected ModularUI reference in ${file.name}: $name"
+                        }
+                        if ("/compat/angellib/" !in name) {
+                            // The early loader checks a resource name without linking the optional API.
+                            val symbols = body.replace("industries/angelic/angellib/core/EarlyMixinLoader.class", "")
+                            check("industries/angelic/angellib/" !in symbols && "industries.angelic.angellib." !in symbols) {
+                                "AngelLib reference outside the optional adapter in ${file.name}: $name"
+                            }
+                        }
+                        major
                     }
                     check(version <= 52 && !name.startsWith("META-INF/versions/")) {
                         "Unexpected class in ${file.name}: $name (version $version)"
@@ -594,7 +604,7 @@ val compilePortableIdentity = tasks.register<JavaCompile>("compilePortableIdenti
         for (name in listOf("IPlayerCapeState", "SkinPartFlags", "SkinPartLayout")) {
             include("$root/wawelcore/skin/$name.java")
         }
-        for (name in listOf("Base64Decoding", "HexUtil", "ProviderEndpoint")) {
+        for (name in listOf("Base64Decoding", "HexUtil", "ProviderEndpoint", "StringUtil", "NetworkAddress")) {
             include("$root/wawelcore/util/$name.java")
         }
         include("$root/wawelnet/BinaryResponse.java")
@@ -631,7 +641,7 @@ val compileVelocity = tasks.register<JavaCompile>("compileVelocity") {
             "WawelCore", "identity/ServerNames", "identity/ProxyRoster", "config/FallbackServer",
             "config/RegistrationPolicy", "data/AccountActions", "data/ProfileProperty", "data/UuidUtil",
             "storage/sqlite/SqliteDatabase", "storage/sqlite/SqliteServerNames", "util/Base64Decoding",
-            "util/HexUtil", "util/JsonUtil", "util/ProviderEndpoint",
+            "util/HexUtil", "util/JsonUtil", "util/ProviderEndpoint", "util/StringUtil",
         )) include("$root/$name.java")
     })
     val distribution = velocityDistribution.orNull

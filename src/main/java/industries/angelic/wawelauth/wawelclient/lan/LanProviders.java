@@ -6,11 +6,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * Which providers' players may join a world opened to LAN, chosen per world. The providers Wawel Auth ships (and

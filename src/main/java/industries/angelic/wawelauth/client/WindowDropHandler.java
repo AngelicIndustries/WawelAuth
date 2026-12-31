@@ -11,162 +11,54 @@ import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiMultiplayer;
 import net.minecraft.client.gui.GuiScreen;
 
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.drop.DropListener;
-import industries.angelic.angellib.util.drop.WindowDropTarget;
-import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.client.gui.AccountManagerScreen;
 import industries.angelic.wawelauth.client.gui.AccountNavigator;
-import industries.angelic.wawelauth.client.gui.ServerDropScreen;
 import industries.angelic.wawelauth.client.gui.StandaloneServerDropScreen;
-import industries.angelic.wawelauth.client.gui.TextureDropOverlay;
 
-/**
- * WawelAuth-specific drag-and-drop handler, registered as a {@link DropListener}
- * on AngelLib's {@link WindowDropTarget}.
- * <p>
- * Two modes:
- * <ul>
- * <li><b>Server add</b> — {@code wawelauth-server://} text drops on main menu or multiplayer.</li>
- * <li><b>Texture file</b> — file drops on the account manager when a skin preview is active.</li>
- * </ul>
- */
+/** File drops go to the texture editor. Server URIs must be confirmed from a menu. */
 @SideOnly(Side.CLIENT)
-public final class WindowDropHandler implements DropListener {
+public final class WindowDropHandler {
 
     private static final String URI_SCHEME = "wawelauth-server";
     private static final String URI_ACTION = "add";
 
-    private volatile DragMode dragMode = DragMode.NONE;
+    private WindowDropHandler() {}
 
     public static void register() {
-        WindowDropTarget.register();
-        WindowDropTarget.addListener(AccountNavigator.standalone() ? new StandaloneDrops() : new WindowDropHandler());
-    }
-
-    /** The standalone path never queries the ModularUI texture overlay, even when a drag is cancelled. */
-    private static final class StandaloneDrops implements DropListener {
-
-        @Override
-        public void onDragBegin() {
-            if (!isOnServerAddScreen()) return;
-            Minecraft mc = Minecraft.getMinecraft();
-            mc.displayGuiScreen(new StandaloneServerDropScreen(mc.currentScreen));
-        }
-
-        @Override
-        public void onDragText(String text) {
-            if (startsWithServerUri(text)) onDragBegin();
-        }
-
-        @Override
-        public void onDragPositionMainThread(float x, float y) {
-            if (Minecraft.getMinecraft().currentScreen instanceof StandaloneServerDropScreen drop) drop.pulse();
-        }
-
-        @Override
-        public void onDragComplete(WindowDropTarget.DropResult result) {
-            if (!(Minecraft.getMinecraft().currentScreen instanceof StandaloneServerDropScreen drop)) {
-                if (result.getFilePath() != null) AccountNavigator.dropTexture(new java.io.File(result.getFilePath()));
-                return;
-            }
-            String text = result.getText();
-            ServerAddRequest request = startsWithServerUri(text) ? parseServerUri(text) : null;
-            if (request == null || !request.canDisplayAddress()) drop.dismissHint();
-            else drop.confirm(request.name, request.address);
+        if (!Loader.isModLoaded("lwjgl3ify")) return;
+        try {
+            Class.forName("org.lwjgl.sdl.SDL_EventFilterI", false, WindowDropHandler.class.getClassLoader());
+            SdlDropEvents.register();
+        } catch (ClassNotFoundException | LinkageError ignored) {
+            // LWJGL 2 and older releases of lwjgl3ify do not have SDL3 drop events.
         }
     }
 
-    @Override
-    public void onDragBegin() {
-        dragMode = DragMode.NONE;
-        TextureDropOverlay.dismiss();
-        if (isOnTextureScreen()) {
-            dragMode = DragMode.TEXTURE;
-            TextureDropOverlay.show();
-        } else if (isOnServerAddScreen()) {
-            dragMode = DragMode.SERVER_ADD;
-            ServerDropScreen.showHint();
-        }
+    static void begin() {
+        if (!isOnServerAddScreen()) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        mc.displayGuiScreen(new StandaloneServerDropScreen(mc.currentScreen));
     }
 
-    @Override
-    public void onDragText(String text) {
-        if (dragMode == DragMode.NONE && startsWithServerUri(text) && isOnServerAddScreen()) {
-            dragMode = DragMode.SERVER_ADD;
-            ServerDropScreen.showHint();
-        }
+    static void pulse() {
+        if (Minecraft.getMinecraft().currentScreen instanceof StandaloneServerDropScreen drop) drop.pulse();
     }
 
-    @Override
-    public void onDragFile(String filePath, float sdlX, float sdlY) {
-        if (dragMode != DragMode.TEXTURE) {
+    static void complete(String text, String file) {
+        if (!(Minecraft.getMinecraft().currentScreen instanceof StandaloneServerDropScreen drop)) {
+            if (file != null) AccountNavigator.dropTexture(new java.io.File(file));
             return;
         }
-        WawelAuth.LOG.info("[WindowDropHandler] DROP_FILE x={} y={} file={}", sdlX, sdlY, filePath);
-        TextureDropOverlay.updateDropPosition(sdlX, sdlY);
-        TextureDropOverlay.setDroppedFile(filePath);
+        ServerAddRequest request = startsWithServerUri(text) ? parseServerUri(text) : null;
+        if (request == null || !request.canDisplayAddress()) drop.dismissHint();
+        else drop.confirm(request.name, request.address);
     }
-
-    @Override
-    public void onDragPositionMainThread(float sdlX, float sdlY) {
-        if (dragMode == DragMode.SERVER_ADD) {
-            ServerDropScreen.pulseDrag();
-            return;
-        }
-        if (dragMode != DragMode.TEXTURE) {
-            return;
-        }
-        TextureDropOverlay.updateDropPosition(sdlX, sdlY);
-    }
-
-    @Override
-    public void onDragComplete(WindowDropTarget.DropResult result) {
-        DragMode mode = dragMode;
-        dragMode = DragMode.NONE;
-
-        if (mode == DragMode.TEXTURE || TextureDropOverlay.isOpen()) {
-            TextureDropOverlay.complete(result.getFilePath(), result.getSdlX(), result.getSdlY());
-            ServerDropScreen.dismissHint();
-            return;
-        }
-
-        if (mode != DragMode.SERVER_ADD) {
-            ServerDropScreen.dismissHint();
-            return;
-        }
-
-        String text = result.getText();
-        ServerDropScreen.dismissHintThenRun(() -> {
-            if (!startsWithServerUri(text)) return;
-            if (!isOnServerAddScreen()) return;
-
-            ServerAddRequest request = parseServerUri(text);
-            if (request == null) {
-                WawelAuth.LOG.debug("[WindowDropHandler] Ignored non-wawelauth drop: {}", text);
-                return;
-            }
-
-            WawelAuth.LOG
-                .info("[WindowDropHandler] Server drop: name='{}', address='{}'", request.name, request.address);
-            ServerDropScreen.showConfirmation(request.name, request.address);
-        });
-    }
-
-    // -- Screen detection --
 
     private static boolean isOnServerAddScreen() {
-        Minecraft mc = Minecraft.getMinecraft();
-        GuiScreen screen = mc.currentScreen;
-        if (screen == null) return false;
-        if (screen instanceof GuiMainMenu || screen instanceof GuiMultiplayer) return true;
-        return false;
-    }
-
-    private static boolean isOnTextureScreen() {
-        AccountManagerScreen ams = TextureDropOverlay.findAccountManagerScreen(Minecraft.getMinecraft());
-        return ams != null && ams.canAcceptTextureDrop();
+        GuiScreen screen = Minecraft.getMinecraft().currentScreen;
+        return screen instanceof GuiMainMenu || screen instanceof GuiMultiplayer;
     }
 
     // -- URI parsing --
@@ -211,12 +103,6 @@ public final class WindowDropHandler implements DropListener {
     }
 
     // -- Types --
-
-    private enum DragMode {
-        NONE,
-        SERVER_ADD,
-        TEXTURE
-    }
 
     static final class ServerAddRequest {
 

@@ -10,10 +10,10 @@ import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelserver.ApiUrlUtil;
 import industries.angelic.wawelauth.wawelserver.WawelServer;
 

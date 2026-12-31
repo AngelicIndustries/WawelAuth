@@ -1,6 +1,7 @@
 """Capture WA's ModularUI and standalone interfaces, or rebuild the static comparison from a capture."""
 import argparse
 import base64
+from copy import copy
 import hashlib
 import json
 from pathlib import Path
@@ -225,9 +226,12 @@ def capture(args):
                                  renderer == "standalone" and versions.get("shared"))
                                  for _, key, _, versions in scenes()):
             continue
-        args.without_modular_ui = args.standalone_gui = renderer == "standalone"
+        launch = copy(args)
+        launch.without_modular_ui = renderer == "standalone"
+        if renderer == "classic":
+            launch.wa = args.classic_wa
         with tempfile.TemporaryDirectory(prefix="wa-gallery-") as tmp:
-            with client(Path(tmp).resolve(), args) as actor:
+            with client(Path(tmp).resolve(), launch) as actor:
                 replay(actor, args.out, renderer, args.only)
 
 
@@ -240,6 +244,13 @@ NOTES = {
 def render(out):
     build = (out / "build.txt").read_text().strip()
     require(re.fullmatch(r"[0-9a-f]{64}", build), "invalid build fingerprint")
+    baseline = out / "classic-build.txt"
+    if baseline.exists():
+        classic = baseline.read_text().strip()
+        require(re.fullmatch(r"[0-9a-f]{64}", classic), "invalid reference fingerprint")
+        build = classic[:12] + " → " + build[:12]
+    else:
+        build = build[:12]
     catalog = []
     for group, key, title, versions in scenes():
         images = {}
@@ -259,7 +270,7 @@ def render(out):
             note = "Preview with synthetic data. All codes and setup keys are examples."
         catalog.append(dict(group=group, key=key, title=title, images=images, note=note))
     html = Path(__file__).with_suffix(".html").read_text()
-    html = html.replace("__BUILD__", build[:12]).replace("__SCENES__", json.dumps(catalog).replace("<", "\\u003c"))
+    html = html.replace("__BUILD__", build).replace("__SCENES__", json.dumps(catalog).replace("<", "\\u003c"))
     tmp = out / "index.html.tmp"
     tmp.write_text(html, encoding="utf-8")
     tmp.replace(out / "index.html")
@@ -272,6 +283,8 @@ def main():
     p.add_argument("--out", type=Path, default=Path("build/reports/gui-gallery"))
     for name in ("mcharness", "wa", "angel"):
         p.add_argument("--" + name, type=lambda path: Path(path).resolve(strict=True))
+    p.add_argument("--classic-wa", type=lambda path: Path(path).resolve(strict=True),
+                   help="reference jar with the original ModularUI screens (WA ba02a1a)")
     p.add_argument("--only", nargs="+", metavar="VIEW", help="refresh just these views in a matching capture")
     p.add_argument("--list", action="store_true", help="list view IDs without launching Minecraft")
     p.add_argument("--render-only", action="store_true", help="rebuild the page from a complete capture")
@@ -287,19 +300,20 @@ def main():
         if args.only:
             p.error("--only is a capture option")
     else:
-        if not (args.mcharness and args.wa and args.angel):
-            p.error("capture needs --mcharness, --wa and --angel")
+        if not (args.mcharness and args.wa and args.classic_wa and args.angel):
+            p.error("capture needs --mcharness, --wa, --classic-wa and --angel")
         if args.only and not set(args.only) <= keys:
             p.error("unknown view ID, see --list")
-        digest = hashlib.sha256(args.wa.read_bytes()).hexdigest()
-        stamp = args.out / "build.txt"
+        stamps = {args.out / file: hashlib.sha256(jar.read_bytes()).hexdigest()
+                  for file, jar in (("build.txt", args.wa), ("classic-build.txt", args.classic_wa))}
         if args.out.exists() and any(args.out.iterdir()):
-            if not stamp.is_file() or stamp.read_text().strip() != digest:
+            if any(not stamp.is_file() or stamp.read_text().strip() != digest for stamp, digest in stamps.items()):
                 p.error("use a new output directory for a different WA build")
         elif args.only:
             p.error("run a full capture before refreshing individual views")
         args.out.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(digest + "\n")
+        for stamp, digest in stamps.items():
+            stamp.write_text(digest + "\n")
         capture(args)
     render(args.out)
     if args.check_frames:

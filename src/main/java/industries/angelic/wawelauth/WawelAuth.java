@@ -24,6 +24,7 @@ import industries.angelic.wawelauth.wawelcore.config.LocalConfig;
     name = WawelAuth.MODNAME,
     acceptedMinecraftVersions = "[1.7.10]",
     acceptableRemoteVersions = "*",
+    dependencies = "required-after:gtnhlib;after:angellib",
     guiFactory = "industries.angelic.wawelauth.client.gui.GuiFactory",
     customProperties = { @Mod.CustomProperty(k = "license", v = "LGPLv3"),
         @Mod.CustomProperty(k = "issueTrackerUrl", v = "https://github.com/AngelicIndustries/WawelAuth/issues"),

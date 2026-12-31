@@ -9,12 +9,12 @@ import net.minecraft.util.ResourceLocation;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.ApngUtil;
 import industries.angelic.wawelauth.api.SkinImageUtil;
 import industries.angelic.wawelauth.client.render.LocalTextureLoader;
 import industries.angelic.wawelauth.client.render.ModernRenderers;
 import industries.angelic.wawelauth.client.render.animatedcape.AnimatedCapeTexture;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
+import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 
 /** Owns the client texture used by one skin/cape upload dialog. */
 @SideOnly(Side.CLIENT)

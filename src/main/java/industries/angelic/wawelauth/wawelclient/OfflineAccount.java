@@ -3,10 +3,10 @@ package industries.angelic.wawelauth.wawelclient;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 final class OfflineAccount {
 

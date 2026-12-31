@@ -27,8 +27,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.angellib.util.NetworkAddressUtil;
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -40,6 +38,8 @@ import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 import industries.angelic.wawelauth.wawelcore.util.HexUtil;
+import industries.angelic.wawelauth.wawelcore.util.NetworkAddress;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * Manages authentication providers.
@@ -931,7 +931,7 @@ public class ProviderRegistry {
 
     private static String describeProxyProbeFailure(ProviderProxySettings settings, IOException error) {
         Throwable root = rootCause(error);
-        String target = NetworkAddressUtil.formatHostPort(
+        String target = NetworkAddress.formatHostPort(
             settings.getHost(),
             settings.getPort() != null ? settings.getPort()
                 .intValue() : -1);
@@ -960,7 +960,7 @@ public class ProviderRegistry {
     private static String describeProviderProbeFailure(ClientProvider provider, ProviderProxySettings settings,
         IOException error) {
         Throwable root = rootCause(error);
-        String proxyTarget = settings != null && settings.hasEndpoint() ? NetworkAddressUtil.formatHostPort(
+        String proxyTarget = settings != null && settings.hasEndpoint() ? NetworkAddress.formatHostPort(
             settings.getHost(),
             settings.getPort() != null ? settings.getPort()
                 .intValue() : -1)

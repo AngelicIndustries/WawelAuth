@@ -24,12 +24,12 @@ import com.mojang.authlib.GameProfile;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorIntegratedServer;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorNetworkSystemEndpoints;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorServerConfigurationManagerGameType;
 import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import io.netty.channel.ChannelFuture;
 
 /**

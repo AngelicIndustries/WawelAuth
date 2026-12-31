@@ -14,10 +14,10 @@ import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import industries.angelic.wawelauth.client.WindowDropHandler;
-import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.AccountToast;
 import industries.angelic.wawelauth.client.gui.GuiFactory;
 import industries.angelic.wawelauth.client.gui.GuiSkinCustomizationHandler;
+import industries.angelic.wawelauth.client.gui.PlayerPreviewEntity;
 import industries.angelic.wawelauth.client.gui.PluginLoginControls;
 import industries.angelic.wawelauth.client.gui.WawelAuthKeybind;
 import industries.angelic.wawelauth.client.render.SkinResolverClientHandler;
@@ -70,14 +70,12 @@ public class ClientProxy extends CommonProxy {
         WawelPingClientHooks.register();
         LanHost.registerPingHandler();
         LanWorld.register();
-        AccountNavigator.registerScreens();
         AnimatedCapeClientHandler.register();
         SkinResolverClientHandler.register();
         ClientSkinSync.register();
         SkinSnapshots.register();
         SsbSlim.register();
 
-        // Window drag-and-drop detection (lwjgl3ify check is inside AngelLib)
         WindowDropHandler.register();
 
         // Register keybind for account manager
@@ -94,6 +92,7 @@ public class ClientProxy extends CommonProxy {
 
     @Override
     public void postInit(FMLPostInitializationEvent event) {
+        PlayerPreviewEntity.registerRenderer();
         MinecraftForge.EVENT_BUS.register(new GuiSkinCustomizationHandler());
         PluginLoginControls pluginLogin = new PluginLoginControls();
         MinecraftForge.EVENT_BUS.register(pluginLogin);

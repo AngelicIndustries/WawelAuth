@@ -3,6 +3,8 @@ import argparse
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import hashlib
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -13,13 +15,14 @@ import sqlite3
 import socket
 import subprocess
 import tempfile
+from threading import Thread
 import time
 import uuid
 from urllib.request import urlopen
 
 from catalog import PLATFORMS
 from fixture_network import BACKENDS, CACHE, NETWORKS, seed_client
-from server_status import check_local_status, has_local_player_sample
+from server_status import check_local_status, has_local_player_sample, status_packets
 
 FORGE = "forge-1.7.10-10.13.4.1614-1.7.10-universal.jar"
 GAME = "minecraft_server.1.7.10.jar"
@@ -161,7 +164,8 @@ def bootstrap_crucible(root, java, source):
     return runtime
 
 
-def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, registration="OPEN"):
+def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, registration="OPEN", *,
+                   copy_angel=True):
     local = mode == "local"
     require("eula=true" in read(runtime / "eula.txt").splitlines(), "use an EULA-accepted installation")
     server.mkdir()
@@ -187,7 +191,9 @@ def prepare_server(runtime, server, port, mods, mode, distribution=FORGE_1614, r
             shutil.copytree(libraries, server / "falsepattern")
         target = server / "mods"
         target.mkdir()
-        patterns = ["wawelauth-*.jar", "angellib-*.jar", "gtnhlib-*.jar", "*unimixins-all*.jar"]
+        patterns = ["wawelauth-*.jar", "gtnhlib-*.jar", "*unimixins-all*.jar"]
+        if copy_angel and any(mods.glob("angellib-*.jar")):
+            patterns.append("angellib-*.jar")
         if any(mods.glob("modularui2-*.jar")):
             patterns.append("modularui2-*.jar")
         for pattern in patterns:
@@ -339,12 +345,14 @@ def client(root, args, observer_port=None):
     base = {"HOME": str(Path.home()), "PATH": os.environ["PATH"], "MC_HARNESS_HOME": str(root / "mc"),
             "MODPACKCI_HOME": os.environ.get("MODPACKCI_HOME", str(Path.home() / ".modpackci"))}
     scratch = scripts / "scratch.py"
-    mods = str(args.angel) if plain else f"{args.wa},{args.angel}"
-    for extra in getattr(args, "extra_mods", ()):
-        mods += "," + str(extra)
-    standalone = getattr(args, "standalone_gui", False)
+    require(not plain or args.angel, "observer fixture needs --angel")
+    with_angel = bool(args.angel) and getattr(args, "angel_side", "both") != "server"
+    jars = [] if plain else [args.wa]
+    if with_angel:
+        jars.append(args.angel)
+    jars.extend(getattr(args, "extra_mods", ()))
+    mods = ",".join(map(str, jars))
     no_mui = getattr(args, "without_modular_ui", False)
-    require(not no_mui or standalone, "use standalone GUI for the no-ModularUI client")
     dependencies = "unimixins,gtnhlib" if no_mui else "unimixins,gtnhlib,modularui2"
     install = [scratch, "new", "wa-forge", "--bare", mods, "--with", dependencies]
     setup = subprocess.Popen(install, env=base, text=True, stdout=subprocess.PIPE, start_new_session=True)
@@ -360,18 +368,15 @@ def client(root, args, observer_port=None):
         env = {**base, **environment(instance)}
         private_game(instance, game)
         seed_client(game)
-        if no_mui:
-            require(not list((game / "mods").glob("modularui2-*.jar")), "unexpected ModularUI in fixture")
         for marker in ("menu", "wa-fixture"):
             (game / "harness" / marker).touch()
         cfg = instance / "modpack-local.ini"
         settings = cfg.read_text().splitlines()
         indices = [i for i, line in enumerate(settings) if line.startswith("java25JvmArgs = ")]
         require(len(indices) == 1, "expected one client JVM configuration")
-        # Exercise automatic fallback on a bare client, explicit opt-in in the full stack.
+        # Let the probe check the actual loader state against the requested fixture.
         if not no_mui and not gallery:
-            renderer = "standaloneGui" if standalone else "vanillaPicker"
-            settings[indices[0]] += f" -Dwawelauth.{renderer}=true"
+            (game / "harness/wa-with-modular-ui").touch()
         settings[indices[0]] += f" -Duser.home={instance}/home -Djava.io.tmpdir={instance}/tmp"
         if getattr(args, "fixture_trust", None):
             require(args.fixture_trust == root / "client-cacerts" and args.fixture_trust.is_file(),
@@ -393,6 +398,10 @@ def client(root, args, observer_port=None):
                                     stdout=log, stderr=subprocess.STDOUT)
         try:
             actor = Client(instance, proc, plain)
+            # McHarness stages local mod jars during launch.
+            require(bool(list((game / "mods").glob("angellib-*.jar"))) == with_angel, "unexpected client AngelLib state")
+            if no_mui:
+                require(not list((game / "mods").glob("modularui2-*.jar")), "unexpected ModularUI in fixture")
             print("Observer without WA ready" if plain else "Private client ready")
             yield actor
         finally:
@@ -614,13 +623,55 @@ def provider_screen(c, server):
     print("Verified provider review, rejection, trust, managed settings, proxy, reset, rename and confirmed removal")
 
 
+def check_game_port(server, angel):
+    """An unmatched path goes through AngelLib only when it owns this fixture's game port."""
+    class Upstream(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.path.encode("ascii"))
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer((HOST, 0), Upstream) as upstream:
+        routes = server.root / "config/angellib/http-port-routes.json"
+        routes.parent.mkdir(exist_ok=True)
+        routes.write_text(json.dumps({"routes": [{"path": "wa-fixture", "targetPort": upstream.server_port,
+                                                  "targetPathPrefix": "/mock"}]}))
+        worker = Thread(target=upstream.serve_forever, args=(0.05,), daemon=True)
+        worker.start()
+        try:
+            with closing(HTTPConnection(HOST, server.port, timeout=8)) as connection:
+                connection.request("GET", "/wa-fixture/hello")
+                response = connection.getresponse()
+                if angel:
+                    require(response.status == 200 and response.read() == b"/mock/hello", "AngelLib route unavailable")
+                else:
+                    require(response.status == 404, "unexpected reverse proxy on a WA-only server")
+        finally:
+            upstream.shutdown()
+            worker.join()
+            routes.write_text('{"routes":[]}')
+    print("Verified AngelLib route" if angel else "Verified WA-only route handling")
+
+
 def control(root, args, c, dist):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
     server = Server(root / "server", args.java, port, args.mode, dist)
-    prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist, args.registration_screen or "OPEN")
+    side = args.angel_side
+    prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist,
+                   args.registration_screen or "OPEN", copy_angel=side != "client")
+    if side == "server":
+        shutil.copyfile(args.angel, server.root / "mods" / args.angel.name)
     with server.running(1):
+        if args.mode == "local":
+            check_game_port(server, bool(args.angel) and side != "client")
+            legacy = status_packets(server.port, False, legacy=True)
+            require([value for value, _ in legacy] == ["local"], "legacy status marker missing")
+            print("Verified legacy AngelLib hostname marker")
         if args.provider_screen:
             return provider_screen(c, server)
         if args.registration_screen:
@@ -642,7 +693,9 @@ def run(args, scenario=control):
         require(dist == CRUCIBLE, "--bootstrap-crucible requires --server crucible")
     else:
         dist.verify(args.runtime)
-    sources = [args.wa, args.angel, *getattr(args, "extra_mods", ())]
+    sources = [args.wa, *getattr(args, "extra_mods", ())]
+    if args.angel:
+        sources.append(args.angel)
     for source in sources:
         require(source.is_file() and not re.search(r"[,@\s]", str(source)), "expected a simple mod jar path")
     with tempfile.TemporaryDirectory(prefix="wa-forge-test-") as temp:
@@ -661,10 +714,10 @@ def terminate(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def arguments(description, *, distribution=None):
+def arguments(description, *, distribution=None, optional_angel=False):
     parser = argparse.ArgumentParser(description=description)
     for option in ("mcharness", "runtime", "wa", "angel", "java"):
-        parser.add_argument("--" + option, required=True, type=lambda s: Path(s).resolve(strict=True))
+        parser.add_argument("--" + option, required=option != "angel" or not optional_angel, type=lambda s: Path(s).resolve(strict=True))
     if distribution is None:
         parser.add_argument("--server", choices=DISTRIBUTIONS, default="forge")
         parser.add_argument("--bootstrap-crucible", action="store_true",
@@ -676,7 +729,7 @@ def arguments(description, *, distribution=None):
 
 
 if __name__ == "__main__":
-    parser = arguments(__doc__)
+    parser = arguments(__doc__, optional_angel=True)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--local-auth", dest="mode", action="store_const", const="local")
     modes.add_argument("--wa-disabled", dest="mode", action="store_const", const="disabled")
@@ -684,13 +737,13 @@ if __name__ == "__main__":
     modes.add_argument("--provider-screen", action="store_true", help="exercise vanilla provider forms")
     modes.add_argument("--registration-screen", choices=("OPEN", "INVITE_ONLY", "CLOSED"),
                        help="exercise vanilla registration under this server policy")
-    parser.add_argument("--standalone-gui", action="store_true", help="run the full standalone client UI")
-    parser.add_argument("--without-modular-ui", action="store_true", help="exercise automatic standalone fallback")
+    parser.add_argument("--without-modular-ui", action="store_true", help="omit ModularUI from the fixture")
+    parser.add_argument("--angel-side", choices=("both", "client", "server"), default="both",
+                        help="install --angel on one or both sides of a WA server test")
     parser.set_defaults(mode="stock")
     args = parser.parse_args()
-    args.standalone_gui |= args.without_modular_ui
-    if args.standalone_gui and args.provider_screen:
-        parser.error("--provider-screen drives the classic manager. Use standalone_ui.py for standalone provider forms")
     if args.login_screen or args.registration_screen or args.provider_screen:
         args.mode = "local"
+    if args.angel_side != "both" and (not args.angel or args.mode == "stock"):
+        parser.error("--angel-side needs --angel and a WA server mode")
     run(args)

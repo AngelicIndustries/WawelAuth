@@ -16,8 +16,8 @@ import com.mojang.authlib.GameProfile;
 
 import betterquesting.api.api.QuestingAPI;
 import betterquesting.storage.NameCache;
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelserver.FallbackWhitelistLookup;
 import industries.angelic.wawelauth.wawelserver.ProviderAwareUserListManager;
 import industries.angelic.wawelauth.wawelserver.ProviderQualifiedPlayerLookup;

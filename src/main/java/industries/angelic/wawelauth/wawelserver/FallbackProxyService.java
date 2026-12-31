@@ -23,12 +23,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.angellib.util.NetUtil;
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
+import industries.angelic.wawelauth.wawelcore.util.NetworkAddress;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelnet.BinaryResponse;
 import industries.angelic.wawelauth.wawelnet.NetException;
 import industries.angelic.wawelauth.wawelnet.RequestContext;
@@ -364,7 +364,7 @@ public class FallbackProxyService {
     }
 
     private static String normalizeUrl(String raw) {
-        return NetUtil.normalizeHttpUrl(raw);
+        return NetworkAddress.normalizeHttpUrl(raw);
     }
 
     private static String urlEncode(String value) {

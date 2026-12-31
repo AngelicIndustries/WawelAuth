@@ -1,5 +1,4 @@
 wawelauth.configgui.title=Wawel Auth
-wawelauth.gui.account_manager.classic=Classic UI
 wawelauth.gui.account_manager.texture_title=Skin and cape
 wawelauth.gui.account_manager.open_folder=Open Wawel Auth folder
 wawelauth.gui.account_manager.config=Config
@@ -314,8 +313,6 @@ wawelauth.gui.account_manager.cape_selected=Cape file selected: %s
 wawelauth.gui.account_manager.preview_none=None
 wawelauth.gui.account_manager.preview_cape=Cape
 wawelauth.gui.account_manager.preview_elytra=Elytra
-wawelauth.gui.account_manager.cape_toggle_off=[ ] Cape
-wawelauth.gui.account_manager.cape_toggle_on=[x] Cape
 wawelauth.gui.account_manager.choose_texture_first=Choose a skin or cape file first.
 wawelauth.gui.account_manager.credentials=Credentials
 wawelauth.gui.account_manager.credentials_unavailable=Credential management is available only for Wawel Auth accounts.

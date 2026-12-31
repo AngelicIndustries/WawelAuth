@@ -24,10 +24,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.client.gui.AccountNavigator;
+import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
 import industries.angelic.wawelauth.client.gui.LoadingSpinner;
 import industries.angelic.wawelauth.client.gui.ServerTooltipText;

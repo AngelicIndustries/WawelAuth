@@ -7,9 +7,8 @@ import java.util.concurrent.RejectedExecutionException;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
-import industries.angelic.angellib.services.http.HttpPortUnification;
-import industries.angelic.angellib.services.http.ReverseProxyHttpHandler;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.compat.angellib.AngelLibBridge;
 import industries.angelic.wawelauth.wawelserver.WawelServer;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -64,7 +63,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
 
         HttpRouter.MatchResult match = router.match(request.getMethod(), path);
         if (match == null) {
-            if (ReverseProxyHttpHandler.tryHandle(ctx, request)) {
+            if (GameNetwork.usesAngelLib() && AngelLibBridge.forward(ctx, request)) {
                 return;
             }
             sendJson(
@@ -80,14 +79,14 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
             ctx.channel()
                 .remoteAddress(),
             ctx.pipeline()
-                .get(HttpPortUnification.SSL_HANDLER_NAME) instanceof SslHandler);
+                .get(ProtocolSwitchHandler.SSL_HANDLER_NAME) instanceof SslHandler);
 
         // The full request has arrived and responses always close the connection,
         // so the read timeout would only misfire while a worker is still busy.
         if (ctx.pipeline()
-            .get(HttpPortUnification.TIMEOUT_HANDLER_NAME) != null) {
+            .get(ProtocolSwitchHandler.TIMEOUT_HANDLER_NAME) != null) {
             ctx.pipeline()
-                .remove(HttpPortUnification.TIMEOUT_HANDLER_NAME);
+                .remove(ProtocolSwitchHandler.TIMEOUT_HANDLER_NAME);
         }
 
         // Run the handler on the worker pool. Blocking there (PBKDF2, fallback

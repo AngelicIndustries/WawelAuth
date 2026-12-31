@@ -37,12 +37,6 @@ final class StandaloneCapeCreator extends GuiScreen {
     private static final String KEY = "wawelauth.gui.cape_creator.";
     private static final int CLOSE = 0, IMAGE = 1, BACKGROUND = 2, COLOR = 3, CLEAR = 4, ELYTRA = 5, APNG = 6, GIF = 7,
         SAVE = 8, APPLY = 9, PREVIEW_MODE = 10;
-    private static final ResourceLocation CAPE_ICON = new ResourceLocation(
-        "wawelauth",
-        "textures/icon_player_cape.png");
-    private static final ResourceLocation NONE_ICON = new ResourceLocation(
-        "wawelauth",
-        "textures/icon_player_none.png");
     private static final int HEIGHT = 212, PAD = 9, STEP = 23, PREVIEW = 218;
     private final StandaloneBackdrop backdrop;
     private final ClientProvider provider;
@@ -56,7 +50,7 @@ final class StandaloneCapeCreator extends GuiScreen {
     private String status = "";
     private boolean busy, previewRunning, previewDirty, closed, started, dragging, openingColor;
     private GuiButton previewMode;
-    private boolean showCape = true;
+    private final StandaloneManagerPreview playerPreview = new StandaloneManagerPreview();
     private int x, y, inner;
     private PopupFrame.Button image, background, clear, apng, gif, save, apply;
 
@@ -115,7 +109,8 @@ final class StandaloneCapeCreator extends GuiScreen {
                     yPosition + height,
                     hover ? PopupFrame.BUTTON_HOVER : PopupFrame.BUTTON_IDLE);
                 PopupFrame.texture(
-                    showCape ? CAPE_ICON : NONE_ICON,
+                    playerPreview.mode()
+                        .icon(),
                     xPosition + 2,
                     yPosition + 2,
                     18,
@@ -219,7 +214,7 @@ final class StandaloneCapeCreator extends GuiScreen {
                 saveFormat = CapeExport.Format.GIF;
                 break;
             case PREVIEW_MODE:
-                showCape = !showCape;
+                playerPreview.cycle();
                 break;
             case SAVE:
                 if (canExport()) save();
@@ -299,8 +294,9 @@ final class StandaloneCapeCreator extends GuiScreen {
         super.drawScreen(mx, my, ticks);
         String tooltip = null;
         if (clear.mousePressed(mc, mx, my)) tooltip = GuiText.tr(KEY + "clear_background");
-        else if (previewMode.mousePressed(mc, mx, my))
-            tooltip = GuiText.tr(StandaloneTextureScreen.KEY + (showCape ? "preview_cape" : "preview_none"));
+        else if (previewMode.mousePressed(mc, mx, my)) tooltip = GuiText.tr(
+            playerPreview.mode()
+                .translationKey());
         else if (apng.mousePressed(mc, mx, my)) tooltip = GuiText.tr(KEY + "format_apng");
         else if (gif.mousePressed(mc, mx, my)) tooltip = GuiText.tr(KEY + "format_gif");
         else if (mx >= x && mx < x + inner && my >= y + 138 && my < y + 148) tooltip = statusLine();
@@ -326,9 +322,10 @@ final class StandaloneCapeCreator extends GuiScreen {
             if (model == null) model = account.getLocalSkinModel();
         }
         drawRect(x + PREVIEW, y, x + inner, y + 132, 0x50000000);
-        StandaloneManagerPreview.drawCreator(
+        playerPreview.drawCreator(
+            account,
             skin,
-            showCape ? previewTexture.getLocation() : null,
+            previewTexture.getLocation(),
             model,
             x + PREVIEW,
             y,

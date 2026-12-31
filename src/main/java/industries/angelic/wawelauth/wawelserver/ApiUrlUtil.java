@@ -4,10 +4,10 @@ import java.net.InetAddress;
 
 import net.minecraft.server.MinecraftServer;
 
-import industries.angelic.angellib.util.NetworkAddressUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
+import industries.angelic.wawelauth.wawelcore.util.NetworkAddress;
 
 /**
  * URL resolution helpers shared by services that talk to the local or
@@ -49,7 +49,7 @@ public final class ApiUrlUtil {
 
         InetAddress loopback = InetAddress.getLoopbackAddress();
         String host = loopback == null ? "127.0.0.1" : loopback.getHostAddress();
-        return "http://" + NetworkAddressUtil.formatHostPort(host, port);
+        return "http://" + NetworkAddress.formatHostPort(host, port);
     }
 
     private static String ensureHttpScheme(String value) {

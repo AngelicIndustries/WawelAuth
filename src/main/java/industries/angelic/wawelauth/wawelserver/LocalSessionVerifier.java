@@ -17,12 +17,12 @@ import com.mojang.authlib.exceptions.AuthenticationUnavailableException;
 import com.mojang.authlib.minecraft.MinecraftSessionService;
 
 import cpw.mods.fml.common.network.handshake.NetworkDispatcher;
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import io.netty.util.AttributeKey;
 
 /**

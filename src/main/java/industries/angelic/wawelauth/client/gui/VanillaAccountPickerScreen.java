@@ -439,7 +439,6 @@ final class VanillaAccountPickerScreen extends GuiScreen {
     }
 
     private void dialog(PickerTarget.Dialog dialog) {
-        if (!AccountNavigator.standalone()) close();
         AccountNavigator.openDialog(target, dialog);
     }
 

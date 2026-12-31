@@ -7,7 +7,7 @@ import java.nio.file.Files;
 
 import javax.imageio.ImageIO;
 
-import industries.angelic.angellib.util.GifUtil;
+import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 
 /** The picture a cape is made from: the frames of a GIF with their delays, or a single still image. */
 public final class CapeSource {

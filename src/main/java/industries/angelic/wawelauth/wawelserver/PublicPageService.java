@@ -28,7 +28,6 @@ import com.mojang.authlib.GameProfile;
 
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.ModContainer;
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelFaceRendererServer;
@@ -38,6 +37,7 @@ import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelnet.BinaryResponse;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
 

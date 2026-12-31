@@ -155,8 +155,7 @@ public final class PluginLoginControls {
             if (!visible) return;
             super.drawButton(mc, mouseX, mouseY);
             boolean hovered = func_146115_a();
-            int color = control.icon == AccountActionIcon.REMOVE
-                ? (hovered ? WawelAuthStyle.TEXT_DANGER_HOVER : WawelAuthStyle.TEXT_DANGER)
+            int color = control.icon == AccountActionIcon.REMOVE ? (hovered ? PopupFrame.DANGER : 0xFFD84444)
                 : (hovered ? PopupFrame.TEXT_PRIMARY : PopupFrame.TEXT_BUTTON_IDLE);
             int inset = (SIZE - AccountActionIcon.SIZE) / 2;
             control.icon.drawWithShadow(mc, xPosition + inset, yPosition + inset, color);

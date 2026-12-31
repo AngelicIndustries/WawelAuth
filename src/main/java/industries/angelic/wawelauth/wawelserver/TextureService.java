@@ -17,8 +17,6 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 
 import org.w3c.dom.Node;
 
-import industries.angelic.angellib.util.ApngUtil;
-import industries.angelic.angellib.util.GifUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.SkinImageUtil;
@@ -30,6 +28,8 @@ import industries.angelic.wawelauth.wawelcore.data.TextureType;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.data.WawelToken;
+import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
+import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 import industries.angelic.wawelauth.wawelcore.storage.ProfileDAO;
 import industries.angelic.wawelauth.wawelcore.storage.TokenDAO;
 import industries.angelic.wawelauth.wawelnet.NetException;

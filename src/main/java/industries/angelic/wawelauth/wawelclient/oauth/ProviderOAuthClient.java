@@ -16,12 +16,12 @@ import net.minecraft.util.StatCollector;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 public abstract class ProviderOAuthClient implements DeviceOAuthClient {
 

@@ -13,7 +13,6 @@ import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerAboutToStartEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.event.FMLServerStoppingEvent;
-import industries.angelic.angellib.services.http.HttpPortUnification;
 import industries.angelic.wawelauth.client.render.skinlayers.SkinLayersConfig;
 import industries.angelic.wawelauth.common.ServerTaskScheduler;
 import industries.angelic.wawelauth.compat.HqmLegacyNames;
@@ -22,7 +21,7 @@ import industries.angelic.wawelauth.packet.PacketHandler;
 import industries.angelic.wawelauth.wawelcore.config.ClientConfig;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.skin.SkinPartsServerHandler;
-import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
+import industries.angelic.wawelauth.wawelnet.GameNetwork;
 import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
 import industries.angelic.wawelauth.wawelserver.AssignedNameSupport;
 import industries.angelic.wawelauth.wawelserver.CommandWawelAuth;
@@ -37,6 +36,7 @@ public class CommonProxy {
     public void preInit(FMLPreInitializationEvent event) {
         if (event.getSide()
             .isServer()) ServerPatches.requireStartupGuard();
+        GameNetwork.initialize();
         Config.loadAll(event.getModConfigurationDirectory());
 
         try {
@@ -85,10 +85,6 @@ public class CommonProxy {
         }
 
         ServerConfig.Http httpConfig = config.getHttp();
-        HttpPortUnification.setRequestHandler(
-            HttpRequestHandler::new,
-            httpConfig.getReadTimeoutSeconds(),
-            httpConfig.getMaxContentLengthBytes());
 
         if (config.hasAbsoluteLikeApiRoot()) {
             failAbsoluteApiRootStartup(config);
@@ -111,9 +107,8 @@ public class CommonProxy {
 
         if (httpConfig.isHttpsEnabled()) {
             HttpsContextProvider.prepareForStartup();
-            HttpPortUnification
-                .setHttpsSupport(HttpsContextProvider::newServerEngine, httpConfig.getTlsHandshakeTimeoutSeconds());
         }
+        GameNetwork.startHttp(httpConfig);
     }
 
     public void serverStarting(FMLServerStartingEvent event) {
@@ -148,6 +143,7 @@ public class CommonProxy {
         ProxyBackend.stop();
         HqmLegacyNames.clear();
         ServerTaskScheduler.clear();
+        GameNetwork.stopHttp();
         HttpsContextProvider.shutdown();
         WawelServer.stop();
     }

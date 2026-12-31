@@ -33,11 +33,11 @@ def read_status(stream):
     return ("local" if wa["localAuthSupported"] else "disabled"), status.get("players", {})
 
 
-def status_packets(port, angel, *, address="127.0.0.1", source="127.0.0.1"):
+def status_packets(port, angel, *, legacy=False, address="127.0.0.1", source="127.0.0.1"):
     if (address, source) != ("127.0.0.1", "127.0.0.1") and (address not in BACKENDS.values() or source not in (PROXY, OTHER)):
         raise ValueError("expected a fixture address")
     # AngelLib 1.0.4 marks a server list ping with a zero port in the handshake.
-    host = address.encode("ascii")
+    host = address.encode("ascii") + (b"\0angellib\0" if legacy else b"")
     handshake = bytes([0, 5, len(host)]) + host + (0 if angel else port).to_bytes(2, "big") + b"\x01"
     ping = b"\x01" + bytes(8)
     result = []

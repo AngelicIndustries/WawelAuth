@@ -18,9 +18,6 @@ import com.google.gson.JsonPrimitive;
 import com.mojang.authlib.GameProfile;
 import com.mojang.util.UUIDTypeAdapter;
 
-import industries.angelic.angellib.util.NetUtil;
-import industries.angelic.angellib.util.StringUtil;
-
 /**
  * Looks up a player's profile by name with a provider's bulk name lookup: Mojang's
  * {@code /minecraft/profile/lookup/bulk/byname} or authlib-injector's {@code /api/profiles/minecraft}. Candidate URLs
@@ -63,10 +60,10 @@ public final class ProfileNameLookup {
         List<String> urls = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
 
-        String root = NetUtil.normalizeHttpUrl(apiRoot);
-        String services = NetUtil.normalizeHttpUrl(servicesUrl);
-        String account = NetUtil.normalizeHttpUrl(accountUrl);
-        String session = NetUtil.normalizeHttpUrl(sessionUrl);
+        String root = NetworkAddress.normalizeHttpUrl(apiRoot);
+        String services = NetworkAddress.normalizeHttpUrl(servicesUrl);
+        String account = NetworkAddress.normalizeHttpUrl(accountUrl);
+        String session = NetworkAddress.normalizeHttpUrl(sessionUrl);
 
         addIfNew(urls, seen, appendPath(root, AUTHLIB_INJECTOR));
         addIfNew(urls, seen, appendPath(root, BULK_BY_NAME));
@@ -109,7 +106,7 @@ public final class ProfileNameLookup {
         for (int i = 0; i < urls.size(); i++) {
             Response response = transport.post(urls.get(i), payload);
 
-            String discoveredApiRoot = NetUtil.normalizeHttpUrl(response.apiLocation);
+            String discoveredApiRoot = NetworkAddress.normalizeHttpUrl(response.apiLocation);
             if (discoveredApiRoot != null) {
                 addIfNew(urls, seen, appendPath(discoveredApiRoot, AUTHLIB_INJECTOR));
                 addIfNew(urls, seen, appendPath(discoveredApiRoot, BULK_BY_NAME));

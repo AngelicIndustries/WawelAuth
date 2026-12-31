@@ -86,8 +86,8 @@ dependencies {
 
     // Compile + runtime
     devOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:0.12.21:dev")
+    // Keep a compatible version in the development pack. Release jars link it only in compat/angellib.
     devOnlyNonPublishable(angelLibDependency)
-    devOnlyNonPublishable("com.github.GTNewHorizons:ModularUI2:2.4.7-1.7.10:dev")
     devOnlyNonPublishable("com.github.GTNewHorizons:ServerUtilities:2.5.12:dev")
     devOnlyNonPublishable("com.github.GTNewHorizons:BetterQuesting:3.10.1-GTNH:dev")
     devOnlyNonPublishable("ganymedes01.etfuturum:Et-Futurum-Requiem:2.7.10-GTNH:dev")
@@ -97,7 +97,7 @@ dependencies {
     compileOnly("org.jetbrains:annotations:26.1.0")
     compileOnly("com.github.GTNewHorizons:lwjgl3ify:3.1.2:dev")
     compileOnly("org.lwjgl:lwjgl-sdl:3.4.3")
-    compileOnly("com.github.GTNewHorizons:GTNH-Web-Map:0.4-beta-1:dev")
+    compileOnly("com.github.GTNewHorizons:GTNH-Web-Map:0.4-beta-1:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:twilightforest:2.8.10:dev")
     compileOnly("com.github.GTNewHorizons:Botania:1.14.5-GTNH:dev")
 
@@ -115,8 +115,6 @@ dependencies {
     // Test
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.mojang:brigadier:1.0.18")
-    // The cape creator's tests read their GIFs back with AngelLib's reader, as the game does.
-    testImplementation(angelLibDependency)
 
     /*
     implementation(rfg.deobf("net.smart:SmartMoving:1.7.10-15.8.2-maka"))

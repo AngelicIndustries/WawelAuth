@@ -2,8 +2,8 @@ package industries.angelic.wawelauth.wawelclient.data;
 
 import java.util.UUID;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * A stored account in the client account manager.

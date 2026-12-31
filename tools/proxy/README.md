@@ -75,7 +75,7 @@ java -Dmojang.sessionserver=http://127.0.0.1:24451/session/minecraft/hasJoined \
    The comparison tool below does not import them.
 
 WA clients see the enabled providers in the server list before joining.
-The proxy adds its own provider list to AngelLib's 1.7.10 status reply
+The proxy adds its own provider list to the AngelLib-compatible 1.7.10 status reply
 and sends it again after each backend join. It advertises no local
 registration. Keep provider names, URLs and skin domains suitable for
 public display. For compatibility with older clients, set `accountUrl`

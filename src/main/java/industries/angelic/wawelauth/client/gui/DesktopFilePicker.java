@@ -1,5 +1,6 @@
 package industries.angelic.wawelauth.client.gui;
 
+import java.awt.Desktop;
 import java.awt.FileDialog;
 import java.awt.Frame;
 import java.awt.GraphicsEnvironment;
@@ -26,6 +27,38 @@ final class DesktopFilePicker implements TextureFileDialogs.Backend {
         } catch (ReflectiveOperationException | LinkageError ignored) {
             return false;
         }
+    }
+
+    static void openFolder(File directory) {
+        if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) return;
+        String url = directory.toURI()
+            .toASCIIString();
+        try {
+            if (isAndroidLauncher()) {
+                // Pojav's open action accepts a NUL-terminated UTF-8 URI.
+                Class.forName("org.lwjgl.glfw.CallbackBridge")
+                    .getMethod("nativeClipboard", int.class, byte[].class)
+                    .invoke(null, 2002, (url + "\0").getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop()
+                .isSupported(Desktop.Action.OPEN)) {
+                Desktop.getDesktop()
+                    .open(directory);
+                return;
+            }
+        } catch (ReflectiveOperationException | IOException | RuntimeException | LinkageError ignored) {
+            // Older desktop and launcher implementations may only support opening a file URI.
+        }
+        for (String type : new String[] { "org.lwjglx.Sys", "org.lwjgl.Sys" }) {
+            try {
+                Object result = Class.forName(type)
+                    .getMethod("openURL", String.class)
+                    .invoke(null, url);
+                if (!Boolean.FALSE.equals(result)) return;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {}
+        }
+        industries.angelic.wawelauth.WawelAuth.LOG.warn("Could not open the configuration directory");
     }
 
     @Override

@@ -16,8 +16,8 @@ import net.minecraft.server.management.UserListWhitelist;
 
 import com.mojang.authlib.GameProfile;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 public final class ProviderAwareCommandResolver {
 

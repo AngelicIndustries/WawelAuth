@@ -26,11 +26,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.client.gui.AccountNavigator;
+import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
 import industries.angelic.wawelauth.client.gui.LogoButton;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;

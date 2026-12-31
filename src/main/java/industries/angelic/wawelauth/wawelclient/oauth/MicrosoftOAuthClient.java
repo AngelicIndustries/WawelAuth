@@ -31,12 +31,12 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.sun.net.httpserver.HttpServer;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * Microsoft OAuth flow for Minecraft accounts (MSA -> XBL -> XSTS -> Minecraft services).

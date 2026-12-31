@@ -11,6 +11,7 @@ import signal
 import socket
 import struct
 import tempfile
+import zlib
 
 from forge import (CRUCIBLE, HOST, Server, client, prepare_server, read, receipt, registration_screen,
                    require, terminate, wait)
@@ -31,6 +32,21 @@ SKIN = base64.b64decode(
     "5gov82Shvr9Gavx/f6fQAAAAAAAACJAX7/4O0eAAAAAAAAyAygBAEAAAAAAAB7gBIEAAAAAAAA7AFKEAAAAAAAALAH"
     "KEEAAAAAAADAHqAEAQAAAAAAAHuAEgQAAAAAAAC+A9hDmFJKpd1+bwAAAABJRU5ErkJggg=="
 )
+
+
+def renderer_skin():
+    """Keep overlays transparent. Some 1.7 renderers clear the whole hat quadrant on opaque test images."""
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+    def pixel(x, y):
+        if (y < 16 and x < 32) or (16 <= y < 32 and x < 56) or (48 <= y and 16 <= x < 48):
+            return b"\x32\x73\xaa\xff" if (x // 4 + y // 4) % 2 else b"\xca\x88\x4b\xff"
+        return bytes(4)
+
+    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(64)) for y in range(64))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
 def saved_skin(actor):
@@ -113,6 +129,20 @@ def replay(actor, args, registered=False):
         actor.append("wait 3")
         action(f"click {button}")
 
+    def check_preview(label, toggle):
+        if not args.check_renderer:
+            return
+        modes = ["CAPE"] + (["ELYTRA"] if args.check_renderer == "elytra" else []) + ["NONE", "CAPE"]
+        for i, mode in enumerate(modes):
+            if i:
+                click(toggle)
+            actor.append("wait 5")
+            state = action("preview")
+            require(state.startswith(mode + "/SLIM/"), f"{label} expected {mode} with slim skin, got {state}")
+            if i != len(modes) - 1:
+                capture(label + "_" + mode.lower())
+        print("Verified", label, state)
+
     def escape(target):
         actor.append("key 1")
         expect(target)
@@ -186,8 +216,9 @@ def replay(actor, args, registered=False):
     action("accounts 2")
     home = actor.game.parents[1] / "home"
     skin = home / "fixture.png"
+    image = renderer_skin() if args.check_renderer else SKIN
     with skin.open("xb") as handle:
-        handle.write(SKIN)
+        handle.write(image)
     action("skinfile")
     expect("StandaloneTextureScreen", "drop")
     click(1)
@@ -202,18 +233,25 @@ def replay(actor, args, registered=False):
     action("dialog open")
     click(16)
     expect("StandaloneTextureScreen", "preview")
+    if args.check_renderer:
+        click(6)
+        actor.append("wait 5")
+        require(action("preview").startswith("CAPE/CLASSIC/"), "classic preview missing")
+        capture("upload_classic")
     click(7)  # Slim
+    check_preview("upload", 8)
     click(5)  # Apply
     wait(lambda: saved_skin(actor) == (str(skin), "SLIM"), "saved skin", actor.process, 10)
     actor.append("wait 8")
     expect(MANAGER, "applied_skin")
+    check_preview("applied", 15)
     click(10)
     expect(MANAGER, "menu_open")
     action("dialog saveSkin")
     for key in (208, 208, 208, 208, 28):  # Open folder, config, creator, save skin.
         actor.append(f"key {key}")
     exported = home / "WaBeta-skin.png"
-    wait(lambda: exported.is_file() and exported.read_bytes() == SKIN, "lossless skin export", actor.process, 10)
+    wait(lambda: exported.is_file() and exported.read_bytes() == image, "lossless skin export", actor.process, 10)
     expect(MANAGER)
     click(10)
     actor.append("wait 4")
@@ -223,6 +261,7 @@ def replay(actor, args, registered=False):
     action("dialog open")
     click(1)
     wait(lambda: action("enabled 8") == "true", "cape image loaded", actor.process, 12)
+    check_preview("creator", 10)
     action("dialog saveCape")
     click(8)
     cape = home / "fixture-cape.png"
@@ -283,22 +322,27 @@ def main():
     signal.signal(signal.SIGTERM, terminate)
     parser = ArgumentParser(description=__doc__)
     for name in ("mcharness", "wa", "angel"):
-        parser.add_argument("--" + name, type=lambda path: Path(path).resolve(strict=True), required=True)
+        parser.add_argument("--" + name, type=lambda path: Path(path).resolve(strict=True), required=name != "angel")
     parser.add_argument("--shots", type=Path, help="new directory for exported synthetic-account screenshots")
     parser.add_argument("--sizes", action="store_true",
                         help="check visible buttons and replay selected screens at 320x240 and 640x360 GUI units")
     parser.add_argument("--animated-cape", action="append", type=Path,
                         help="test an animated GIF or APNG on a disposable offline account (repeatable)")
+    parser.add_argument("--extra-mod", dest="extra_mods", action="append", default=[],
+                        type=lambda p: Path(p).resolve(strict=True), help="additional client jar (repeatable)")
+    parser.add_argument("--check-renderer", choices=("cape", "elytra"),
+                        help="verify preview isolation, skin models and equipment in each editor")
     parser.add_argument("--without-modular-ui", action="store_true")
     parser.add_argument("--lan", action="store_true", help="open LAN settings on an empty scratch world")
     parser.add_argument("--runtime", type=lambda p: Path(p).resolve(strict=True),
                         help="use a local Crucible fixture to test the registered-account panels instead")
     parser.add_argument("--java", type=lambda p: Path(p).resolve(strict=True), help="server Java 8 executable")
-    parser.set_defaults(standalone_gui=True)
     args = parser.parse_args()
     require((args.mcharness / "probe/src/harness/WawelStandaloneVerbs.java").is_file(), "missing standalone UI probe")
     if args.animated_cape and (args.runtime or args.lan):
         parser.error("use --animated-cape separately from --runtime and --lan")
+    if args.check_renderer and (args.runtime or args.animated_cape):
+        parser.error("use --check-renderer with the offline editor replay")
     if bool(args.runtime) != bool(args.java) or (args.runtime and args.lan):
         parser.error("supply --runtime and --java together, separately from --lan")
     if args.runtime:

@@ -10,7 +10,6 @@ import java.util.UUID;
 
 import net.minecraft.client.Minecraft;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.client.fakeworld.PreviewEntityRenderContext;
@@ -24,6 +23,7 @@ import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientAccou
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientProviderDAO;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * Client module singleton. Owns the SQLite DB, provider registry, account manager,

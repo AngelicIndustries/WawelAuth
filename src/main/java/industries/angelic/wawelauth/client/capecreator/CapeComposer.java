@@ -4,7 +4,7 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
-import industries.angelic.angellib.util.GifUtil;
+import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 
 /**
  * Puts a picture on a cape texture, as minecraftcapes.net's animated cape creator does: the picture fills the cape's

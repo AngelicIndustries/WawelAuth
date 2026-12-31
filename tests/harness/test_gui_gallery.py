@@ -1,4 +1,6 @@
 """Offline coverage for the gallery catalog and report builder."""
+from argparse import Namespace
+from contextlib import nullcontext
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -34,6 +36,14 @@ class GalleryTest(unittest.TestCase):
                                 ("shared", gallery.COMMON)):
             expected = sorted(key for _, key, _, versions in rows if versions.get(variant))
             self.assertEqual(expected, sorted(key for keys in checks.values() for key in keys.split()))
+
+    def test_comparison_runs_reference_jar_only_with_modular_ui(self):
+        args = Namespace(only=None, out=Path("."), wa="candidate", classic_wa="baseline")
+        with patch.object(gallery, "client", return_value=nullcontext()) as launch, patch.object(gallery, "replay"):
+            gallery.capture(args)
+        clients = [call.args[1] for call in launch.call_args_list]
+        self.assertEqual([(c.wa, c.without_modular_ui) for c in clients], [("candidate", True), ("baseline", False)])
+        self.assertEqual(args.wa, "candidate")
 
     def test_dialog_requires_its_own_panel(self):
         gallery.check_state("login", "classic", "AccountManagerScreen/wawelauth_login")

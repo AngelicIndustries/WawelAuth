@@ -16,9 +16,9 @@ import com.mojang.authlib.minecraft.MinecraftSessionService;
 import com.mojang.authlib.yggdrasil.YggdrasilMinecraftSessionService;
 
 import cpw.mods.fml.common.FMLCommonHandler;
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.gui.AccountToast;
+import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.client.gui.LauncherImportPromptHandler;
 import industries.angelic.wawelauth.compat.authlibinjector.AuthlibInjectorCompat;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;

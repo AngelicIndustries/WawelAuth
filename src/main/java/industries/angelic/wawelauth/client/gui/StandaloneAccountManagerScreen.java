@@ -17,7 +17,6 @@ import org.lwjgl.input.Mouse;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.FileUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.wawelclient.AccountActionQuery;
@@ -41,9 +40,9 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
     private static final String MANAGER = "wawelauth.gui.account_manager.";
     private static final String COMMON = "wawelauth.gui.common.";
 
-    private static final int DONE = 0, ADD = 1, LOGIN = 2, REGISTER = 3, CLASSIC = 4, REMOVE = 5, REAUTH = 6, LOCAL = 7,
-        UUID = 8, CREDENTIALS = 9, MENU = 10, TRUST = 11, FINGERPRINT = 12, TOGGLE_CAPE = 15, SET_SKIN = 16,
-        SET_CAPE = 17, RESET_SKIN = 18, REMOVE_CAPE = 19, PROVIDER = 100, SETTINGS = 200, ACCOUNT = 300;
+    private static final int DONE = 0, ADD = 1, LOGIN = 2, REGISTER = 3, REMOVE = 5, REAUTH = 6, LOCAL = 7, UUID = 8,
+        CREDENTIALS = 9, MENU = 10, TRUST = 11, FINGERPRINT = 12, TOGGLE_CAPE = 15, SET_SKIN = 16, SET_CAPE = 17,
+        RESET_SKIN = 18, REMOVE_CAPE = 19, PROVIDER = 100, SETTINGS = 200, ACCOUNT = 300;
     private static final int ROW = 14, SIDE = 112, PREVIEW_HEIGHT = 101, ACTION = 16;
     private static final int PROVIDER_ROWS = 6, ACCOUNT_ROWS = 7;
     private static final int STRIP_TOP = 0x30000000, STRIP_BOTTOM = 0x78000000;
@@ -59,9 +58,6 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
     private static final ResourceLocation MODEL = new ResourceLocation(
         "wawelauth",
         "textures/player_model_wide_cape.png");
-
-    private static final ResourceLocation CAPE_ON = new ResourceLocation("wawelauth", "textures/icon_player_cape.png");
-    private static final ResourceLocation CAPE_OFF = new ResourceLocation("wawelauth", "textures/icon_player_none.png");
 
     private final GuiScreen parent;
     private final AccountActionQuery actions = new AccountActionQuery();
@@ -80,7 +76,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
     private ClientAccount lastTextureQuery;
     private int textureActions;
     private StandaloneManagerTexture skin, cape;
-    private boolean showCape = true;
+    private final StandaloneManagerPreview playerPreview = new StandaloneManagerPreview();
     private int textureTick;
     private String saveStatus;
     private long statusUntil;
@@ -223,9 +219,6 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 new Entry(ACCOUNT + i, left, accountsY + i * ROW, listWidth, StandaloneManagerSelection.name(row)));
         }
         buttonList.add(new Icon(MENU, detailsX + 3, previewBottom - 19, ACTION, MANAGER + "menu", MENU_ICON));
-        // The optional renderer switch is only present when explicitly trying standalone with ModularUI installed.
-        if (AccountNavigator.classicAvailable())
-            textButton(CLASSIC, detailsX + 23, previewBottom - 19, 62, MANAGER + "classic", ButtonStyle.NORMAL);
         visibleActions = actions.current(selection.provider);
         textureActions = allowedTextures();
         if (selection.provider == null) return;
@@ -269,8 +262,10 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 right - 25,
                 previewBottom - 25,
                 22,
-                MANAGER + (showCape ? "cape_toggle_on" : "cape_toggle_off"),
-                showCape ? CAPE_ON : CAPE_OFF));
+                playerPreview.mode()
+                    .translationKey(),
+                playerPreview.mode()
+                    .icon()));
         x = detailsX;
         y = accountsY + 19 + (offline ? 0 : 10);
         for (int id = SET_SKIN; id <= REMOVE_CAPE; id++) {
@@ -335,11 +330,10 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
         ClientAccount row = selection.account;
         int span = right - detailsX;
         if (row != null) {
-            StandaloneManagerPreview.draw(
+            playerPreview.draw(
                 client.getTextureResolver(),
                 selection.provider,
                 row,
-                showCape,
                 detailsX,
                 providersY,
                 span,
@@ -412,7 +406,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
     }
 
     private void badge(int x, int y, int color) {
-        // Same check mark as the built-in badge in the ModularUI provider list.
+        // Built-in providers have a check mark beside their name.
         drawRect(x + 3, y + 4, x + 4, y + 6, color);
         drawRect(x + 4, y + 5, x + 5, y + 7, color);
         drawRect(x + 5, y + 4, x + 6, y + 6, color);
@@ -647,8 +641,6 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 reveal();
             }
         } else if (id == DONE) mc.displayGuiScreen(parent);
-        else if (id == CLASSIC)
-            AccountNavigator.openClassicManager(parent, selection.providerName(), selection.accountId());
         else if (id == TRUST) {
             actions.invalidate();
             refresh(selection.providerName(), selection.accountId());
@@ -669,7 +661,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 height,
                 button,
                 () -> menu = null,
-                () -> FileUtil.openFolder(Config.getConfigDir()),
+                () -> DesktopFilePicker.openFolder(Config.getConfigDir()),
                 () -> mc.displayGuiScreen(GuiFactory.forAccountManager(this)),
                 this::openCapeCreator,
                 skin == null ? null : () -> saveTexture(true),
@@ -693,7 +685,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 editor.selected(skin ? TextureType.SKIN : TextureType.CAPE, file);
             }, this::textureStatus);
         } else if (id == TOGGLE_CAPE) {
-            showCape = !showCape;
+            playerPreview.cycle();
             rebuild();
         } else if (id == REMOVE) mc.displayGuiScreen(new RemoveConfirmation());
     }

@@ -5,7 +5,7 @@ import java.awt.image.BufferedImage;
 import org.junit.Assert;
 import org.junit.Test;
 
-import industries.angelic.angellib.util.ApngUtil;
+import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 
 public class AnimatedCapeDecodeTest {
 

@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
@@ -12,6 +11,7 @@ import industries.angelic.wawelauth.wawelclient.oauth.DeviceOAuthClient;
 import industries.angelic.wawelauth.wawelclient.oauth.MicrosoftOAuthClient;
 import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClient;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /** Maps interactive login and renewal results to the same stored profile. */
 abstract class OAuthSession extends AccountSession {

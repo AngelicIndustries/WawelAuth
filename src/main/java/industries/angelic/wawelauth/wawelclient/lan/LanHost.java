@@ -26,8 +26,6 @@ import com.mojang.authlib.minecraft.MinecraftSessionService;
 import com.mojang.authlib.properties.Property;
 import com.mojang.authlib.yggdrasil.YggdrasilMinecraftSessionService;
 
-import industries.angelic.angellib.services.S00PacketServerInfoModifyService;
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.gui.ProviderDisplayName;
 import industries.angelic.wawelauth.compat.authlibinjector.AuthlibInjectorCompat;
@@ -40,6 +38,8 @@ import industries.angelic.wawelauth.wawelcore.ping.PlayerProviderSyncPayload;
 import industries.angelic.wawelauth.wawelcore.ping.WawelCapabilitySyncPayload;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
+import industries.angelic.wawelauth.wawelnet.GameNetwork;
 import industries.angelic.wawelauth.wawelserver.MinecraftProfiles;
 
 /**
@@ -67,11 +67,10 @@ public final class LanHost {
     private LanHost() {}
 
     public static void registerPingHandler() {
-        S00PacketServerInfoModifyService.registerHandler((response, angelLibPresent) -> {
-            if (!angelLibPresent) return null;
+        GameNetwork.advertise(() -> {
             IntegratedServer server = openServer();
             if (server == null) return null;
-            return new S00PacketServerInfoModifyService.KeyValue(WawelAuth.MODID, capabilitiesPayload(server));
+            return capabilitiesPayload(server);
         });
     }
 

@@ -6,7 +6,7 @@ import java.io.IOException;
 
 import javax.imageio.ImageIO;
 
-import industries.angelic.angellib.util.ApngUtil;
+import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 
 /**
  * The finished cape file: for a picture with several frames an animated GIF or APNG, for a still one a PNG. Wawel Auth

@@ -43,11 +43,7 @@ public final class LauncherImportPromptHandler {
         }
 
         prompted = true;
-        if (AccountNavigator.standalone()) {
-            mc.displayGuiScreen(launcher(mc.currentScreen, accountImport, candidate));
-        } else {
-            LauncherImportPromptScreen.open(candidate);
-        }
+        mc.displayGuiScreen(launcher(mc.currentScreen, accountImport, candidate));
     }
 
     private static GuiScreen launcher(GuiScreen parent, LauncherAccountImport service, Candidate candidate) {

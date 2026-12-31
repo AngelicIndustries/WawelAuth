@@ -5,15 +5,15 @@ import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.util.StatCollector;
 
 /** Translation and pixel fitting for screens that can load before any widget library. */
-final class GuiText {
+public final class GuiText {
 
     private GuiText() {}
 
-    static String tr(String key) {
+    public static String tr(String key) {
         return StatCollector.translateToLocal(key);
     }
 
-    static String tr(String key, Object... args) {
+    public static String tr(String key, Object... args) {
         return StatCollector.translateToLocalFormatted(key, args);
     }
 

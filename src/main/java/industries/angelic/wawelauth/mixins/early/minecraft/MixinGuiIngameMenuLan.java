@@ -10,8 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.gui.GuiManageLan;
+import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.wawelclient.lan.LanWorld;
 
 /** Once the world is open to LAN, the pause menu's Open to LAN button, which vanilla greys out, manages it instead. */

@@ -9,7 +9,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 
 /**
- * Shared by both account managers and cape creators. Adapted from AngelLib FileUtil (2157406, LGPL-3.0, 2026-12-30).
+ * Shared by the account manager and cape creator. Adapted from AngelLib FileUtil (2157406, LGPL-3.0, 2026-12-30).
  */
 final class TextureFileDialogs {
 

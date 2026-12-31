@@ -11,9 +11,9 @@ import java.util.Map;
 
 import com.google.gson.JsonObject;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * Shared HTTP transport, form encoding, and browser-launch helpers for the OAuth clients.

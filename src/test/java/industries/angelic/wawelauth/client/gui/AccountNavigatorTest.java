@@ -27,11 +27,12 @@ public class AccountNavigatorTest {
             Class.forName(AccountNavigator.class.getName(), true, isolated)
                 .getDeclaredMethods();
             for (String screen : new String[] { "StandaloneAccountManagerScreen", "StandaloneManagerPreview",
-                "StandaloneTextureScreen", "TextureFileDialogs", "DesktopFilePicker", "StandaloneCapeCreator",
-                "StandaloneCapeColorPicker", "StandaloneCredentials", "StandaloneProxyScreen", "StandaloneLanScreen",
-                "StandaloneConfirmScreen", "VanillaAccountPickerScreen", "VanillaLoginScreen",
-                "VanillaRegistrationScreen", "VanillaAddProviderScreen", "VanillaProviderSettingsScreen",
-                "FactorScreen", "StandaloneServerDropScreen" }) {
+                "PlayerPreviewEntity", "PreviewBackMode", "PreviewRenderContext", "StandaloneTextureScreen",
+                "TextureFileDialogs", "DesktopFilePicker", "StandaloneCapeCreator", "StandaloneCapeColorPicker",
+                "StandaloneCredentials", "StandaloneProxyScreen", "StandaloneLanScreen", "StandaloneConfirmScreen",
+                "VanillaAccountPickerScreen", "VanillaLoginScreen", "VanillaRegistrationScreen",
+                "VanillaAddProviderScreen", "VanillaProviderSettingsScreen", "FactorScreen",
+                "StandaloneServerDropScreen" }) {
                 Class<?> type = Class.forName(
                     AccountNavigator.class.getPackage()
                         .getName() + "." + screen,

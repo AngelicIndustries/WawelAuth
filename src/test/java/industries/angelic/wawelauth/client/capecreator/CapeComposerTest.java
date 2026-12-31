@@ -10,8 +10,8 @@ import javax.imageio.ImageIO;
 import org.junit.Assert;
 import org.junit.Test;
 
-import industries.angelic.angellib.util.GifUtil;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
+import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 import industries.angelic.wawelauth.wawelserver.TextureService;
 
 public class CapeComposerTest {
@@ -137,9 +137,9 @@ public class CapeComposerTest {
             .create(source, null, new CapeComposer.Options(2, 0xFF0000, true), null, CapeExport.Format.APNG);
         Assert.assertTrue(export.isAnimated());
         Assert.assertEquals("png", export.extension());
-        Assert.assertTrue(industries.angelic.angellib.util.ApngUtil.isAnimated(export.getData()));
+        Assert.assertTrue(industries.angelic.wawelauth.wawelcore.image.ApngUtil.isAnimated(export.getData()));
 
-        GifUtil.GifData apng = industries.angelic.angellib.util.ApngUtil.read(export.getData());
+        GifUtil.GifData apng = industries.angelic.wawelauth.wawelcore.image.ApngUtil.read(export.getData());
         Assert.assertEquals(3, apng.getFrameCount());
         Assert.assertEquals(120, apng.getDelayMs(1));
         Assert.assertEquals(

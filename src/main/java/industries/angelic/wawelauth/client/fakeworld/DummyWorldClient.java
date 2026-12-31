@@ -12,17 +12,9 @@ import net.minecraft.profiler.Profiler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.EnumDifficulty;
 import net.minecraft.world.EnumSkyBlock;
-import net.minecraft.world.World;
 import net.minecraft.world.WorldSettings;
 import net.minecraft.world.WorldType;
-import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraftforge.common.util.ForgeDirection;
-
-import com.cleanroommc.modularui.ModularUI;
-import com.cleanroommc.modularui.utils.fakeworld.DummyChunkProvider;
-
-import cpw.mods.fml.common.ObfuscationReflectionHelper;
 
 public class DummyWorldClient extends WorldClient {
 
@@ -42,19 +34,6 @@ public class DummyWorldClient extends WorldClient {
             EnumDifficulty.PEACEFUL,
             new Profiler());
         this.provider.setDimension(Integer.MAX_VALUE);
-        int providerDim = this.provider.dimensionId;
-        this.provider.registerWorld(this);
-        this.provider.setDimension(providerDim);
-        this.chunkProvider = this.createChunkProvider();
-        this.calculateInitialSkylight();
-        // De-allocate lightUpdateBlockList, checkLightFor uses this
-        ObfuscationReflectionHelper
-            .setPrivateValue(World.class, this, null, ModularUI.isDevEnv ? "lightUpdateBlockList" : "field_72994_J");
-    }
-
-    @Override
-    protected IChunkProvider createChunkProvider() {
-        return new DummyChunkProvider(this);
     }
 
     @Override
@@ -75,16 +54,6 @@ public class DummyWorldClient extends WorldClient {
     @Override
     public TileEntity getTileEntity(int x, int y, int z) {
         return null;
-    }
-
-    @Override
-    public int getLightBrightnessForSkyBlocks(int x, int y, int z, int unknown) {
-        return super.getLightBrightnessForSkyBlocks(x, y, z, unknown);
-    }
-
-    @Override
-    public float getLightBrightness(int x, int y, int z) {
-        return super.getLightBrightness(x, y, z);
     }
 
     @Override
@@ -164,26 +133,6 @@ public class DummyWorldClient extends WorldClient {
 
     @Override
     public boolean updateLightByType(EnumSkyBlock b, int x, int y, int z) {
-        return true;
-    }
-
-    @Override
-    public Chunk getChunkFromBlockCoords(int x, int z) {
-        return null;
-    }
-
-    @Override
-    public Chunk getChunkFromChunkCoords(int x, int z) {
-        return null;
-    }
-
-    @Override
-    public IChunkProvider getChunkProvider() {
-        return null;
-    }
-
-    @Override
-    protected boolean chunkExists(int p_72916_1_, int p_72916_2_) {
         return true;
     }
 

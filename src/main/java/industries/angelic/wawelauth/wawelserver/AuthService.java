@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.crypto.PasswordHasher;
@@ -22,6 +21,7 @@ import industries.angelic.wawelauth.wawelcore.storage.InviteDAO;
 import industries.angelic.wawelauth.wawelcore.storage.ProfileDAO;
 import industries.angelic.wawelauth.wawelcore.storage.TokenDAO;
 import industries.angelic.wawelauth.wawelcore.storage.UserDAO;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelnet.NetException;
 import industries.angelic.wawelauth.wawelnet.RequestContext;
 

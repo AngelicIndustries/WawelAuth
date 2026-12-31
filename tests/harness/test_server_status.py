@@ -64,6 +64,14 @@ class StatusTest(unittest.TestCase):
         handshake = sock.sendall.call_args_list[0].args[0]
         self.assertTrue(handshake.endswith(b"127.0.0.1\x00\x00\x01\x01\x00"))
 
+    def test_legacy_status_keeps_the_real_port_and_marks_the_hostname(self):
+        with patch("socket.create_connection") as connect:
+            sock = connect.return_value.__enter__.return_value
+            sock.makefile.return_value = BytesIO(b"\x09\x01" + bytes(8))
+            server_status.status_packets(25565, False, legacy=True)
+            handshake = sock.sendall.call_args_list[0].args[0]
+            self.assertTrue(handshake.endswith(b"127.0.0.1\0angellib\0\x63\xdd\x01\x01\x00"))
+
     def test_requires_one_reply_and_no_metadata_on_ordinary_connections(self):
         for before, marked, after in [
             (["none"], ["local", "none"], ["none"]),

@@ -1,16 +1,18 @@
 # Direct Forge and Crucible checks
 
 This opt-in test runs a real 1.7.10 client against a disposable dedicated server on
-127.0.0.1. All three modes use the built WA client with the vanilla picker enabled.
+127.0.0.1. All three modes use the built WA client and its standalone picker.
 Run all three against Forge first, then change only the server distribution.
 
 ## Screenshot comparison
 
-Use the normal desktop WA jar and AngelLib. Run from the WawelAuth checkout.
+Use the current desktop WA jar, the desktop jar built from `ba02a1a` as
+`CLASSIC_WA_JAR`, and AngelLib. Run from the WawelAuth checkout.
 
 ```sh
 python3 -B tests/harness/gui_gallery.py --mcharness ../McHarness \
-  --wa "$WA_JAR" --angel "$ANGEL_JAR" --out build/reports/gui-gallery
+  --wa "$WA_JAR" --classic-wa "$CLASSIC_WA_JAR" --angel "$ANGEL_JAR" \
+  --out build/reports/gui-gallery
 ```
 
 Open `build/reports/gui-gallery/index.html`. The page embeds every PNG and
@@ -20,7 +22,7 @@ view ID such as `#credentials` to the URL. Keep the adjacent files for reruns.
 - `--list` prints the view IDs.
 - Add `--only login picker` to the capture command to refresh individual views.
 - `--render-only --out build/reports/gui-gallery` rebuilds the page without
-  launching Minecraft. Use a fresh directory when changing the WA jar.
+  launching Minecraft. Use a fresh directory when changing either WA jar.
 - Add `--check-frames` to either command to compare the outer borders of
   paired popups in pixels. This requires Pillow. The page stays available
   if a check fails. Review control placement and full screens visually.
@@ -66,9 +68,16 @@ applies each in turn, reads back the OpenGL texture across multiple ticks,
 then checks removal. Using several files tests texture reuse. With
 `--shots`, screenshots include the supplied artwork.
 
-The default installs ModularUI and opts into the new manager with
-`-Dwawelauth.standaloneGui=true`. Add `--without-modular-ui` to omit the jar
-and test automatic fallback without that JVM property. To check a registered
+Use `--check-renderer cape --extra-mod "$SKIN_MOD_JAR"` to compare the active
+and preview renderer classes, model isolation and texture height. The replay
+checks the camera and player after drawing. Review the resulting classic and
+slim screenshots for missing limbs. For wings use `--check-renderer elytra`
+with `--extra-mod "$ET_FUTURUM_JAR"`. Repeat `--extra-mod` to test combinations.
+
+Omit `--angel` to run the entire replay without AngelLib.
+The default fixture includes ModularUI for coexistence checks. Add
+`--without-modular-ui` to omit it. Both use the standalone screens.
+To check a registered
 account, replace `--lan` with `--runtime "$CRUCIBLE" --java "$JAVA8_HOME/bin/java"`.
 This mode exercises registration and login against a disposable local server,
 then opens Credentials and reads the initial two-step verification status.
@@ -106,6 +115,16 @@ python3 -Bu tests/harness/forge.py "$@"
 python3 -Bu tests/harness/forge.py "$@" --wa-disabled
 python3 -Bu tests/harness/forge.py "$@" --local-auth
 ```
+
+For the minimal client and server, omit `--angel` from the arguments above
+and add `--without-modular-ui`. With `--angel`, use `--angel-side client`
+or `--angel-side server` to test mixed installs against a WA server. The
+default installs AngelLib on both sides when its jar is supplied.
+
+The local control also checks the legacy AngelLib hostname marker and
+an HTTP path outside WA. With server-side AngelLib, a disposable loopback
+service receives that request through a configured reverse proxy route.
+Without it WA returns 404. All configuration stays in the test directory.
 
 - The stock server has no mods and runs in offline mode. The expected UUID
   comes from the vanilla offline player name.
@@ -622,7 +641,7 @@ Count reminders in the client chat log for that join alone.
 | Second | WaBeta | Sign in once | 19 |
 
 With local auth, check three pings after each server start. Ordinary,
-AngelLib (port zero) and ordinary must each return exactly one status
+marked (port zero) and ordinary must each return exactly one status
 reply with providers `none`, `local` and `none` respectively. After each
 join, both ping types must report one online player and include the
 correct name and UUID in the hover sample.
@@ -924,7 +943,11 @@ For 2.4.13-GTNH, 1.0.4.83, 1.0.4.102, 1.0.4.107, 1.0.5.120 and
 1.0.5.120-JADED_PATCHED add `--lib "$CCL"` with the pack's CodeChickenLib
 and use its CodeChickenCore. ModularUI 2.4.7 refuses NEI 1.x. The
 dedicated fixture omits its private ModularUI copy for those runs.
-These checks cover dedicated servers. NEI 1.x client compatibility remains open.
+These checks cover dedicated servers. For the client menu replay use
+`standalone_ui.py --without-modular-ui --lan --check-renderer cape` with
+`--extra-mod` for each of NEI 1.0.5.111, CodeChickenCore 1.0.7.46 and
+CodeChickenLib 1.1.3.138. Omit `--angel`. This covers WA screens with NEI
+loaded. It does not exercise the NEI inventory overlay.
 
 The NEI probe calls the load and unload methods used by the login hooks.
 It saves a diamond and a control emerald through the server's extended

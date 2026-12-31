@@ -16,7 +16,6 @@ import net.minecraft.server.management.UserListEntry;
 
 import com.mojang.authlib.GameProfile;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorUserList;
@@ -27,6 +26,7 @@ import industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.storage.UserListProviderBindingDAO;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 public final class ProviderAwareUserListManager {
 

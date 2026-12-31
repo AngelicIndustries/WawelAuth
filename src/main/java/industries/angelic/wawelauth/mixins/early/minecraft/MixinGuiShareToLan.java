@@ -10,8 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import industries.angelic.angellib.util.GuiText;
 import industries.angelic.wawelauth.client.gui.AccountNavigator;
+import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.wawelclient.lan.LanWorld;
 
 /** Open to LAN also sets which providers' players may join. */

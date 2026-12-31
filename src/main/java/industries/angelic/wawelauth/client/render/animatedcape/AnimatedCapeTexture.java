@@ -18,15 +18,15 @@ import org.w3c.dom.Node;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.ApngUtil;
-import industries.angelic.angellib.util.GifUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.render.LocalTextureLoader;
+import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
+import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 
 /**
  * Wraps a {@link DynamicTexture} and cycles through GIF animation frames.
  * <p>
- * The GIF is decoded via AngelLib's {@link GifUtil} which stitches all frames
+ * The GIF is decoded via {@link GifUtil} which stitches all frames
  * into a single horizontal sprite sheet. Each tick, the appropriate frame's
  * pixels are copied into the dynamic texture.
  */

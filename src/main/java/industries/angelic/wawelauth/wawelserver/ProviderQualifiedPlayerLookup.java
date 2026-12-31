@@ -10,7 +10,7 @@ import net.minecraft.server.management.ServerConfigurationManager;
 
 import com.mojang.authlib.GameProfile;
 
-import industries.angelic.angellib.util.StringUtil;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 public final class ProviderQualifiedPlayerLookup {
 

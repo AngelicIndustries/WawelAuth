@@ -8,7 +8,6 @@ import java.util.List;
 
 import com.mojang.authlib.GameProfile;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
@@ -16,6 +15,7 @@ import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.util.ProfileNameLookup;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * Resolves whitelist lookups using explicit fallback provider selection:

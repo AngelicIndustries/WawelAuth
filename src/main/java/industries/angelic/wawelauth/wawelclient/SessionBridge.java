@@ -33,7 +33,6 @@ import com.mojang.authlib.exceptions.AuthenticationUnavailableException;
 import com.mojang.authlib.exceptions.InvalidCredentialsException;
 import com.mojang.authlib.properties.Property;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.picker.AcceptedAccounts;
 import industries.angelic.wawelauth.client.picker.AccountChoice;
@@ -49,6 +48,7 @@ import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * Bridge between WawelAuth account system and vanilla auth/session.

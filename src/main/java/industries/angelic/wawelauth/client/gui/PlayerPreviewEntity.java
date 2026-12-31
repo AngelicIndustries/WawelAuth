@@ -9,13 +9,13 @@ import net.minecraft.client.renderer.entity.RenderPlayer;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
 
-import com.cleanroommc.modularui.utils.fakeworld.DummyWorld;
 import com.mojang.authlib.GameProfile;
 
+import cpw.mods.fml.client.registry.RenderingRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.api.WawelTextureResolver;
+import industries.angelic.wawelauth.client.fakeworld.DummyWorldClient;
 import industries.angelic.wawelauth.client.render.ISkinModelOverride;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
 
@@ -30,25 +30,27 @@ public class PlayerPreviewEntity extends EntityOtherPlayerMP implements ISkinMod
     private final long previewCreatedAtNanos = System.nanoTime();
 
     public PlayerPreviewEntity(GameProfile profile) {
-        super(DummyWorld.INSTANCE, profile);
+        super(DummyWorldClient.INSTANCE, profile);
     }
 
-    /**
-     * Give GUI previews an isolated instance of the active player renderer. This preserves
-     * renderer-provided features without sharing mutable model state with live players.
-     */
-    public static void ensureIsolatedRenderer() {
+    /** Mods such as SimpleSkinBackport initialize the texture layout when Forge loads the renderer map. */
+    public static void registerRenderer() {
+        isolatedRenderer = new RenderPlayer();
+        isolatedRendererClass = RenderPlayer.class;
+        RenderingRegistry.registerEntityRenderingHandler(PlayerPreviewEntity.class, isolatedRenderer);
+    }
+
+    /** Follow replacements of the player renderer, leaving its live model untouched. */
+    static void ensureIsolatedRenderer() {
         RenderManager renderManager = RenderManager.instance;
         Render activeRenderer = renderManager.entityRenderMap.get(EntityPlayer.class);
         Class<? extends Render> activeRendererClass = activeRenderer == null ? RenderPlayer.class
-            : activeRenderer.getClass()
-                .asSubclass(Render.class);
-
-        if (isolatedRenderer == null || isolatedRendererClass != activeRendererClass) {
+            : activeRenderer.getClass();
+        if (isolatedRendererClass != activeRendererClass) {
             isolatedRenderer = createIsolatedRenderer(activeRendererClass, renderManager);
             isolatedRendererClass = activeRendererClass;
+            renderManager.entityRenderMap.put(PlayerPreviewEntity.class, isolatedRenderer);
         }
-        renderManager.entityRenderMap.put(PlayerPreviewEntity.class, isolatedRenderer);
     }
 
     private static Render createIsolatedRenderer(Class<? extends Render> rendererClass, RenderManager renderManager) {
@@ -82,24 +84,16 @@ public class PlayerPreviewEntity extends EntityOtherPlayerMP implements ISkinMod
 
     @Override
     public ResourceLocation getLocationCape() {
-        if (!capeVisible) return null;
-        return forcedCape != null ? forcedCape : super.getLocationCape();
+        return capeVisible ? forcedCape : null;
     }
 
     @Override
     public boolean func_152122_n() { // AbstractClientPlayer.hasCape
-        if (!capeVisible) return false;
-        if (forcedCape != null) return true;
-        return super.func_152122_n(); // hasCape
+        return getLocationCape() != null;
     }
 
     private ResourceLocation forcedSkin;
     private ResourceLocation forcedCape;
-
-    public void prepareTextureUpload() {
-        forcedSkin = null;
-        forcedCape = null;
-    }
 
     public void setForcedSkin(ResourceLocation forcedSkin) {
         this.forcedSkin = forcedSkin;
@@ -107,12 +101,6 @@ public class PlayerPreviewEntity extends EntityOtherPlayerMP implements ISkinMod
 
     public void setForcedCape(ResourceLocation forcedCape) {
         this.forcedCape = forcedCape;
-    }
-
-    public void clearTextures() {
-        this.forcedSkinModel = null;
-        forcedSkin = WawelTextureResolver.getDefaultSkin();
-        forcedCape = WawelTextureResolver.getDefaultCape();
     }
 
     public void setCapeVisible(boolean capeVisible) {
@@ -130,7 +118,7 @@ public class PlayerPreviewEntity extends EntityOtherPlayerMP implements ISkinMod
 
     @Override
     public int getBrightnessForRender(float partialTicks) {
-        // Preview entity lives in DummyWorld; avoid querying chunk lighting.
+        // Preview entity lives in a preview world; avoid querying chunk lighting.
         return 0x00F000F0;
     }
 

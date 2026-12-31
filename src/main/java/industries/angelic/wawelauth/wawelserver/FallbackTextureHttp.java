@@ -9,9 +9,9 @@ import java.net.URI;
 import java.net.URL;
 import java.net.UnknownHostException;
 
-import industries.angelic.angellib.util.NetUtil;
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
+import industries.angelic.wawelauth.wawelcore.util.NetworkAddress;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelnet.NetException;
 
 /**
@@ -147,7 +147,7 @@ final class FallbackTextureHttp {
     }
 
     private static String normalizeUrl(String raw) {
-        return NetUtil.normalizeHttpUrl(raw);
+        return NetworkAddress.normalizeHttpUrl(raw);
     }
 
     private static boolean isRedirectStatus(int status) {

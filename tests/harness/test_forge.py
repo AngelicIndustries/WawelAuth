@@ -424,6 +424,12 @@ joined Jack first 2
         self.assertEqual({p.name for p in (bare / "mods").glob("*.jar")},
                          {"wawelauth-test.jar", "angellib-test.jar", "gtnhlib-test.jar", "unimixins-all-test.jar"})
 
+        standalone = self.root / "standalone"
+        forge.prepare_server(runtime, standalone, 12345, mods, "local", copy_angel=False)
+        self.assertEqual({p.name for p in (standalone / "mods").glob("*.jar")},
+                         {"wawelauth-test.jar", "gtnhlib-test.jar", "unimixins-all-test.jar"})
+        self.assertTrue((mods / "angellib-test.jar").exists())
+
     def test_pack_review_distinguishes_owner_guest_and_private_channel(self):
         first, second, crew = pack_migration.FIRST, pack_migration.SECOND, pack_migration.CREW
         rows = [dict(source="spacestation_901.dat/" + kind, name=name, assigned_uuid=uid)

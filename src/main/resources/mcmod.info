@@ -13,8 +13,8 @@
 		"logoFile": "assets/${modId}/Logo_Dragon_Outline.png",
 		"screenshots": [],
 		"parent": "",
-		"requiredMods": ["angellib"],
-		"dependencies": ["angellib"],
+		"requiredMods": ["gtnhlib"],
+		"dependencies": ["gtnhlib", "angellib"],
 		"dependants": [],
 		"useDependencyInformation": false
 	}]

@@ -15,10 +15,10 @@ import net.minecraft.client.Minecraft;
 
 import com.google.gson.Gson;
 
-import industries.angelic.angellib.util.StringUtil;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelcore.config.JsonConfigIO;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
  * Wawel Auth's settings for one singleplayer world, kept in the world's folder so they move with it: the account it's

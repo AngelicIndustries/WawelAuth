@@ -11,7 +11,7 @@ import net.minecraft.util.ResourceLocation;
 
 import org.lwjgl.opengl.GL11;
 
-/** Shared by the in-game login form and ModularUI panels. Coordinates are in scaled GUI pixels. */
+/** Shared by account screens and in-game prompts. Coordinates are in scaled GUI pixels. */
 final class PopupFrame {
 
     static final int SURFACE = 0xFF222426;
@@ -137,7 +137,6 @@ final class PopupFrame {
         return (color & 0xFF000000) == 0 ? color | 0xFF000000 : color;
     }
 
-    /** Use the same palette for vanilla screens without loading ModularUI widgets. */
     static final class Button extends GuiButton {
 
         private final ButtonStyle style;

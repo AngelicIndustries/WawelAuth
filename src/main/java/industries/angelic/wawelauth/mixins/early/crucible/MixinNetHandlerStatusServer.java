@@ -13,10 +13,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-import industries.angelic.angellib.mixininterfaces.INetworkManager;
-import industries.angelic.angellib.services.S00PacketServerInfoModifyService;
 import industries.angelic.wawelauth.core.ServerPatchPlan;
 import industries.angelic.wawelauth.core.ServerPatches;
+import industries.angelic.wawelauth.wawelnet.GameNetwork;
 import io.netty.util.concurrent.GenericFutureListener;
 
 /** Dev-286 sends vanilla replies before the Bukkit event and a second pair after it. */
@@ -63,9 +62,6 @@ public abstract class MixinNetHandlerStatusServer implements ServerPatchPlan.Sta
                 source.func_151331_c()
                     .clone());
         }
-        if (((INetworkManager) field_147313_b).isAngelClient()) {
-            S00PacketServerInfoModifyService.modify(response, true);
-        }
-        return response;
+        return GameNetwork.reply(field_147313_b, response);
     }
 }

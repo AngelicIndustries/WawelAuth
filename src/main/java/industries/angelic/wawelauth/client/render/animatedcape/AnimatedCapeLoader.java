@@ -14,8 +14,8 @@ import net.minecraft.util.ResourceLocation;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.angellib.util.ApngUtil;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 
 /**
  * Animates downloaded capes that are APNGs. Providers such as Drasl serve them as plain PNGs without saying they're

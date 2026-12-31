@@ -1,5 +1,7 @@
 package industries.angelic.wawelauth.wawelcore.ping;
 
+import static industries.angelic.wawelauth.wawelcore.util.StringUtil.trimToNull;
+
 import java.net.URI;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -142,12 +144,6 @@ public final class WawelPingPayload {
         }
         result.addAll(dedup);
         return result;
-    }
-
-    private static String trimToNull(String raw) {
-        if (raw == null) return null;
-        String value = raw.trim();
-        return value.isEmpty() ? null : value;
     }
 
     public static String normalizeUrl(String raw) {

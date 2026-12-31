@@ -117,7 +117,8 @@ public final class WawelGalleryVerbs implements Verbs {
         Object client = call(Class.forName(CLIENT + "WawelClient"), "instance");
         check(((File) call(client, "getDataDir")).getCanonicalFile().equals(new File(game, "config/wawelauth/client")),
                 "unexpected WA data directory");
-        check((Boolean) nav("classicAvailable") == modular && (Boolean) nav("standalone") != modular
+        check((Boolean) call(Class.forName("cpw.mods.fml.common.Loader"), "isModLoaded", "modularui2") == modular
+                && (!modular || !(Boolean) nav("standalone"))
                 && !Boolean.getBoolean("wawelauth.vanillaPicker"), "wrong renderer");
         accounts = call(client, "getAccountManager");
         registry = call(client, "getProviderRegistry");

@@ -42,12 +42,6 @@ final class StandaloneTextureScreen extends GuiScreen {
     private static final ResourceLocation CLASSIC_ICON = new ResourceLocation(
         "wawelauth",
         "textures/player_model_wide.png");
-    private static final ResourceLocation CAPE_ICON = new ResourceLocation(
-        "wawelauth",
-        "textures/icon_player_cape.png");
-    private static final ResourceLocation NONE_ICON = new ResourceLocation(
-        "wawelauth",
-        "textures/icon_player_none.png");
 
     private final WawelClient client = WawelClient.instance();
     private final ClientProvider provider;
@@ -58,7 +52,7 @@ final class StandaloneTextureScreen extends GuiScreen {
     private File file, dropped;
     private TextureUploadPreview preview;
     private boolean reset, slim, dispatchingClick, layoutPending;
-    private boolean showCape = true;
+    private final StandaloneManagerPreview playerPreview = new StandaloneManagerPreview();
     private CompletableFuture<String> pending;
     private String status = "";
     private int statusColor, left, top, inner, previewY, previewHeight, controls, bottom;
@@ -201,7 +195,9 @@ final class StandaloneTextureScreen extends GuiScreen {
         }
 
         String tooltip() {
-            if (id == PREVIEW_MODE) return GuiText.tr(KEY + (showCape ? "preview_cape" : "preview_none"));
+            if (id == PREVIEW_MODE) return GuiText.tr(
+                playerPreview.mode()
+                    .translationKey());
             return GuiText.tr(KEY + (id == SLIM ? "skin_model.slim" : "skin_model.classic"));
         }
 
@@ -213,7 +209,8 @@ final class StandaloneTextureScreen extends GuiScreen {
             drawRect(xPosition, yPosition, xPosition + width, yPosition + height, bg);
             if (id == PREVIEW_MODE) {
                 PopupFrame.texture(
-                    showCape ? CAPE_ICON : NONE_ICON,
+                    playerPreview.mode()
+                        .icon(),
                     xPosition + 2,
                     yPosition + 2,
                     18,
@@ -264,7 +261,7 @@ final class StandaloneTextureScreen extends GuiScreen {
             type = selected;
             file = image;
             slim = true;
-            showCape = true;
+            playerPreview.beginUpload(type == TextureType.SKIN);
             status = GuiText.tr(KEY + "file_path", image.getAbsolutePath());
             statusColor = PopupFrame.TEXT_SECONDARY;
         } catch (Exception ex) {
@@ -340,7 +337,7 @@ final class StandaloneTextureScreen extends GuiScreen {
                 dropped = null;
                 selected(target, image);
             }
-            case PREVIEW_MODE -> showCape = !showCape;
+            case PREVIEW_MODE -> playerPreview.cycle();
             case CLASSIC, SLIM -> {
                 slim = button.id == SLIM;
                 initGui();
@@ -400,9 +397,10 @@ final class StandaloneTextureScreen extends GuiScreen {
             : preview.getLocation();
         SkinModel model = skin ? (slim ? SkinModel.SLIM : SkinModel.CLASSIC)
             : textures.getResolvedSkinModel(account.getProfileUuid(), provider);
-        StandaloneManagerPreview.draw(
+        playerPreview.drawUpload(
+            account,
             body,
-            showCape ? cape : null,
+            cape,
             model == null ? account.getLocalSkinModel() : model,
             left,
             previewY,
@@ -420,6 +418,7 @@ final class StandaloneTextureScreen extends GuiScreen {
 
     @Override
     public void onGuiClosed() {
+        playerPreview.endUpload();
         if (preview != null) preview.close();
         preview = null;
     }
