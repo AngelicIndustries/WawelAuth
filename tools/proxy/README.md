@@ -172,3 +172,107 @@ snapshot. Review the underlying worlds separately. The tool never writes
 a merged directory or selects a winning owner.
 
 Run the synthetic cases with `python3 -B tools/proxy/test_review.py "$WA"`.
+
+## Plan a migration from stopped worlds
+
+Use Python 3.10+, JDK 25 and a checkout containing the harness NBT reader.
+Give each backend a complete, stopped **server directory copy** including
+`config/wawelauth/data/wawelauth.db`, the overworld and player lists.
+Keep the JSON in a private location outside the snapshots. It contains
+player identifiers, provider endpoints and permission evidence.
+
+```sh
+python3 -B tools/proxy/plan.py --wa "$WA" \
+    survival=/backups/survival space=/backups/space \
+    --world=space=overworld --local=survival=https://survival.example/auth/sessionserver \
+    --galacticraft --enderstorage > migration-plan.json
+```
+
+The default world folder is `world`. Specify a different direct child with
+`--world`. Map each recorded local issuer to its reviewed session endpoint.
+Station files and EnderStorage directories activate their respective name
+rules for the entire network. Pass the flags explicitly for planned mods.
+
+| Exit | Result | Operator action |
+|---|---|---|
+| 0 | `review` | Check `proposal.keep` by UUID and `proposal.reserve` against each world's evidence and warnings. |
+| 2 | `blocked` | No proposal. Resolve `conflicts` and each server's `blockers` on copies, then rerun. |
+| 1 | Incomplete scan | Check stderr, input paths, NBT, database sidecars and schema. Discard any redirected output. |
+
+The command reads each backend independently before proposing a shared
+directory. A missing local assignment blocks the plan even if another
+server has that UUID. Run `/wawelauth names preview` on an isolated copy
+and complete the normal operator review before retrying. Never assign
+ownership by matching a stale label alone.
+
+The report covers UUID player files and their embedded IDs, WA provider
+bindings, Server Utilities records, WA scoreboard owners, operators, bans,
+whitelists, Galacticraft stations and the active EnderStorage bank. It
+flags name-based Baubles, Twilight Forest, Thaumcraft and Galacticraft
+equipment for review. A stale label is a warning when the UUID agrees.
+Missing player lists and assignments with no player file also produce warnings.
+
+For PermissionsEx, the approval digest includes the local
+`plugins/PermissionsEx/` tree and `plugins/PermissionsEx*.jar`. The report
+warns you to inspect UUIDs, groups and inherited grants separately. Check
+the configured backend and back up external databases or custom file paths
+separately. Keep each world's permissions with its own backend. Verify a
+positive grant and an explicit denial in game before and after rollback.
+
+The planner cannot establish that every backend was supplied or inspect
+arbitrary plugin stores and region data. Verify those separately. No files
+are imported, no issuer is contacted and the proposal is never applied.
+Run `python3 -B tools/proxy/test_plan.py "$WA"` for the offline checks.
+
+## Stage an approved directory offline
+
+Use an immutable stopped snapshot throughout review and staging. Inspect
+the JSON from the preceding command, including warnings, before recording
+its SHA-256 with `sha256sum migration-plan.json`. Pass that saved digest as
+`APPROVED_SHA256`. An edited, reformatted or older report requires fresh
+review. The digest identifies the approved bytes. It does not authenticate
+the reviewer.
+
+Run from the same checkout with the same inputs. Choose an unused output
+path in a private staging folder outside all snapshots and server installs.
+
+```sh
+python3 -B tools/proxy/stage.py --wa "$WA" \
+    survival=/backups/survival space=/backups/space \
+    --world=space=overworld --local=survival=https://survival.example/auth/sessionserver \
+    --galacticraft --enderstorage --approve "$APPROVED_SHA256" \
+    --output /private/staging/names.db
+```
+
+The command regenerates the plan. Its fingerprints cover the assembled
+WA jar, local mappings, source WA databases and name reviews, server and
+fallback configuration, player lists and every file under each selected
+world. Plan and stage each read the full worlds twice. Redacted issuer URLs
+block staging. Resolve those endpoints before approval.
+
+Only the assignments and holds enter the new SQLite file. The tool checks
+the stored rows and SQLite integrity, then rechecks the inputs before
+publishing. The destination filesystem must support hard links. An existing
+file or SQLite sidecar stops publication. Keep the receipt with the reviewed
+plan. Check the database digest and enable the required `galacticraft` and
+`enderStorage` flags in the disposable proxy's `velocity.json`.
+
+### Rehearse rollback
+
+1. Keep stopped backups of the previous proxy directory and every backend.
+   Start with a separate trial network and isolated world copies. Leave
+   public traffic off. Install a copy of the staged file on the stopped
+   trial proxy. Velocity initializes its remaining tables on first start.
+2. Verify both join orders, transfers, inventories, XP and effective
+   permissions. Stop the proxy and backends cleanly. Retain the trial
+   databases and worlds separately. Never swap a database with pending
+   SQLite sidecars.
+3. Restore the pre-trial proxy and backend copies together. Compare hashes
+   before restart, then verify joins through the original connection path.
+   This rehearsal discards trial progress. It cannot reconcile writes made
+   after a live cutover.
+
+Run `python3 -B tools/proxy/test_stage.py "$WA"` for offline checks or
+[the existing-world rehearsal](../../tests/harness/README.md#standalone-velocity-plugin)
+for the complete disposable run. The staging command never installs or
+rolls back a running server.

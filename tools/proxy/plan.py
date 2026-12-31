@@ -1,0 +1,386 @@
+"""Read-only WA network migration plan for stopped 1.7.10 server snapshots."""
+import argparse
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from uuid import UUID
+import zlib
+
+# The bounded NBT reader is shared with the Anvil audit and the live replay.
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "tests/harness"))
+from region_owners import LIMIT, Tags
+
+
+def uuid(text):
+    if isinstance(text, str) and len(text) in (32, 36):
+        value = UUID(text)
+        if text.lower() in (str(value), value.hex):
+            return str(value)
+    raise ValueError("expected a Minecraft UUID")
+
+
+def checked(path):
+    if path.is_symlink():
+        raise ValueError(f"linked snapshot entry {path}")
+    return path
+
+
+def entries(path):
+    return sorted(checked(p) for p in path.iterdir()) if checked(path).exists() else []
+
+
+def nbt(path, *fields, keys_at=None):
+    try:
+        with checked(path).open("rb") as source, gzip.GzipFile(fileobj=source) as compressed:
+            raw = compressed.read(LIMIT + 1)
+        if len(raw) > LIMIT:
+            raise ValueError("oversized NBT file")
+        return Tags(raw, set(fields), keys_at=keys_at).root()
+    except (ValueError, OSError, EOFError, zlib.error) as error:
+        raise ValueError(f"{path}: {error}") from error
+
+
+PLAYER_LISTS = ("ops.json", "whitelist.json", "banned-players.json")
+SIDECARS = ("-wal", "-shm", "-journal")
+
+
+def digest(path):
+    value = hashlib.sha256()
+    if not path.is_file():
+        raise ValueError(f"expected a regular file at {path}")
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def closed(path):
+    if any(os.path.lexists(str(path) + suffix) for suffix in SIDECARS):
+        raise ValueError(f"SQLite sidecar present for {path}")
+
+
+class Snapshot:
+    def __init__(self, label, root, world):
+        self.root = checked(Path(root)).resolve(strict=True)
+        if not world or Path(world).name != world or world in (".", ".."):
+            raise ValueError("expected a world directory name")
+        self.world = checked(self.root / world)
+        self.data = checked(self.world / "data")
+        self.players = checked(self.world / "playerdata")
+        self.storage = checked(self.world / "EnderStorage")
+        plugins = checked(self.root / "plugins")
+        self.pex = checked(plugins / "PermissionsEx")
+        self.pex_jars = [checked(p) for p in sorted(plugins.glob("PermissionsEx*.jar"))]
+        self.stations = [f for f in entries(self.data) if re.fullmatch(r"spacestation_-?\d+\.dat", f.name)]
+        config = checked(checked(self.root / "config") / "wawelauth")
+        self.db = checked(checked(config / "data") / "wawelauth.db")
+        if not checked(self.world / "level.dat").is_file() or not self.players.is_dir() or not self.db.is_file():
+            raise ValueError(f"{label} needs level.dat, playerdata/ and a WA database")
+        self.owners = {}
+        self.holds = {}
+        self.bindings = {}
+        self.files = {}
+        self.saves = set()
+        self.storage_names = []
+        self.blockers = []
+        self.warnings = []
+
+    def fingerprint(self):
+        """Bind approvals to files, including inventory contents absent from the report."""
+        closed(self.db)
+        value = hashlib.sha256()
+
+        def record(path):
+            checked(path)
+            key = path.relative_to(self.root).as_posix()
+            if path.is_dir():
+                kind = "directory"
+            elif path.exists():
+                kind = digest(path)
+            else:
+                kind = "absent"
+            value.update(json.dumps([key, kind]).encode("ascii") + b"\n")
+            if kind == "directory":
+                for child in entries(path):
+                    record(child)
+
+        record(self.db)
+        record(self.db.parent / "server-names-review.json")
+        for name in ("server.json", "fallback-servers.json"):
+            record(self.db.parent.parent / name)
+        for name in (*PLAYER_LISTS, "server.properties"):
+            record(self.root / name)
+        record(self.pex)
+        for jar in self.pex_jars:
+            record(jar)
+        record(self.world)
+        return value.hexdigest()
+
+    def evidence(self, uid, source, name=None):
+        uid = uuid(uid)
+        self.files.setdefault(uid, []).append(source)
+        if name and uid in self.owners and name != self.owners[uid]["name"]:
+            self.warnings.append(f"{source} labels {uid} as {name}, assigned {self.owners[uid]['name']}")
+
+    def player(self, path):
+        uid = uuid(path.stem)
+        if uid in self.saves:
+            self.blockers.append(f"Multiple player files for {uid}")
+        self.saves.add(uid)
+        row = nbt(path, "UUIDMost", "UUIDLeast", "bukkit", "lastKnownName")
+        if "UUIDMost" in row and "UUIDLeast" in row:
+            embedded = UUID(bytes=b"".join(row[key].to_bytes(8, "big", signed=True)
+                                           for key in ("UUIDMost", "UUIDLeast")))
+            if str(embedded) != uid:
+                self.blockers.append(f"{path.name} contains a different UUID {embedded}")
+        else:
+            self.blockers.append(f"{path.name} lacks an embedded UUID")
+        self.evidence(uid, "playerdata/" + path.name, row.get("bukkit", {}).get("lastKnownName"))
+
+    def equipment(self, stem, source):
+        try:
+            uid = uuid(stem)
+        except ValueError:
+            self.blockers.append(f"Review name-based equipment in {source}")
+        else:
+            self.evidence(uid, source)
+
+    def records(self):
+        for path in entries(self.players):
+            if path.suffix == ".dat":
+                self.player(path)
+            elif re.fullmatch(r"\.(baub|tf|thaum)(back)?", path.suffix):
+                self.equipment(path.stem, "playerdata/" + path.name)
+        for path in entries(checked(self.world / "serverutilities") / "players"):
+            if path.suffix == ".dat":
+                row = nbt(path, "UUID", "Name")
+                self.evidence(row.get("UUID", path.stem), "serverutilities/players/" + path.name, row.get("Name"))
+        scoreboard = checked(self.data / "scoreboard.dat")
+        if scoreboard.exists():
+            keys = ("WawelAuthTeamsV1", "WawelAuthScoresV1")
+            scores = nbt(scoreboard, "data", *keys, "Owner", "Name")["data"]
+            for key in keys:
+                for i, row in enumerate(scores.get(key, [])):
+                    if "Owner" in row:
+                        self.evidence(row["Owner"], f"scoreboard.dat/{key}[{i}]", row.get("Name"))
+        equipment = checked(self.data / "GCInv_savefile.dat")
+        if equipment.exists():
+            for stem in sorted(nbt(equipment, "data", keys_at=1)["data"]):
+                self.equipment(stem, equipment.name + "#" + stem)
+        for file in PLAYER_LISTS:
+            path = checked(self.root / file)
+            if not path.exists():
+                self.warnings.append(f"{file} absent from snapshot")
+                continue
+            rows = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(rows, list):
+                raise ValueError(f"expected an array in {file}")
+            for index, row in enumerate(rows):
+                self.evidence(row["uuid"], f"{file}[{index}]", row.get("name"))
+
+    def storage_record(self, source, name, station=False):
+        if not name:
+            return
+        key = name.replace(".", "") if station else name
+        # Only corroborate an existing assignment or hold on this backend. Never infer a new owner.
+        owners, held = self.index[station].get(key, ([], []))
+        record = dict(source=source, name=name)
+        if len(owners) == 1 and not held:
+            record["assigned_uuid"] = owners[0]
+        elif held and not owners:
+            record["held"] = held
+        else:
+            self.blockers.append(f"Review unaccounted or ambiguous storage name {name} in {source}")
+        self.storage_names.append(record)
+
+    def legacy(self):
+        self.index = {}
+        for station in (False, True):
+            index = self.index[station] = {}
+            for uid, owner in self.owners.items():
+                name = owner["name"]
+                key = name.replace(".", "") if station else name
+                index.setdefault(key, ([], []))[0].append(uid)
+            for name in self.holds:
+                key = name.replace(".", "") if station else name
+                index.setdefault(key, ([], []))[1].append(name)
+        for path in self.stations:
+            row = nbt(path, "data", "owner", "allowedPlayers", "allowedPlayer")["data"]
+            self.storage_record(path.name + "/owner", row["owner"], station=True)
+            for invite in row.get("allowedPlayers", []):
+                self.storage_record(path.name + "/invite", invite["allowedPlayer"])
+        if self.storage.exists():
+            with checked(self.storage / "lock.dat").open("rb") as lock:
+                bank = lock.read(1)
+            if bank not in (b"\0", b"\1"):
+                raise ValueError("invalid EnderStorage lock")
+            path = self.storage / f"data{bank[0] + 1}.dat"
+            for key in sorted(nbt(path, keys_at=0)):
+                match = re.fullmatch(r"[0-9]+\|(.+)\|(item|liquid)", key)
+                if match and match[1] != "global":
+                    self.storage_record("EnderStorage/" + path.name + "#" + key, match[1])
+
+    def inspect(self):
+        if checked(self.db.parent / "server-names-review.json").exists():
+            self.blockers.append("Resolve pending server-names-review.json before combining directories")
+        self.records()
+        self.legacy()
+        if self.pex.exists() or self.pex_jars:
+            self.warnings.append("PermissionsEx detected. Verify the backend, UUID grants and effective permissions "
+                                 "separately. Only local plugins/PermissionsEx and PermissionsEx*.jar are fingerprinted.")
+        for uid, bindings in self.bindings.items():
+            for kind in bindings:
+                self.evidence(uid, kind)
+            providers = set(bindings.values())
+            if len(providers) > 1:
+                self.blockers.append(f"Review conflicting saved providers for {uid}")
+            if uid in self.owners and ("local" in providers) != (self.owners[uid]["source"] == "local"):
+                self.blockers.append(f"Review local versus external ownership for {uid}")
+        for uid in sorted(self.owners.keys() - self.saves):
+            self.warnings.append(f"No player save for assigned UUID {uid}")
+        for uid in sorted(self.files.keys() - self.owners.keys()):
+            self.blockers.append(f"Review missing assignment for {uid} from {', '.join(self.files[uid])}")
+        return dict(world=self.world.name, evidence=self.files, bindings=self.bindings, storage=self.storage_names,
+                    holds=self.holds, warnings=self.warnings, blockers=self.blockers)
+
+
+def compare(args, snapshots, flags):
+    command = [args.java, "-Dfile.encoding=UTF-8", "-cp", args.wa, HERE / "ReviewNames.java", "--inventory",
+               *flags, *("--local=" + value for value in args.local),
+               *(f"{key}={s.db}" for key, s in snapshots.items())]
+    result = subprocess.run(command, capture_output=True, encoding="utf-8", timeout=120)
+    if result.returncode not in (0, 2):
+        raise ValueError("Directory comparison failed. Check closed backups, WA schema and JDK.\n" + result.stderr)
+    blockers = []
+    lines = result.stdout.rstrip("\n").split("\n")
+    for line in lines[:-1]:
+        kind, label, *values = line.split("\t")
+        if kind == "conflict":
+            blockers.append(label + "  " + values[0])
+            continue
+        server = snapshots[label]
+        if kind == "owner":
+            uid, issuer, original, name, source = values
+            if uid in server.owners:
+                raise ValueError(f"duplicate UUID on {label}")
+            # Compare complete endpoints in Java, omit any private query or fragment from the report.
+            display = re.sub(r"[?#].*", "[redacted]", issuer)
+            if display != issuer:
+                server.blockers.append(f"Cannot stage a redacted issuer for {uid}")
+            server.owners[uid] = dict(issuer=display, source=source, original=original, name=name)
+        elif kind == "hold":
+            name, source = values
+            server.holds[name] = source
+        elif kind == "binding":
+            uid, category, provider = values
+            server.bindings.setdefault(uuid(uid), {})[category] = provider
+        else:
+            raise ValueError("unknown directory record")
+    if lines[-1] != f"summary\t{len(snapshots)}\t{len(blockers)}" or bool(blockers) != (result.returncode == 2):
+        raise ValueError("incomplete directory comparison")
+    return blockers
+
+
+def pairs(values):
+    result = {}
+    for entry in values:
+        label, value = entry.split("=", 1)
+        if not re.fullmatch("[a-zA-Z0-9_-]+", label) or not value or label in result:
+            raise ValueError("expected unique server=value arguments")
+        result[label] = value
+    return result
+
+
+def sources(args):
+    roots, worlds = pairs(args.servers), pairs(args.world)
+    if worlds.keys() - roots.keys() or pairs(args.local).keys() - roots.keys():
+        raise ValueError("unknown server in world or issuer mapping")
+    snapshots = {key: Snapshot(key, root, worlds.get(key, "world")) for key, root in sorted(roots.items())}
+    if len({s.root for s in snapshots.values()}) != len(snapshots):
+        raise ValueError("duplicate snapshot")
+    return snapshots
+
+
+def fingerprints(args, snapshots):
+    return dict(wa=digest(Path(args.wa)), snapshots={key: s.fingerprint() for key, s in snapshots.items()},
+                local={k: hashlib.sha256(v.encode()).hexdigest() for k, v in pairs(args.local).items()})
+
+
+def verify_inputs(args, report):
+    if report["inputs"] != fingerprints(args, sources(args)):
+        raise ValueError("snapshot or WA jar changed during review")
+
+
+def plan(args):
+    snapshots = sources(args)
+    inputs = fingerprints(args, snapshots)
+    flags = []
+    if args.galacticraft or any(s.stations for s in snapshots.values()):
+        flags.append("--galacticraft")
+    if args.enderstorage or any(s.storage.exists() for s in snapshots.values()):
+        flags.append("--enderstorage")
+    blockers = compare(args, snapshots, flags)
+    servers = {key: s.inspect() for key, s in snapshots.items()}
+    assignments = {}
+    for label, s in snapshots.items():
+        for uid, owner in s.owners.items():
+            assignments.setdefault(uid, {})[label] = owner
+    for uid, rows in assignments.items():
+        if len({row["original"] for row in rows.values()}) > 1:
+            blockers.append(f"Verify different provider usernames for {uid}")
+    count = len(blockers) + sum(len(s.blockers) for s in snapshots.values())
+    warnings = sum(len(s.warnings) for s in snapshots.values())
+    proposal = None
+    if not count:
+        # All sources for a UUID must already agree. No ordering or voting resolves a dispute.
+        keep = {}
+        for uid, rows in assignments.items():
+            owner = next(iter(rows.values()))
+            keep[uid] = {k: owner[k] for k in ("issuer", "original", "name")}
+        reserve = sorted({name for s in snapshots.values() for name in s.holds})
+        proposal = dict(keep=keep, reserve=reserve)
+    return dict(status="blocked" if count else "review", blockers=count, warnings=warnings, rules=flags,
+                conflicts=blockers, proposal=proposal, assignments=assignments, servers=servers,
+                version=1, inputs=inputs)
+
+
+def report_bytes(result):
+    return (json.dumps(result, indent=2, sort_keys=True) + "\n").encode("ascii")
+
+
+def arguments(description):
+    cli = argparse.ArgumentParser(description=description, allow_abbrev=False)
+    cli.add_argument("--java", default="java", help="JDK 25 java executable")
+    cli.add_argument("--wa", required=True, help="assembled WA mod jar")
+    cli.add_argument("--local", action="append", default=[], metavar="SERVER=SESSION_URL")
+    cli.add_argument("--world", action="append", default=[], metavar="SERVER=DIRECTORY")
+    cli.add_argument("--galacticraft", action="store_true")
+    cli.add_argument("--enderstorage", action="store_true")
+    cli.add_argument("servers", nargs="+", metavar="SERVER=SNAPSHOT")
+    return cli
+
+
+REVIEW_ERRORS = (ValueError, OSError, EOFError, zlib.error, KeyError, TypeError, AttributeError,
+                 OverflowError, subprocess.SubprocessError)
+
+
+def main():
+    args = arguments(__doc__).parse_args()
+    try:
+        result = plan(args)
+        verify_inputs(args, result)
+    except REVIEW_ERRORS as error:
+        print(f"Cannot complete migration review: {error}", file=sys.stderr)
+        return 1
+    sys.stdout.buffer.write(report_bytes(result))
+    return 2 if result["status"] == "blocked" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -17,9 +17,10 @@ KEEP = FIELDS | {"Level", "Entities", "TileEntities", "id", "x", "y", "z", "Pos"
 
 class Tags:
     """Read only selected fields. Skip bulk arrays and nested payloads such as inventories."""
-    def __init__(self, data, fields=KEEP):
+    def __init__(self, data, fields=KEEP, *, keys_at=None):
         self.data = data
         self.fields = fields
+        self.keys_at = keys_at
         self.pos = 0
         self.remaining = 500_000
 
@@ -64,7 +65,16 @@ class Tags:
             result = {}
             while child := self.number(1):
                 key = self.string()
+                # Named compound entries (EnderStorage, GCInv) need keys only.
+                if keep and depth == self.keys_at:
+                    if key in result:
+                        raise ValueError("duplicate storage key")
+                    result[key] = None
+                    self.value(child, False, depth+1)
+                    continue
                 wanted = keep and key in self.fields
+                if wanted and key in result:
+                    raise ValueError("duplicate tag")
                 value = self.value(child, wanted, depth+1)
                 if wanted:
                     result[key] = value
