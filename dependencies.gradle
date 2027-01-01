@@ -80,6 +80,8 @@ dependencies {
     runtimeOnlyNonPublishable(rfg.deobf("curse.maven:catalogue-vintage-1465746:8384975")) // 1.0.8-1.7.10
     //runtimeOnlyNonPublishable("org.fentanylsolutions.vintagedamageindicators:VintageDamageIndicators:test2")
     //runtimeOnlyNonPublishable(rfg.deobf("curse.maven:skinport-234948:3212017"))
+    // VintageResourcify registers ModularUI tooltip handlers during client startup.
+    runtimeOnlyNonPublishable("com.github.GTNewHorizons:ModularUI2:2.4.9-1.7.10:dev")
     runtimeOnlyNonPublishable("industries.angelic.vintageresourcify:VintageResourcify:1.0.6:dev")
     runtimeOnlyNonPublishable("industries.angelic.vrap:vrap:1.0.3:dev")
     runtimeOnlyNonPublishable("com.falsepattern:forgelin-mc1.7.10:2.4.3-2.4.10")
