@@ -40,19 +40,26 @@ public final class PlayerTextures {
         NativeImage wawelauth$prepare(NativeImage image);
     }
 
+    private static final AccountTextures local = new AccountTextures();
     private static final Set<ResourceLocation> live = new HashSet<>();
 
     private PlayerTextures() {}
 
     public static boolean register(GameProfile profile, SkinManager.SkinTextureCallback callback) {
-        String issuer = ServerProfile.issuer(profile);
-        if (issuer == null || profile.getId() == null || callback == null) return false;
+        if (profile.getId() == null || callback == null) return false;
         var mc = Minecraft.getInstance();
         var connection = mc.getConnection();
         if (connection == null || !mc.isSameThread()) return false;
         var id = profile.getId();
         var player = connection.getPlayerInfo(id);
         if (player == null || player.getProfile() != profile) return false;
+        if (connection.getConnection().isMemoryConnection()) {
+            var host = WorldAccounts.host(mc);
+            if (host != null && host.uuid.equals(id) && host.name.equals(profile.getName()))
+                return local.register(host, callback);
+        }
+        String issuer = ServerProfile.issuer(profile);
+        if (issuer == null) return false;
         var properties = profile.getProperties().get("textures");
         if (properties.size() != 1) return true;
         String original = ServerProfile.original(profile, WawelForge.assignedNames(connection.getConnection()));
@@ -152,5 +159,6 @@ public final class PlayerTextures {
         var textures = Minecraft.getInstance().getTextureManager();
         live.forEach(textures::release);
         live.clear();
+        local.close();
     }
 }

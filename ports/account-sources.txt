@@ -23,6 +23,8 @@ ProviderRegistry.java
 ServerCapabilities.java
 TextureUploadSupport.java
 TrustedProvider.java
+WorldAuthSettings.java
+WorldChoice.java
 YggdrasilSession.java
 data/**
 http/**

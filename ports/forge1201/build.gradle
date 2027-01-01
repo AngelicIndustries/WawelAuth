@@ -101,6 +101,7 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/client/gui/AuthenticatorQrTest.java'
     include 'industries/angelic/wawelauth/client/auth/ProviderFormTest.java'
     include 'industries/angelic/wawelauth/wawelclient/AccountStoreTest.java'
+    include 'industries/angelic/wawelauth/wawelclient/WorldChoiceTest.java'
     include 'industries/angelic/wawelauth/wawelclient/ClientSettingsTest.java'
     include 'industries/angelic/wawelauth/wawelclient/AccountManagerTest.java'
     include 'industries/angelic/wawelauth/wawelclient/DefaultProviderSeedingTest.java'
@@ -136,7 +137,7 @@ tasks.processResources {
             source.eachLine('UTF-8') { line ->
                 int at = line.indexOf('=')
                 if (at > 0 && (line.startsWith("wawelauth.configgui.") || line.startsWith("wawelauth.config.client") ||
-                    line =~ /^wawelauth\.gui\.(account_manager|server_picker|server_tooltip|common|status|add_provider|login|register|credentials|factor|plugin_login|server_login|limbo|authme|local_auth|cape_creator|drop|file_picker)\./))
+                    line =~ /^wawelauth\.gui\.(account_manager|world_picker|new_world|server_picker|server_tooltip|common|status|add_provider|login|register|credentials|factor|plugin_login|server_login|limbo|authme|local_auth|cape_creator|drop|file_picker)\./))
                     entries[line.substring(0, at)] = line.substring(at + 1)
             }
             target.parentFile.mkdirs()

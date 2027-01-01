@@ -30,9 +30,11 @@ abstract class PlayingAccount {
 
     @Inject(method = {"getProfileKeyPairManager", "m_231465_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$keys(CallbackInfoReturnable<ProfileKeyPairManager> ci) {
-        // External Yggdrasil accounts have no Microsoft chat key. Never sign as the launcher account.
-        var connection = ClientAccounts.playing((Minecraft) (Object) this);
-        if (connection != null && connection.wawelauth$account() != null) {
+        // A WA selection never uses the launcher's keys. A server rename alone keeps them.
+        var mc = (Minecraft) (Object) this;
+        var connection = ClientAccounts.playing(mc);
+        if (connection != null && (connection.wawelauth$account() != null
+            || connection.wawelauth$user() != null && mc.getSingleplayerServer() != null)) {
             ci.setReturnValue(ProfileKeyPairManager.EMPTY_KEY_MANAGER);
         }
     }

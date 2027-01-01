@@ -65,6 +65,8 @@ Open **Config** in the account manager menu or under **Mods → Wawel Auth**. De
 
 The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Browsing in the manager leaves the server choice alone.
 
+In **Select World**, click the face at the right of a world to choose a saved account. **Create World** has the same control at the top right. Choose **Launcher** or Shift-click the face to clear the choice. The world keeps the provider, UUID and name in `wawelauth/world.json`. Inventories follow the player UUID. If the account is missing, the world opens with the launcher and keeps the saved choice.
+
 Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Select a configured WA provider to register or manage a hosted account.
 
 Select an account to see which skin and cape actions its provider supports. Choose a file or drop a PNG or GIF on the manager, preview it and confirm. Offline accounts keep local file paths. The menu below the preview opens **Cape Creator** and can save available textures to disk. The preview button cycles through cape, Elytra and hidden. **Show on Elytra** controls whether the artwork is included on the wings when you export.
@@ -163,6 +165,8 @@ See `tests/harness/{authme_totp,limboauth,proxy_fixture,forge1201_live_plugins}.
 Use `--live-plugin limboauth-veto` with the same Velocity jars and a full JDK 25 to test a refusal after two-step verification. This variant compiles McHarness’s `probe/server/LimboVeto.java`. The first login must end on the disconnect screen without reaching either backend. The next login must ask for both factors and reach the first backend. The regular `limboauth` run keeps the proxy free of test plugins and exercises a registration timeout.
 
 Pass `--dedicated-local` to register, sign in and join a real Forge server through the picker. The harness issues a temporary certificate trusted only by the disposable client.
+
+Pass `--worlds` to create a flat world with an offline account, switch to the launcher, and switch back. The replay checks the custom skin, saved account, and inventories. It needs native image dialogs.
 
 Pass `--dedicated-account` for the full Local Auth replay. It uses the manager to enroll a synthetic account, sign in with a fresh authenticator code and a recovery code, turn off two-step verification, and upload a skin and cape. It checks the manager preview, F5 and Tab. This replay needs xclip and native image dialogs. It uses McHarness’s private display for clipboard operations and skips screenshots during two-step verification.
 

@@ -21,6 +21,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.wawelauth.api.WawelFaceRendererClient;
 import industries.angelic.wawelauth.api.WawelTextureResolver;
+import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -47,7 +48,7 @@ public final class WorldRowIcons {
 
     private static String hoveredFolder;
     private static String hoveredName;
-    private static WorldAuthSettings.WorldAccount hoveredAccount;
+    private static LegacyWorldAccounts.WorldAccount hoveredAccount;
     private static File hoveredWorldDirectory;
 
     private WorldRowIcons() {}
@@ -67,7 +68,7 @@ public final class WorldRowIcons {
     /** Draws a row's face, from the world list's own row drawing so the list clips it. */
     public static void drawRow(SaveFormatComparator world, int x, int y, int mouseX, int mouseY, boolean mouseInList) {
         if (world == null) return;
-        WorldAuthSettings.WorldAccount account = account(world.getFileName());
+        LegacyWorldAccounts.WorldAccount account = account(world.getFileName());
         int headX = x + OFFSET_X;
         int headY = y + OFFSET_Y;
         boolean droppable = droppable(account);
@@ -103,7 +104,7 @@ public final class WorldRowIcons {
             hoveredFolder = world.getFileName();
             hoveredName = world.getDisplayName();
             hoveredAccount = account;
-            hoveredWorldDirectory = WorldAuthSettings.worldDirectory(world.getFileName());
+            hoveredWorldDirectory = LegacyWorldAccounts.worldDirectory(world.getFileName());
         }
     }
 
@@ -117,9 +118,9 @@ public final class WorldRowIcons {
             lines.add(EnumChatFormatting.WHITE + GuiText.tr("wawelauth.gui.common.no_account_selected"));
         } else {
             lines.add(EnumChatFormatting.WHITE + (account.getProfileName() != null ? account.getProfileName() : "?"));
-            if (hoveredAccount.source == WorldAuthSettings.AccountSource.DEFAULT) {
+            if (hoveredAccount.source == LegacyWorldAccounts.AccountSource.DEFAULT) {
                 lines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.world_row.default"));
-            } else if (hoveredAccount.source == WorldAuthSettings.AccountSource.AUTOMATIC) {
+            } else if (hoveredAccount.source == LegacyWorldAccounts.AccountSource.AUTOMATIC) {
                 lines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.server_tooltip.automatic_default"));
             }
         }
@@ -130,9 +131,9 @@ public final class WorldRowIcons {
                     .toString());
         }
         if (shift && hoveredAccount != null) {
-            if (hoveredAccount.source == WorldAuthSettings.AccountSource.WORLD) {
+            if (hoveredAccount.source == LegacyWorldAccounts.AccountSource.WORLD) {
                 lines.add(EnumChatFormatting.RED + GuiText.tr("wawelauth.gui.server_tooltip.unselect_account"));
-            } else if (hoveredAccount.source == WorldAuthSettings.AccountSource.DEFAULT) {
+            } else if (hoveredAccount.source == LegacyWorldAccounts.AccountSource.DEFAULT) {
                 lines.add(EnumChatFormatting.RED + GuiText.tr("wawelauth.gui.world_row.skip_default"));
             }
         }
@@ -149,7 +150,7 @@ public final class WorldRowIcons {
             if (!droppable(hoveredAccount)) {
                 return false;
             }
-            if (hoveredAccount.source == WorldAuthSettings.AccountSource.WORLD) {
+            if (hoveredAccount.source == LegacyWorldAccounts.AccountSource.WORLD) {
                 WorldAuthSettings.setAccount(hoveredWorldDirectory, null);
             } else {
                 WorldAuthSettings.skipOldDefault(hoveredWorldDirectory);
@@ -168,17 +169,17 @@ public final class WorldRowIcons {
         return true;
     }
 
-    private static boolean droppable(WorldAuthSettings.WorldAccount account) {
-        return account != null && (account.source == WorldAuthSettings.AccountSource.WORLD
-            || account.source == WorldAuthSettings.AccountSource.DEFAULT);
+    private static boolean droppable(LegacyWorldAccounts.WorldAccount account) {
+        return account != null && (account.source == LegacyWorldAccounts.AccountSource.WORLD
+            || account.source == LegacyWorldAccounts.AccountSource.DEFAULT);
     }
 
-    private static WorldAuthSettings.WorldAccount account(String folder) {
+    private static LegacyWorldAccounts.WorldAccount account(String folder) {
         long now = System.currentTimeMillis();
         Cached cached = ACCOUNTS.get(folder);
         if (cached == null || now - cached.readAt > ACCOUNT_CACHE_MS) {
             cached = new Cached(
-                WorldAuthSettings.resolveAccount(WorldAuthSettings.worldDirectory(folder), WawelClient.instance()),
+                LegacyWorldAccounts.resolveAccount(LegacyWorldAccounts.worldDirectory(folder), WawelClient.instance()),
                 now);
             ACCOUNTS.put(folder, cached);
         }
@@ -218,10 +219,10 @@ public final class WorldRowIcons {
 
     private static final class Cached {
 
-        final WorldAuthSettings.WorldAccount account;
+        final LegacyWorldAccounts.WorldAccount account;
         final long readAt;
 
-        Cached(WorldAuthSettings.WorldAccount account, long readAt) {
+        Cached(LegacyWorldAccounts.WorldAccount account, long readAt) {
             this.account = account;
             this.readAt = readAt;
         }

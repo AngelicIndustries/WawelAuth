@@ -7,6 +7,7 @@ import industries.angelic.wawelauth.forge1201.ServerProfile;
 import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.forge1201.client.ClientAccount;
 import industries.angelic.wawelauth.forge1201.client.ClientAccounts;
+import industries.angelic.wawelauth.forge1201.client.WorldAccounts;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.gui.screens.Screen;
@@ -34,6 +35,7 @@ abstract class ClientLogin {
                                   boolean newWorld, Duration loadDuration, Consumer<Component> update, CallbackInfo ci) {
         wawelauth$connection = connection;
         wawelauth$account = ClientAccounts.attach((ClientAccounts.AccountConnection) connection, server);
+        WorldAccounts.attach(mc, connection);
         wawelauth$identity = wawelauth$account == null ? mc.getUser() : wawelauth$account.identity();
     }
 

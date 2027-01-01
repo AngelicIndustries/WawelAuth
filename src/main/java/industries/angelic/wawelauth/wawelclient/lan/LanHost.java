@@ -29,8 +29,8 @@ import com.mojang.authlib.yggdrasil.YggdrasilMinecraftSessionService;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.gui.ProviderDisplayName;
 import industries.angelic.wawelauth.compat.authlibinjector.AuthlibInjectorCompat;
+import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
@@ -268,7 +268,7 @@ public final class LanHost {
         return server.worldServers != null && server.worldServers.length > 0 && server.worldServers[0] != null
             ? server.worldServers[0].getSaveHandler()
                 .getWorldDirectory()
-            : WorldAuthSettings.worldDirectory(server.getFolderName());
+            : LegacyWorldAccounts.worldDirectory(server.getFolderName());
     }
 
     private static String providerNames(List<ClientProvider> providers) {

@@ -1,0 +1,126 @@
+package industries.angelic.wawelauth.forge1201.client;
+
+import java.io.File;
+import java.util.List;
+import java.util.Optional;
+
+import com.mojang.authlib.GameProfile;
+import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
+import industries.angelic.wawelauth.wawelclient.WorldChoice;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.User;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/** A choice belongs to one save or one creation screen. Only the local connection adopts its identity. */
+@Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT)
+public final class WorldAccounts {
+    public interface Creation {
+        WorldAccounts wawelauth$choice();
+    }
+
+    private static final AccountTextures faces = new AccountTextures();
+    private final WorldChoice choice;
+    private Row displayed;
+    private boolean loaded;
+
+    public WorldAccounts(File directory) {
+        choice = new WorldChoice(directory);
+    }
+
+    public static boolean available() { return !ClientAccounts.unavailable(); }
+
+    public void created(File world) {
+        if (available()) choice.created(world, ClientAccounts.store().manager);
+    }
+
+    private static final class Host extends GameProfile {
+        final Row row;
+
+        Host(Row row) {
+            super(row.uuid, row.name);
+            this.row = row;
+        }
+    }
+
+    static Row host(Minecraft mc) {
+        var server = mc.getSingleplayerServer();
+        return server != null && server.getSingleplayerProfile() instanceof Host host ? host.row : null;
+    }
+
+    @SubscribeEvent
+    public static void starting(ServerAboutToStartEvent event) {
+        if (!(event.getServer() instanceof IntegratedServer server) || ClientAccounts.unavailable()) return;
+        var row = new WorldChoice(server.getWorldPath(LevelResource.ROOT).toFile()).current(ClientAccounts.store().manager);
+        if (row != null && row.uuid != null && row.name != null && row.name.matches("[A-Za-z0-9_]{1,16}"))
+            server.setSingleplayerProfile(new Host(row));
+    }
+
+    public static void attach(Minecraft mc, Connection connection) {
+        if (!connection.isMemoryConnection()) return;
+        var host = host(mc);
+        if (host == null) return;
+        var identity = new User(host.name, host.uuid.toString(), "", Optional.empty(), Optional.empty(), User.Type.MOJANG);
+        ((ClientAccounts.AccountConnection) connection).wawelauth$assign(identity);
+    }
+
+    @SubscribeEvent
+    public static void init(ScreenEvent.Init.Post event) {
+        if (!(event.getScreen() instanceof CreateWorldScreen screen) || ClientAccounts.unavailable()) return;
+        var choice = ((Creation) screen).wawelauth$choice();
+        choice.loaded = false;
+        var label = Component.translatable("wawelauth.gui.new_world.title");
+        event.addListener(Button.builder(label, b -> choice.open(screen, screen.getUiState().getName()))
+            .bounds(screen.width - 25, 30, 20, 20).build(builder -> new Button(builder) {
+                @Override public void renderWidget(GuiGraphics g, int mx, int my, float tick) {
+                    choice.draw(screen, g, getX(), getY(), isHoveredOrFocused());
+                }
+            }));
+    }
+
+    @SubscribeEvent
+    public static void close(ScreenEvent.Closing event) {
+        if (event.getScreen() instanceof CreateWorldScreen || event.getScreen() instanceof SelectWorldScreen)
+            faces.close();
+    }
+
+    public void draw(Screen screen, GuiGraphics g, int x, int y, boolean hover) {
+        if (!loaded) {
+            displayed = choice.current(ClientAccounts.store().manager);
+            loaded = true;
+        }
+        if (displayed != null) {
+            var look = faces.look(displayed);
+            if (look != null) PlayerFaceRenderer.draw(g, look.skin, x + 2, y + 2, 16);
+        } else {
+            PlayerFaceRenderer.draw(g, faces.launcherSkin(), x + 2, y + 2, 16);
+        }
+        if (hover) {
+            g.renderOutline(x, y, 20, 20, 0xFF94E4D3);
+            String label = displayed == null ? screen.getMinecraft().getUser().getName() + " (Launcher)"
+                : displayed.name + " (" + displayed.providerLabel + ")";
+            screen.setTooltipForNextRenderPass(List.of(Component.literal(label).getVisualOrderText(),
+                Component.translatable("wawelauth.gui.new_world.click").withStyle(ChatFormatting.GRAY).getVisualOrderText()));
+        }
+    }
+
+    public void open(Screen screen, String name) {
+        loaded = false;
+        if (Screen.hasShiftDown()) choice.clear(ClientAccounts.store().manager);
+        else screen.getMinecraft().setScreen(new WorldPicker(screen, choice, name));
+    }
+}

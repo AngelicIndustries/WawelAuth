@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
@@ -28,11 +29,11 @@ public class MixinMinecraftSingleplayerAccount {
         }
 
         // A world created just now gets the account picked for it, in the folder it really launches in.
-        File worldDirectory = WorldAuthSettings.worldDirectory(folderName);
+        File worldDirectory = LegacyWorldAccounts.worldDirectory(folderName);
         NewWorldAccount.bindIfCreating(worldDirectory, client.getAccountManager());
         ClientAccount account = WorldAuthSettings.account(worldDirectory, client.getAccountManager());
         if (account == null) {
-            account = WorldAuthSettings.oldDefaultAccount(worldDirectory, client.getAccountManager());
+            account = LegacyWorldAccounts.oldDefaultAccount(worldDirectory, client.getAccountManager());
         }
         if (account == null) {
             // Without a chosen account, play as the account the launcher started the game with, as on servers.

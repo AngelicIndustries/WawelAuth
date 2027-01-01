@@ -54,9 +54,8 @@ public abstract class ClientHello implements AccountConnection {
         "m_129512_(Lnet/minecraft/network/protocol/Packet;)V"}, at = @At("HEAD"), argsOnly = true, allow = 1)
     private Packet<?> wawelauth$hello(Packet<?> packet) {
         if (!(packet instanceof ServerboundHelloPacket)) return packet;
-        var account = wawelauth$selected;
-        if (account == null) return packet;
-        var user = account.identity();
+        var user = wawelauth$user;
+        if (user == null) return packet;
         return new ServerboundHelloPacket(user.getName(), Optional.of(user.getProfileId()));
     }
 }

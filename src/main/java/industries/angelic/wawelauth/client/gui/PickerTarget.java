@@ -1,8 +1,6 @@
 package industries.angelic.wawelauth.client.gui;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -21,7 +19,9 @@ import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.AccountManager;
+import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
+import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
@@ -76,7 +76,7 @@ final class PickerTarget {
         if (canEditServerLogin) serverLogin = ((IServerDataExt) server).getWawelServerLogin();
         this.folder = folder;
         this.worldName = name == null ? folder : name;
-        this.worldDirectory = folder == null ? null : WorldAuthSettings.worldDirectory(folder);
+        this.worldDirectory = folder == null ? null : LegacyWorldAccounts.worldDirectory(folder);
         WawelClient client = WawelClient.instance();
         localAuth = server == null ? null : ServerBindingPersistence.getEffectiveLocalAuthCapabilities(server);
         ServerCapabilities ping = server == null ? null : ((IServerDataExt) server).getWawelCapabilities();
@@ -90,14 +90,7 @@ final class PickerTarget {
             : AccountActions.UNSUPPORTED;
 
         AccountManager manager = client == null ? null : client.getAccountManager();
-        List<Row> rows = new ArrayList<>();
-        if (manager != null) {
-            for (ClientAccount account : manager.listAccounts()) {
-                AccountStatus cached = manager.getAccountStatus(account.getId());
-                rows.add(row(account, cached));
-            }
-        }
-        picker = new AccountPicker(target, binding(manager), rows);
+        picker = AccountSelection.allAccounts(manager, target, binding(manager));
     }
 
     String accountLabel(Row row, int width) {
@@ -185,13 +178,13 @@ final class PickerTarget {
     }
 
     String automaticLabel() {
-        WorldAuthSettings.WorldAccount fallback = WorldAuthSettings
+        LegacyWorldAccounts.WorldAccount fallback = LegacyWorldAccounts
             .fallbackAccount(worldDirectory, WawelClient.instance());
         if (fallback == null || fallback.account.getProfileName() == null) {
             return GuiText.tr("wawelauth.gui.common.no_account_selected");
         }
         return GuiText.tr(
-            fallback.source == WorldAuthSettings.AccountSource.DEFAULT ? "wawelauth.gui.world_picker.default"
+            fallback.source == LegacyWorldAccounts.AccountSource.DEFAULT ? "wawelauth.gui.world_picker.default"
                 : "wawelauth.gui.singleplayer_picker.automatic",
             fallback.account.getProfileName());
     }
@@ -209,7 +202,7 @@ final class PickerTarget {
     }
 
     static Row row(ClientAccount account, AccountStatus cached) {
-        return industries.angelic.wawelauth.wawelclient.AccountSelection.row(account, cached);
+        return AccountSelection.row(account, cached);
     }
 
     void select(Row selected, boolean fromLogin, Runnable close, Consumer<Runnable> transition) {

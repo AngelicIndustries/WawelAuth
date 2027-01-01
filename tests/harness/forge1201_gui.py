@@ -261,9 +261,10 @@ class Window:
         self.log, self.server = log, server
         self.env, self.window = env, window
         self.prefix = label + "-" if args.collisions else ""
-        self.click(480, 297)
-        time.sleep(2)
-        self.shot("multiplayer")
+        if not args.worlds:
+            self.click(480, 297)
+            time.sleep(2)
+            self.shot("multiplayer")
 
     def x(self, *params):
         subprocess.run(["xdotool", "windowfocus", self.window, *params], check=True, env=self.env, timeout=6)
@@ -493,6 +494,97 @@ def dedicated_account(ui):
         print("Verified native", name, "upload and manager preview", flush=True)
     ui.x("key", "Escape")
     ui.popup(86)
+
+
+def worlds(ui):
+    game = ui.client_log.parents[1]
+    world = game / "saves/New World"
+    settings = world / "wawelauth/world.json"
+    profile = "34aa4ceb-7585-3c32-9d38-3e6e68d6a53b"  # OfflinePlayer:WorldTest
+    skin = game / "green.png"
+    skin.write_bytes(texture_png(COLORS["first"][0], 64))
+
+    def joined(name, count):
+        wait(lambda: read(ui.client_log).count(name + " joined the game") == count, name + " local join", ui.runner)
+        time.sleep(1.5)
+        if name == "WorldTest":
+            ui.x("key", "F5")
+            try:
+                ui.check_color("50x40+455+245", COLORS["first"][0], "offline player skin")
+            finally:
+                ui.shot("world-player-" + str(count))
+            ui.x("key", "F5", "F5")
+
+    def command(line, expected):
+        start = len(read(ui.client_log))
+        ui.x("key", "t")
+        ui.type_input(line)
+        ui.x("key", "Return")
+        wait(lambda: expected in read(ui.client_log)[start:], "command " + line, ui.runner, 6)
+
+    def leave():
+        start = len(read(ui.client_log))
+        ui.x("key", "Escape")
+        ui.click(480, 400)
+        wait(lambda: "All dimensions are saved" in read(ui.client_log)[start:], "world save", ui.runner, 15)
+        time.sleep(1)
+
+    ui.click(480, 246)  # Fresh instance opens Create World directly.
+    time.sleep(3)
+    ui.click(480, 300)  # Enable commands for inventory checks.
+    ui.click(930, 80)
+    ui.popup(190)
+    ui.click(600, 312)
+    ui.click(240, 190)
+    ui.click(384, 482)
+    ui.popup(156)
+    ui.x("type", "WorldTest")
+    ui.x("key", "Return")
+    time.sleep(.6)
+    ui.click(392, 366)
+    image_dialog(ui, skin)
+    ui.popup(68)
+    ui.click(600, 434)
+    ui.check_color("102x154+472+84", COLORS["first"][0], "custom offline skin")
+    ui.click(780, 482)
+    ui.popup(166)
+    ui.shot("world-picker")
+    ui.click(480, 288)
+    ui.check_color("24x24+918+68", COLORS["first"][0], "creation screen face")
+    ui.click(480, 25)
+    ui.click(320, 95)  # Flat
+    ui.click(744, 245)  # No structures
+    ui.click(320, 505)
+    joined("WorldTest", 1)
+    require(json.loads(settings.read_text())["account"] == dict(provider="Offline Account", uuid=profile,
+                                                               name="WorldTest"), "wrong saved profile")
+    command("/give @s emerald 7", "Gave 7 [Emerald] to WorldTest")
+    leave()
+    require((world / "playerdata" / (profile + ".dat")).is_file(), "missing offline player data")
+    print("Verified new world, offline identity and custom skin", flush=True)
+
+    for launcher in (True, False):
+        ui.click(480, 246)
+        time.sleep(.9)
+        if launcher:
+            ui.check_color("24x24+714+124", COLORS["first"][0], "world list face")
+            ui.x("mousemove", "--window", ui.window, "726", "136")
+            ui.shot("world-list")
+        ui.click(726, 136)
+        ui.popup(166)
+        ui.click(480, 240 if launcher else 288)
+        time.sleep(.7)
+        ui.click(235, 130)
+        joined("WAStartup" if launcher else "WorldTest", 1 if launcher else 2)
+        if launcher:
+            require("account" not in json.loads(settings.read_text()), "launcher did not clear selection")
+            command("/data get entity @s Inventory", "WAStartup has the following entity data: []")
+        else:
+            command("/data get entity @s Inventory", 'id: "minecraft:emerald", Count: 7b')
+        ui.shot("world-launcher" if launcher else "world-restored")
+        leave()
+    print("Verified launcher inventory isolation and return to WorldTest", flush=True)
+    ui.click(580, 410)
 
 
 def textures(ui):
@@ -1266,6 +1358,7 @@ def main():
     parser.add_argument("--server-java", type=lambda value: Path(value).resolve(strict=True),
                         help="Java executable for Paper or Velocity")
     parser.add_argument("--plugin-forms", action="store_true", help="client-side AuthMe and LimboAuth dialogs with synthetic commands")
+    parser.add_argument("--worlds", action="store_true", help="switch singleplayer owners and check separate inventories")
     parser.add_argument("--dedicated-account", action="store_true", help="exercise native two-step login, recovery and texture uploads")
     parser.add_argument("--dedicated-local", action="store_true", help="register and join a real WA dedicated host")
     parser.add_argument("--local-auth", action="store_true", help="review a local provider from the server picker")
@@ -1279,7 +1372,7 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    forms = (args.dedicated_account, args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
+    forms = (args.worlds, args.dedicated_account, args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
         parser.error("--api-hosts is a separate launcher check")
@@ -1305,14 +1398,18 @@ def main():
             browser_prompts(root, args)
             print("PASS: Forge 1.20.1 browser prompts")
             return
-        if args.live_plugin:
+        if args.worlds:
+            providers, _ = local_providers(issuer)
+            with client(root, args, 1, providers, "first", None, None) as ui:
+                worlds(ui)
+        elif args.live_plugin:
             import forge1201_live_plugins
             providers, _ = local_providers(issuer, False)
             forge1201_live_plugins.run(root, args, lambda endpoint: client(
                 root, args, endpoint.port, providers, "first", endpoint.process, endpoint.log))
         else:
             replay(root, issuer, args)
-    modes = {"dedicated_account": "native account management", "dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+    modes = {"worlds": "singleplayer accounts", "dedicated_account": "native account management", "dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = args.live_plugin or next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")

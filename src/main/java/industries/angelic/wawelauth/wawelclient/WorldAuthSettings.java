@@ -11,12 +11,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import net.minecraft.client.Minecraft;
-
 import com.google.gson.Gson;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.config.JsonConfigIO;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
@@ -68,49 +66,6 @@ public final class WorldAuthSettings {
         public AccountRef() {}
     }
 
-    /** Where a world's account comes from. */
-    public enum AccountSource {
-        /** Chosen for this world. */
-        WORLD,
-        /** The singleplayer default the world list's Account button chose before 1.0.6, which worlds keep using. */
-        DEFAULT,
-        /** The account the launcher started the game with. */
-        AUTOMATIC
-    }
-
-    public static final class WorldAccount {
-
-        public final ClientAccount account;
-        public final AccountSource source;
-
-        WorldAccount(ClientAccount account, AccountSource source) {
-            this.account = account;
-            this.source = source;
-        }
-    }
-
-    /** The account a world is played with: its own, else the singleplayer default, else the automatic one. */
-    public static WorldAccount resolveAccount(File worldDirectory, WawelClient client) {
-        if (client == null) return null;
-        ClientAccount account = worldDirectory != null ? account(worldDirectory, client.getAccountManager()) : null;
-        if (account != null) return new WorldAccount(account, AccountSource.WORLD);
-        return fallbackAccount(worldDirectory, client);
-    }
-
-    /** The account a world is played with while it has none of its own; worldDirectory is null for a new world. */
-    public static WorldAccount fallbackAccount(File worldDirectory, WawelClient client) {
-        if (client == null) return null;
-        ClientAccount account = oldDefaultAccount(worldDirectory, client.getAccountManager());
-        if (account != null) return new WorldAccount(account, AccountSource.DEFAULT);
-        SessionBridge.AutomaticAccount automatic = client.getSessionBridge()
-            .peekAccountForUnboundServer(null);
-        return automatic != null ? new WorldAccount(automatic.account, AccountSource.AUTOMATIC) : null;
-    }
-
-    public static File worldDirectory(String folderName) {
-        return new File(new File(Minecraft.getMinecraft().mcDataDir, "saves"), folderName);
-    }
-
     /** The world's settings; a copy, read again only when the file changed. */
     public static synchronized Data load(File worldDirectory) {
         File file = file(worldDirectory);
@@ -145,7 +100,7 @@ public final class WorldAuthSettings {
             if (data.lanProviders == null) data.lanProviders = new LinkedHashMap<>();
             return GSON.toJson(data);
         } catch (IOException | RuntimeException e) {
-            WawelAuth.LOG
+            WawelCore.LOG
                 .warn("Couldn't read Wawel Auth's settings of world {}: {}", worldDirectory.getName(), e.getMessage());
             return GSON.toJson(new Data());
         }
@@ -185,14 +140,6 @@ public final class WorldAuthSettings {
         return load(worldDirectory).account != null;
     }
 
-    /** The singleplayer default chosen before 1.0.6, unless the world stopped using it. */
-    public static ClientAccount oldDefaultAccount(File worldDirectory, AccountManager accountManager) {
-        if (worldDirectory != null && Boolean.TRUE.equals(load(worldDirectory).skipOldDefault)) {
-            return null;
-        }
-        return SingleplayerAccountPersistence.resolveSelectedAccount(accountManager);
-    }
-
     /** Makes the world stop using the old singleplayer default; other worlds keep it. */
     public static synchronized void skipOldDefault(File worldDirectory) {
         Data data = load(worldDirectory);
@@ -214,6 +161,11 @@ public final class WorldAuthSettings {
             data.account = ref;
         }
         save(worldDirectory, data);
+    }
+
+    /** A pre-UUID save may have a random host UUID and no corresponding player file. */
+    public static boolean hasDifferentHost(File worldDirectory, UUID savedBy, UUID player) {
+        return !savedBy.equals(player) && new File(worldDirectory, "playerdata/" + savedBy + ".dat").isFile();
     }
 
     private static File file(File worldDirectory) {

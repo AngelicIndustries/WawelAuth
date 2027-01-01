@@ -14,9 +14,9 @@ import org.lwjgl.opengl.GL11;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 
 /**
@@ -47,7 +47,7 @@ public final class NewWorldFace {
         WawelClient client = WawelClient.instance();
         if (client == null) return;
         ClientAccount picked = NewWorldAccount.get(client.getAccountManager());
-        WorldAuthSettings.WorldAccount fallback = picked == null ? WorldAuthSettings.resolveAccount(null, client)
+        LegacyWorldAccounts.WorldAccount fallback = picked == null ? LegacyWorldAccounts.resolveAccount(null, client)
             : null;
         boolean hovered = isOver(screen.width, mouseX, mouseY);
 
@@ -77,7 +77,7 @@ public final class NewWorldFace {
         WawelClient client = WawelClient.instance();
         if (client == null || !isOver(screen.width, mouseX, mouseY)) return null;
         ClientAccount picked = NewWorldAccount.get(client.getAccountManager());
-        WorldAuthSettings.WorldAccount fallback = picked == null ? WorldAuthSettings.resolveAccount(null, client)
+        LegacyWorldAccounts.WorldAccount fallback = picked == null ? LegacyWorldAccounts.resolveAccount(null, client)
             : null;
         ClientAccount account = picked != null ? picked : fallback != null ? fallback.account : null;
         boolean shift = GuiScreen.isShiftKeyDown();
@@ -87,9 +87,9 @@ public final class NewWorldFace {
             lines.add(EnumChatFormatting.WHITE + GuiText.tr("wawelauth.gui.common.no_account_selected"));
         } else {
             lines.add(EnumChatFormatting.WHITE + (account.getProfileName() != null ? account.getProfileName() : "?"));
-            if (fallback != null && fallback.source == WorldAuthSettings.AccountSource.DEFAULT) {
+            if (fallback != null && fallback.source == LegacyWorldAccounts.AccountSource.DEFAULT) {
                 lines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.world_row.default"));
-            } else if (fallback != null && fallback.source == WorldAuthSettings.AccountSource.AUTOMATIC) {
+            } else if (fallback != null && fallback.source == LegacyWorldAccounts.AccountSource.AUTOMATIC) {
                 lines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.server_tooltip.automatic_default"));
             }
         }

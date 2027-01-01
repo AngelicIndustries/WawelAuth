@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_17",
   "package": "industries.angelic.wawelauth.forge1201.mixin",
   "server": ["GamePort", "ProviderVerification", "NameAdmission", "ProviderDiscovery"],
-  "client": ["ServerAccount", "JoinRoute", "ClientHello", "ClientLogin", "ConfirmLauncher", "PlayingAccount", "ProviderSkins", "SkinProcessor", "ProxyVanillaFilter"],
+  "client": ["ServerAccount", "JoinRoute", "ClientHello", "ClientLogin", "ConfirmLauncher", "PlayingAccount", "ProviderSkins", "SkinProcessor", "ProxyVanillaFilter",
+    "WorldCreation", "WorldEntry", "WorldHostData"],
   "injectors": { "defaultRequire": 1 }
 }

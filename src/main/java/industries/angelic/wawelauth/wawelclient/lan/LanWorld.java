@@ -28,7 +28,7 @@ import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorIntegratedServer;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorNetworkSystemEndpoints;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorServerConfigurationManagerGameType;
-import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
+import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import io.netty.channel.ChannelFuture;
 
@@ -130,7 +130,7 @@ public final class LanWorld {
 
     public static File worldDirectory() {
         MinecraftServer server = MinecraftServer.getServer();
-        return server instanceof IntegratedServer ? WorldAuthSettings.worldDirectory(server.getFolderName()) : null;
+        return server instanceof IntegratedServer ? LegacyWorldAccounts.worldDirectory(server.getFolderName()) : null;
     }
 
     /** After the world was opened to LAN: cheats move from vanilla's switch for everyone to players who join. */

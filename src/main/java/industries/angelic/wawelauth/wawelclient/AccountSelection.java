@@ -63,6 +63,16 @@ public final class AccountSelection {
             cached != null ? cached : account.getStatus());
     }
 
+    /** World pickers include offline accounts and accounts needing reauthentication. */
+    public static AccountPicker allAccounts(AccountManager manager, AccountPicker.Target target, long selected) {
+        List<AccountPicker.Row> rows = new ArrayList<>();
+        if (manager != null) for (ClientAccount account : manager.listAccounts()) {
+            if (!target.isWorld() || account.getProfileUuid() != null && account.getProfileName() != null)
+                rows.add(row(account, manager.getAccountStatus(account.getId())));
+        }
+        return new AccountPicker(target, selected, rows);
+    }
+
     public static AccountPicker picker(AccountStore store, long selected, List<TrustedProvider> accepted) {
         List<AccountPicker.Row> rows = new ArrayList<>();
         if (store != null) for (ClientAccount account : store.manager.listAccounts()) {
