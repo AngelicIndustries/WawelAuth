@@ -27,25 +27,25 @@ final class TextureScreen extends PreviewScreen {
         this.panel = panel;
         draft = new TextureEditor(ClientAccounts.store().manager, panel.provider(), panel.account(),
             () -> owner.current(panel));
-        popup = new TexturePopup(draft, this, this::select, () -> minecraft.setScreen(owner), () -> {
+        popup = new TexturePopup(draft, this, this::select, () -> returnTo(owner), () -> {
             ProviderTextures.invalidate();
             owner.reopen(panel.providerName(), panel.accountId());
         });
     }
 
     void offer(File file) {
-        if (draft.offer(file)) owner.getMinecraft().setScreen(this);
+        if (draft.offer(file)) showOver(owner, this);
     }
 
     void reset(TextureType type) {
         draft.confirmReset(type);
-        if (draft.type != null) owner.getMinecraft().setScreen(this);
+        if (draft.type != null) showOver(owner, this);
     }
 
     void select(TextureType target, File file) {
         if (!popup.begin(target, file)) return;
         var game = owner.getMinecraft();
-        if (game.screen != this) game.setScreen(this);
+        if (game.screen != this) showOver(owner, this);
         else rebuildWidgets();
         var type = target == TextureType.SKIN ? Type.SKIN : Type.CAPE;
         CompletableFuture.supplyAsync(() -> {
@@ -72,6 +72,7 @@ final class TextureScreen extends PreviewScreen {
     }
 
     @Override public void removed() {
+        super.removed();
         preview.close();
         if (image != null) minecraft.getTextureManager().release(image);
     }

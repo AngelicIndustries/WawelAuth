@@ -23,7 +23,7 @@ final class ProviderScreen extends FormScreen {
         var registry = ClientAccounts.store().registry;
         var forms = new ProviderForms(registry, () -> ClientAccounts.store().registry);
         if (provider == null) return new AddProviderPopup(this, forms, minecraft, added -> {
-            if (added == null) minecraft.setScreen(owner);
+            if (added == null) returnTo(owner);
             else owner.reopen(added, -1);
         });
         return new ProviderSettingsPopup(this, forms.edit(provider), ProviderForms.address(provider), (name, proxy) -> {

@@ -53,7 +53,7 @@ public final class LanAccessScreen extends SharedPopupScreen {
 
     @Override protected PopupView createView() {
         var registry = ClientAccounts.store().registry;
-        return new LanAccessPopup(world, registry, () -> minecraft.setScreen(parent), live == null ? null : () -> {
+        return new LanAccessPopup(world, registry, () -> returnTo(parent), live == null ? null : () -> {
             var accepted = LanProviders.accepted(world, registry);
             live.updateLanAccess(LanProviders.toFallbacks(accepted), LanProviders.letsOthersIn(world));
         }, () -> minecraft.setScreen(new AlertScreen(() -> minecraft.setScreen(this),

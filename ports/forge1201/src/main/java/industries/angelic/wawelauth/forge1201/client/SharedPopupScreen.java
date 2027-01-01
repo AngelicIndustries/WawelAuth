@@ -4,12 +4,11 @@ import industries.angelic.wawelauth.client.gui.PopupView;
 import industries.angelic.wawelauth.client.gui.Scrollbar;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 /** Native focus, narration and input for portable WA dialogs. */
-abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
+abstract class SharedPopupScreen extends PopupScreen implements PopupView.Canvas {
     private PopupView view;
     protected GuiGraphics graphics;
 
@@ -36,7 +35,7 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
                 addRenderableWidget(new Button(item.x, item.y, item.width, item.height, Component.literal(item.label),
                     ignored -> item.press.run(), supplier -> supplier.get()) {
                     @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
-                        item.draw(SharedPopupScreen.this, isHoveredOrFocused());
+                        item.draw(SharedPopupScreen.this, minecraft.screen == SharedPopupScreen.this && isHoveredOrFocused());
                     }
                 }).active = item.style != PopupView.Style.DISABLED;
             }
@@ -74,15 +73,15 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
     }
 
     @Override public void render(GuiGraphics g, int mx, int my, float partial) {
-        renderBackground(g);
-        g.fill(0, 0, width, height, 0x80000000);
+        backdrop(g, partial);
+        if (minecraft.screen != this) mx = my = -10000;
         graphics = g;
         view.pointer(mx, my);
         view.draw(this);
         drawFields(mx, my, partial);
         drawControls(g, mx, my, partial);
         graphics = null;
-        String hint = view.tooltip(mx, my);
+        String hint = minecraft.screen == this ? view.tooltip(mx, my) : null;
         if (hint != null) g.renderTooltip(font, font.split(Component.literal(hint), Math.min(width / 2 - 24, 200)), mx, my);
     }
 

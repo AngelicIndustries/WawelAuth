@@ -70,7 +70,7 @@ final class LocalAuthScreen extends AccountPopup {
         if (!current()) onClose();
         else if (intent == Action.REGISTER) {
             if (actions.canRegister())
-                minecraft.setScreen(new RegistrationScreen(picker, target, actions, this::current, picker::loginFinished));
+                showOver(picker, new RegistrationScreen(picker, target, actions, this::current, picker::loginFinished));
         } else if (intent == Action.LOGIN) ClientAccounts.openLogin(picker, target, "", picker::loginFinished);
     }
 

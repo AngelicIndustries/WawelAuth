@@ -49,7 +49,7 @@ final class PopupFrame extends PopupPalette {
     }
 
     static void background(GuiScreen screen) {
-        background(screen, 0x9C000000);
+        background(screen, MENU_DIM);
     }
 
     private static void background(GuiScreen screen, int shade) {

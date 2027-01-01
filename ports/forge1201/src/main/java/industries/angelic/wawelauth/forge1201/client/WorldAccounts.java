@@ -122,7 +122,11 @@ public final class WorldAccounts {
     }
 
     public void draw(Screen screen, GuiGraphics g, int x, int y, boolean hover) {
-        if (!loaded) {
+        // The list keeps rendering under the picker. Read a changed binding once it is visible again.
+        if (Minecraft.getInstance().screen instanceof PopupScreen) {
+            loaded = false;
+            hover = false;
+        } else if (!loaded) {
             displayed = choice.current(ClientAccounts.store().manager);
             loaded = true;
         }
@@ -145,6 +149,6 @@ public final class WorldAccounts {
     public void open(Screen screen, String name) {
         loaded = false;
         if (Screen.hasShiftDown()) choice.clear(ClientAccounts.store().manager);
-        else screen.getMinecraft().setScreen(new WorldPicker(screen, choice, name));
+        else PopupScreen.showOver(screen, new WorldPicker(screen, choice, name));
     }
 }

@@ -9,7 +9,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-abstract class AccountPopup extends Screen {
+abstract class AccountPopup extends PopupScreen {
     protected final Screen parent;
     protected int left, top, inner, bottom, mouseX, mouseY;
 
@@ -34,7 +34,7 @@ abstract class AccountPopup extends Screen {
             ignored -> action.run(), supplier -> supplier.get()) {
             @Override
             public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-                boolean hover = isHoveredOrFocused();
+                boolean hover = minecraft.screen == AccountPopup.this && isHoveredOrFocused();
                 int color = !active ? BUTTON_DISABLED : primary ? (hover ? SELECTED_HOVER : SELECTED)
                     : (hover ? BUTTON_HOVER : BUTTON_IDLE);
                 g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), color);
@@ -89,7 +89,7 @@ abstract class AccountPopup extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        returnTo(parent);
     }
 
     protected String heading() { return title.getString(); }
@@ -114,8 +114,7 @@ abstract class AccountPopup extends Screen {
     }
 
     protected void drawPanel(GuiGraphics g, float partialTick) {
-        renderBackground(g);
-        g.fill(0, 0, width, height, 0x80000000);
+        backdrop(g, partialTick);
         int x = left - FORM_PADDING, y = top - FORM_PADDING;
         g.fill(x, y, left + inner + FORM_PADDING, bottom + FORM_PADDING, BORDER);
         g.fill(x + 1, y + 1, left + inner + FORM_PADDING - 1, bottom + FORM_PADDING - 1, SURFACE);

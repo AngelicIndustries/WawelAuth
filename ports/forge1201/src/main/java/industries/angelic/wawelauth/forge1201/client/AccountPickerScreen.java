@@ -32,7 +32,7 @@ abstract class AccountPickerScreen extends SharedPopupScreen implements PickerPo
         minecraft.setScreen(new ManagerScreen(this, row.provider, row.id));
     }
 
-    protected void back() { minecraft.setScreen(parent); }
+    protected void back() { returnTo(parent); }
 
     @Override public void removed() {
         textures.close();

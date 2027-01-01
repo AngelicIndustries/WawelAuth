@@ -46,6 +46,6 @@ final class StandaloneBackdrop {
     }
 
     static void dim(GuiScreen screen) {
-        Gui.drawRect(0, 0, screen.width, screen.height, 0x7E121212);
+        Gui.drawRect(0, 0, screen.width, screen.height, PopupPalette.BACKDROP_DIM);
     }
 }

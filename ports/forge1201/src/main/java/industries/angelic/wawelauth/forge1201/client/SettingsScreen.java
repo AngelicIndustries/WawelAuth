@@ -30,7 +30,7 @@ final class SettingsScreen extends AccountPopup {
             .flatMap(mod -> ConfigScreenHandler.getScreenFactoryFor(mod.getModInfo()));
         return factory.<Runnable>map(open -> () -> {
             var mc = Minecraft.getInstance();
-            mc.setScreen(open.apply(mc, parent));
+            showOver(parent, open.apply(mc, parent));
         }).orElse(null);
     }
 
@@ -49,7 +49,7 @@ final class SettingsScreen extends AccountPopup {
         for (Rule rule : Rule.values()) {
             boolean invalid = rule.invalidLine(draft) != 0;
             var edit = button(left, y, inner, (invalid ? "§c! §r" : "") + label(rule), false,
-                () -> minecraft.setScreen(new Rules(this, rule)));
+                () -> showOver(this, new Rules(this, rule)));
             if (invalid) edit.setTooltip(Tooltip.create(Component.translatable(CONFIG + "blocked")));
             y += STEP;
         }

@@ -918,7 +918,7 @@ def worlds(ui):
             ui.click(480, 394)
             ui.picker_ready(1, world=True, saved=True)
         ui.pick_row(0 if launcher else 1)
-        time.sleep(.7)
+        ui.check_color("24x24+714+124", COLORS["first"][0], "updated world list face", present=not launcher)
         ui.click(235, 130)
         joined("WAStartup" if launcher else "WorldTest", 1 if launcher else 2)
         if launcher:
@@ -1240,6 +1240,16 @@ def manager(ui, issuer):
     ui.popup(262, 388)
     ui.shot("manager-menu")
     ui.x("key", "Escape")
+    # Editing a different provider leaves the selected account visible and inactive behind it.
+    ui.click(142, 78)  # Ely.by
+    ui.popup(184)
+    ui.shot("managed-provider")
+    ui.check_color("92x78+478+100", COLORS["first"][0], "player behind provider settings")
+    ui.click(355, 316)  # Replace the dialog, keeping the same manager backdrop.
+    ui.popup(62)
+    ui.shot("managed-proxy")
+    ui.x("key", "Escape")
+    ui.check_color("102x154+472+84", COLORS["first"][0], "return from provider proxy")
     ui.click(804, 238)
     ui.check_color("22x56+633+145", COLORS["first"][1], "signed cape on elytra")
     ui.shot("signed-elytra")

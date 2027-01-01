@@ -25,7 +25,7 @@ final class RegistrationScreen extends FormScreen {
         super(I18n.get("wawelauth.gui.register.title", ProviderDisplayName.displayName(target.name())));
         create = () -> new RegistrationPopup(this, target.name(), target.apiRoot(), actions,
             ClientAccounts.store().manager::register, minecraft, current, name -> {
-                if (name == null) minecraft.setScreen(owner);
+                if (name == null) returnTo(owner);
                 else ClientAccounts.openLogin(owner, target, name, result, true);
             });
     }

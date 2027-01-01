@@ -20,7 +20,7 @@ final class SignInScreen extends FormScreen {
         create = () -> new LoginPopup(this, name, target == null ? null : target.apiRoot(), prefill, registered, service, minecraft,
             () -> ProviderDisplayName.isOfflineProvider(name) || ClientAccounts.providers().stream()
                 .anyMatch(provider -> provider.name().equals(name) && provider.sameEndpoints(target)), id -> {
-                if (id == null) minecraft.setScreen(parent);
+                if (id == null) returnTo(parent);
                 else result.accept(id);
             });
     }

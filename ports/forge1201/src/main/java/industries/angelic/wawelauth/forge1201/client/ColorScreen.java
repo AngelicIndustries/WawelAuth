@@ -7,7 +7,6 @@ import java.util.function.IntConsumer;
 import industries.angelic.wawelauth.client.gui.CapeColorPopup;
 import industries.angelic.wawelauth.client.gui.CapeEditor;
 import industries.angelic.wawelauth.client.gui.PopupView;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
@@ -15,7 +14,6 @@ import org.lwjgl.glfw.GLFW;
 final class ColorScreen extends SharedPopupScreen implements CapeColorPopup.Surface {
     private final CapeScreen creator;
     private final CapeColorPopup popup;
-    private boolean returning;
     private EditBox hex;
 
     ColorScreen(CapeScreen creator, int initial, IntConsumer picked) {
@@ -25,11 +23,6 @@ final class ColorScreen extends SharedPopupScreen implements CapeColorPopup.Surf
     }
 
     @Override protected PopupView createView() { return popup; }
-
-    @Override protected void init() {
-        if (creator.width != width || creator.height != height) creator.resize(minecraft, width, height);
-        super.init();
-    }
 
     @Override protected void bindFields() {
         if (hex == null) {
@@ -48,12 +41,7 @@ final class ColorScreen extends SharedPopupScreen implements CapeColorPopup.Surf
     }
 
     private void returnToEditor() {
-        returning = true;
-        minecraft.setScreen(creator);
-    }
-
-    @Override public void removed() {
-        if (!returning) creator.release();
+        returnTo(creator);
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
@@ -63,20 +51,4 @@ final class ColorScreen extends SharedPopupScreen implements CapeColorPopup.Surf
     }
 
     @Override public int textWidth(String value) { return font.width(value); }
-
-    @Override public void renderBackground(GuiGraphics g) {
-        // The live creator is already visible below the dialog.
-    }
-
-    @Override public void render(GuiGraphics g, int mx, int my, float tick) {
-        creator.render(g, -10000, -10000, tick);
-        // The player preview writes depth above the creator's controls.
-        g.pose().pushPose();
-        try {
-            g.pose().translate(0, 0, 250);
-            super.render(g, mx, my, tick);
-        } finally {
-            g.pose().popPose();
-        }
-    }
 }

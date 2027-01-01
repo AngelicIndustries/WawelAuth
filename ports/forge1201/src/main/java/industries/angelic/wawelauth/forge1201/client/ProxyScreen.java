@@ -17,6 +17,6 @@ final class ProxyScreen extends FormScreen {
     }
 
     @Override protected ProxyPopup form() {
-        return new ProxyPopup(this, target, null, () -> minecraft.setScreen(parent));
+        return new ProxyPopup(this, target, null, () -> returnTo(parent));
     }
 }

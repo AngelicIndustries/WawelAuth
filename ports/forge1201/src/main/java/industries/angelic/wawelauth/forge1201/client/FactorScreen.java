@@ -21,6 +21,6 @@ final class FactorScreen extends FormScreen {
     }
 
     @Override protected FactorPopup form() {
-        return new FactorPopup(this, profile, flow, () -> minecraft.setScreen(parent));
+        return new FactorPopup(this, profile, flow, () -> returnTo(parent));
     }
 }

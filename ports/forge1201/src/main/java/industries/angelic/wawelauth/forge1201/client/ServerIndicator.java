@@ -73,7 +73,8 @@ public final class ServerIndicator {
 
     public void draw(ServerData server, GuiGraphics g, int x, int y, int w, boolean hovered, int mx, int my) {
         var mc = Minecraft.getInstance();
-        if (!(mc.screen instanceof JoinMultiplayerScreen screen) || ClientAccounts.unavailable()) return;
+        if (!(PopupScreen.base(mc.screen) instanceof JoinMultiplayerScreen screen) || ClientAccounts.unavailable()) return;
+        hovered &= screen == mc.screen;
         refresh(server);
         badge.layout(x, y, w);
         var caps = query.getNow(null);
@@ -132,7 +133,7 @@ public final class ServerIndicator {
         for (var child : screen.children()) {
             if (child instanceof ServerSelectionList list) {
                 list.setSelected(entry);
-                mc.setScreen(new PickerScreen(screen, server, Screen.hasShiftDown()));
+                PopupScreen.showOver(screen, new PickerScreen(screen, server, Screen.hasShiftDown()));
                 return true;
             }
         }

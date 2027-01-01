@@ -135,7 +135,7 @@ public final class PickerScreen extends AccountPickerScreen {
 
     private void openLocal(LocalAuthScreen.Action action) {
         leavingPicker();
-        minecraft.setScreen(new LocalAuthScreen(this, server, local, action));
+        showOver(this, new LocalAuthScreen(this, server, local, action));
     }
 
     private void cyclePlugin() {
@@ -155,7 +155,7 @@ public final class PickerScreen extends AccountPickerScreen {
                 ((JoinMultiplayerScreen) parent).getServers().save();
             });
         leavingPicker();
-        minecraft.setScreen(new ProxyScreen(this, target));
+        showOver(this, new ProxyScreen(this, target));
     }
 
     private void updateFooter(PickerPopup popup, boolean lacksChatKey) {
@@ -219,6 +219,6 @@ public final class PickerScreen extends AccountPickerScreen {
 
     private void refreshPicker() {
         if (minecraft.screen == this) rebuildWidgets();
-        else minecraft.setScreen(this);
+        else returnTo(this);
     }
 }

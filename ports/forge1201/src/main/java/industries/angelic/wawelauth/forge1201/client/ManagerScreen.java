@@ -37,8 +37,6 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
-import net.minecraft.client.renderer.CubeMap;
-import net.minecraft.client.renderer.PanoramaRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
@@ -54,8 +52,6 @@ public final class ManagerScreen extends Screen {
     private static final String LOGO_HINT = "Wawel Auth v" + ModList.get().getModContainerById("wawelauth")
         .orElseThrow().getModInfo().getVersion();
     static final ResourceLocation ACTIONS = icon("textures/" + AccountActionIcon.PATH + ".png");
-    private static final PanoramaRenderer PANORAMA = new PanoramaRenderer(
-        new CubeMap(ResourceLocation.fromNamespaceAndPath("minecraft", "textures/gui/title/background/panorama")));
 
     private final Screen parent;
     private final AccountStore store = ClientAccounts.store();
@@ -107,19 +103,23 @@ public final class ManagerScreen extends Screen {
     }
 
     private void refresh(String provider, long id) {
+        actions.invalidate();
+        preview.close();
         panel = new ManagerPanel(store.registry.listProviders(), store.manager.listAccounts(), null, provider, id);
     }
 
     void providerClosed(String original, String name, Screen next) {
         boolean selected = original.equals(panel.providerName());
         refresh(selected ? name : panel.providerName(), selected && name == null ? -1 : panel.accountId());
-        minecraft.setScreen(next);
+        rebuildWidgets();
+        if (next == this) PopupScreen.returnTo(this);
+        else PopupScreen.showOver(this, next);
     }
 
     void reopen(String provider, long id) {
         refresh(provider, id);
-        if (minecraft.screen != this) minecraft.setScreen(this);
-        else rebuildWidgets();
+        rebuildWidgets();
+        if (minecraft.screen != this) PopupScreen.returnTo(this);
     }
 
     @Override protected void init() {
@@ -133,7 +133,7 @@ public final class ManagerScreen extends Screen {
     }
 
     @Override public void onClose() {
-        minecraft.setScreen(parent);
+        PopupScreen.returnTo(parent);
     }
 
     private void rebuild() {
@@ -215,7 +215,7 @@ public final class ManagerScreen extends Screen {
     private void menu() {
         menu = new ManagerMenu(width, height, panel.menuX(), panel.menuY(), font::width,
             () -> menu = null, () -> Util.getPlatform().openFile(store.dataDir), SettingsScreen.openFrom(this),
-            () -> minecraft.setScreen(new CapeScreen(this, panel)), save(true), save(false));
+            () -> PopupScreen.showOver(this, new CapeScreen(this, panel)), save(true), save(false));
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
@@ -247,7 +247,7 @@ public final class ManagerScreen extends Screen {
         String user = reauth && panel.account() != null ? panel.name() : "";
         LongConsumer done = id -> reopen(name, id);
         if (panel.offline()) {
-            minecraft.setScreen(new SignInScreen(this, name, null, user,
+            PopupScreen.showOver(this, new SignInScreen(this, name, null, user,
                 new AccountLogins(store.manager), done, false));
         } else if (destination != null) {
             ClientAccounts.openLogin(this, destination, user, done);
@@ -262,12 +262,12 @@ public final class ManagerScreen extends Screen {
             preview.cycle();
             rebuild();
         } else if (id >= SET_SKIN && id <= REMOVE_CAPE) texture(id);
-        else if (id == ADD) minecraft.setScreen(new ProviderScreen(this, null));
-        else if (id >= SETTINGS) minecraft.setScreen(new ProviderScreen(this, panel.providerAt(id)));
+        else if (id == ADD) PopupScreen.showOver(this, new ProviderScreen(this, null));
+        else if (id >= SETTINGS) PopupScreen.showOver(this, new ProviderScreen(this, panel.providerAt(id)));
         else if (id == LOGIN || id == REAUTH) login(id == REAUTH);
         else if (id == REGISTER && visibleActions.canRegister() && destination != null) {
             if (!panel.current(store.registry.getProvider(panel.providerName()))) reopen(panel.providerName(), -1);
-            else minecraft.setScreen(new RegistrationScreen(this, panel, destination, visibleActions));
+            else PopupScreen.showOver(this, new RegistrationScreen(this, panel, destination, visibleActions));
         } else if (id == CREDENTIALS && visibleActions.canManageCredentials()) {
             if (!current(panel)) reopen(panel.providerName(), -1);
             else CredentialsScreen.open(this, panel, visibleActions);
@@ -283,12 +283,12 @@ public final class ManagerScreen extends Screen {
 
     private void removeAccount(ManagerPanel subject) {
         String provider = subject.providerName();
-        minecraft.setScreen(new FormScreen(get(RemoveAccountPopup.TITLE, subject.name())) {
+        PopupScreen.showOver(this, new FormScreen(get(RemoveAccountPopup.TITLE, subject.name())) {
             @Override protected RemoveAccountPopup form() {
                 return new RemoveAccountPopup(this, subject.account(), minecraft,
                     id -> store == ClientAccounts.store() && subject.current(store.registry.getProvider(provider))
                         ? store.manager.getAccount(id) : null,
-                    store.manager::removeAccount, () -> minecraft.setScreen(ManagerScreen.this),
+                    store.manager::removeAccount, () -> PopupScreen.returnTo(ManagerScreen.this),
                     () -> reopen(provider, -1));
             }
         });
@@ -332,10 +332,11 @@ public final class ManagerScreen extends Screen {
     }
 
     @Override public void render(GuiGraphics g, int x, int y, float tick) {
-        if (minecraft.level == null) PANORAMA.render(tick, 1);
+        if (minecraft.level == null) PopupScreen.PANORAMA.render(tick, 1);
         drawing.g = g;
         try {
-            int mx = menu == null ? x : -10000, my = menu == null ? y : -10000;
+            boolean active = minecraft.screen == this && menu == null;
+            int mx = active ? x : -10000, my = active ? y : -10000;
             drawing.draw(panel, width, height, minecraft.level == null, mx, my, LOGO_HINT);
             super.render(g, mx, my, tick);
             if (menu != null) {

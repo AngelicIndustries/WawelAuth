@@ -5,6 +5,8 @@ public abstract class PopupPalette {
 
     protected PopupPalette() {}
 
+    public static final int BACKDROP_DIM = 0x7E121212;
+    public static final int MENU_DIM = 0x9C000000;
     public static final int SURFACE = 0xFF222426;
     public static final int BORDER = 0xFF666A6D;
 

@@ -99,7 +99,7 @@ public final class ClientAccounts {
     public static boolean promptForAccount(Screen parent, Minecraft game, ServerAddress address, ServerData server,
                                            boolean quickPlay) {
         if (server == null || AccountPicker.isBound(bindingId(server))) return false;
-        game.setScreen(new PickerScreen(parent, server,
+        PopupScreen.showOver(parent, new PickerScreen(parent, server,
             () -> ConnectScreen.startConnecting(parent, game, address, server, quickPlay)));
         return true;
     }
@@ -134,11 +134,11 @@ public final class ClientAccounts {
             service = logins(provider);
         } catch (IllegalArgumentException changed) {
             Minecraft.getInstance().setScreen(new AlertScreen(
-                () -> Minecraft.getInstance().setScreen(parent),
+                () -> PopupScreen.returnTo(parent),
                 Component.literal("Wawel Auth"),
                 Component.translatable("wawelauth.gui.login.error.provider_changed")));
             return;
         }
-        Minecraft.getInstance().setScreen(new SignInScreen(parent, provider.name(), provider, username, service, result, registered));
+        PopupScreen.showOver(parent, new SignInScreen(parent, provider.name(), provider, username, service, result, registered));
     }
 }

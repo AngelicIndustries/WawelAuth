@@ -15,7 +15,6 @@ final class CapeScreen extends PreviewScreen {
     private final ManagerPanel panel;
     private final CapeEditor editor;
     private ResourceLocation cape;
-    private boolean picking;
 
     CapeScreen(ManagerScreen owner, ManagerPanel panel) {
         super(CapeEditor.KEY + "title");
@@ -34,12 +33,7 @@ final class CapeScreen extends PreviewScreen {
     }
 
     private void pick() {
-        picking = true;
-        try {
-            minecraft.setScreen(new ColorScreen(this, editor.creator.getColor(), editor::colorPicked));
-        } finally {
-            picking = false;
-        }
+        showOver(this, new ColorScreen(this, editor.creator.getColor(), editor::colorPicked));
     }
 
     @Override public void onFilesDrop(List<Path> files) {
@@ -51,10 +45,7 @@ final class CapeScreen extends PreviewScreen {
     }
 
     @Override public void removed() {
-        if (!picking) release();
-    }
-
-    void release() {
+        super.removed();
         editor.closed = true;
         preview.close();
         if (cape != null) minecraft.getTextureManager().release(cape);
