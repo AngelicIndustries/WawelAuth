@@ -15,7 +15,7 @@ The [Forge build](forge1201/build.gradle) selects portable Java files and tests 
 
 The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-sources.txt) without Minecraft or Forge. Both dedicated servers use the same service and HTTPS implementation. Forge 1.20.1 packages its matching Netty HTTP codec, Java OTP and Bouncy Castle in private packages.
 
-Keep loader events, mixin targets, Minecraft types and rendering in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
+Define each dialog once in the [shared GUI sources](manager-sources.txt). For example, LAN Access and Manage LAN use `PopupView` for layout, drawing and actions. Each target supplies the available game modes, how permission changes apply, and any extra dialogs. Keep native input, font rendering, loader events, mixin targets and Minecraft types in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
 ## Forge 1.20.1 server prototype
 

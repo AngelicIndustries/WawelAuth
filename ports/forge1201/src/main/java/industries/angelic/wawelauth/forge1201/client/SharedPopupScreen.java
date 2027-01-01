@@ -1,0 +1,86 @@
+package industries.angelic.wawelauth.forge1201.client;
+
+import industries.angelic.wawelauth.client.gui.PopupView;
+import industries.angelic.wawelauth.client.gui.Scrollbar;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+
+/** Native focus, narration and input for portable WA dialogs. */
+abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
+    private PopupView view;
+    private GuiGraphics graphics;
+
+    SharedPopupScreen(String title) {
+        super(Component.translatable(title));
+    }
+
+    protected abstract PopupView createView();
+
+    @Override protected void init() {
+        if (view == null) view = createView();
+        view.init(width, height, () -> {
+            clearWidgets();
+            for (var item : view.controls) {
+                addRenderableWidget(new Button(item.x, item.y, item.width, item.height, Component.literal(item.label),
+                    ignored -> item.press.run(), supplier -> supplier.get()) {
+                    @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
+                        item.draw(SharedPopupScreen.this, isHoveredOrFocused());
+                    }
+                });
+            }
+        });
+    }
+
+    @Override public void tick() { view.tick(); }
+    @Override public void onClose() { view.close(); }
+
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        return button == 0 && view.scrollbar(Scrollbar.Event.PRESS, (int) x, (int) y)
+            || super.mouseClicked(x, y, button);
+    }
+
+    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        return button == 0 && view.scrollbar(Scrollbar.Event.DRAG, (int) x, (int) y)
+            || super.mouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        return button == 0 && view.scrollbar(Scrollbar.Event.RELEASE, (int) x, (int) y)
+            || super.mouseReleased(x, y, button);
+    }
+
+    @Override public boolean mouseScrolled(double x, double y, double delta) {
+        return view.scroll((int) -Math.signum(delta)) || super.mouseScrolled(x, y, delta);
+    }
+
+    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+        if (key == GLFW.GLFW_KEY_UP && view.scroll(-1) || key == GLFW.GLFW_KEY_DOWN && view.scroll(1)) return true;
+        return super.keyPressed(key, scan, modifiers);
+    }
+
+    @Override public void render(GuiGraphics g, int mx, int my, float partial) {
+        renderBackground(g);
+        g.fill(0, 0, width, height, 0x80000000);
+        graphics = g;
+        view.draw(this);
+        super.render(g, mx, my, partial);
+        graphics = null;
+        String hint = view.tooltip(mx, my);
+        if (hint != null) g.renderTooltip(font, font.split(Component.literal(hint), Math.min(width / 2 - 24, 200)), mx, my);
+    }
+
+    @Override public void fill(int x, int y, int right, int bottom, int color) {
+        graphics.fill(x, y, right, bottom, color);
+    }
+
+    @Override public void text(String label, int x, int y, int w, int color, boolean centered) {
+        String value = font.width(label) <= w ? label : font.plainSubstrByWidth(label, w - font.width("...")) + "...";
+        if (centered) x += (w - font.width(value)) / 2;
+        graphics.drawString(font, value, x, y, color, false);
+    }
+
+    @Override public int accent() { return 0xFF94E4D3; }
+}

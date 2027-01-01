@@ -560,11 +560,11 @@ def manage_lan(host, guest, port, providers):
     if relay:
         relay.copy(host, 1)
     host.click(480, 276 + offset)  # LAN Access
-    host.popup(70)
-    host.click(480, 192)  # Allow First
-    host.click(480, 240)  # Stop allowing Second
+    host.popup(108, 290)
+    host.click(480, 212)  # Allow First
+    host.click(480, 244)  # Stop allowing Second
     advertised(0)
-    host.click(480, 432)
+    host.click(480, 394)
     host.popup(98 - offset)
     guest.tab(1, ["first", "second"])  # The connected guest keeps playing.
     host.click(480, 228 + offset)
@@ -572,10 +572,10 @@ def manage_lan(host, guest, port, providers):
     host.click(480, 350 + offset)  # Enable cheats
     host.shot("changed")
     host.click(480, 276 + offset)
-    host.popup(70)
-    host.click(480, 192)
-    host.click(480, 240)
-    host.click(480, 432)
+    host.popup(108, 290)
+    host.click(480, 212)
+    host.click(480, 244)
+    host.click(480, 394)
     host.popup(98 - offset)
     advertised(1)
     check_mode(0)
@@ -645,12 +645,12 @@ def lan(host, root, args, issuer, providers):
     host.x("key", "Escape")
     host.click(580, 305)
     host.click(480, 50)
-    host.popup(70)
+    host.popup(108, 290)
     # Keep only Second. In particular, the host's own provider cannot admit guests.
-    for y in (144, 192, 288, 336):
+    for y in (180, 212, 276, 308):
         host.click(480, y)
     host.shot("access")
-    host.click(480, 432)
+    host.click(480, 394)
     host.click(320, 503)
     match = wait(lambda: re.search(r"Started serving on (\d+)", read(host.client_log)),
                  "LAN publication", host.runner)
@@ -788,9 +788,9 @@ def worlds(ui):
         if launcher:
             ui.shot("world-saved-picker")
             ui.click(480, 314)
-            ui.popup(70)
+            ui.popup(108, 290)
             ui.shot("world-access")
-            ui.click(480, 432)
+            ui.click(480, 394)
             ui.popup(142)
         ui.click(480, 216 if launcher else 264)
         time.sleep(.7)

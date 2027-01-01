@@ -78,6 +78,7 @@ wawelauth.gui.lan.manage=管理局域网
 wawelauth.gui.lan.manage_title=管理局域网世界
 wawelauth.gui.lan.port=在端口 %s 上开放
 wawelauth.gui.lan.e4mc=e4mc: %s
+wawelauth.gui.lan.hidden=已隐藏
 wawelauth.gui.lan.copy_e4mc=复制 e4mc 地址
 wawelauth.gui.lan.copied=已复制
 wawelauth.gui.lan.new_players=新加入玩家的设置

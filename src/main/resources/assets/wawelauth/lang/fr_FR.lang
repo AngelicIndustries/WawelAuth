@@ -403,6 +403,7 @@ wawelauth.gui.lan.manage=Gérer le réseau local
 wawelauth.gui.lan.manage_title=Gérer le monde en réseau local
 wawelauth.gui.lan.port=Ouvert sur le port %s
 wawelauth.gui.lan.e4mc=e4mc : %s
+wawelauth.gui.lan.hidden=Masquée
 wawelauth.gui.lan.copy_e4mc=Copier l’adresse e4mc
 wawelauth.gui.lan.copied=Copié
 wawelauth.gui.lan.new_players=Pour les prochains joueurs

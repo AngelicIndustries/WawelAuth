@@ -1,16 +1,11 @@
 package industries.angelic.wawelauth.forge1201.client;
 
-import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
-import static net.minecraft.client.resources.language.I18n.get;
-
 import java.io.File;
-import java.io.IOException;
 
-import industries.angelic.wawelauth.client.gui.ProviderDisplayName;
+import industries.angelic.wawelauth.client.gui.LanAccessPopup;
+import industries.angelic.wawelauth.client.gui.PopupView;
 import industries.angelic.wawelauth.forge1201.LoginDirectory;
-import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.AlertScreen;
@@ -24,18 +19,19 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT)
-public final class LanAccessScreen extends AccountPopup {
-    static final String KEY = "wawelauth.gui.lan_providers.";
+public final class LanAccessScreen extends SharedPopupScreen {
+    static final String KEY = LanAccessPopup.KEY;
+    private final Screen parent;
     private final File world;
     private final LoginDirectory live;
-    private int page;
 
     LanAccessScreen(Screen parent, File world) {
         this(parent, world, null);
     }
 
     LanAccessScreen(Screen parent, File world, LoginDirectory live) {
-        super(parent, get(KEY + "title"));
+        super(KEY + "title");
+        this.parent = parent;
         this.world = world;
         this.live = live;
     }
@@ -55,49 +51,12 @@ public final class LanAccessScreen extends AccountPopup {
         event.addListener(open);
     }
 
-    @Override protected void init() {
-        var rows = LanProviders.rows(world, ClientAccounts.store().registry);
-        int step = CONTROL_HEIGHT + FORM_GAP;
-        int count = Math.max(1, (height - 112) / step);
-        page = Math.min(page, Math.max(0, rows.size() - 1) / count);
-        int start = page * count, end = Math.min(start + count, rows.size());
-        boolean pages = rows.size() > count;
-        frame(18 + step * (end - start + (pages ? 2 : 1)) + CONTROL_HEIGHT);
-        int y = top + 18;
-        for (var row : rows.subList(start, end)) {
-            toggle(y, ProviderDisplayName.displayName(row.provider.getName()), row.accepted,
-                () -> LanProviders.setAccepted(world, row.provider, !row.accepted));
-            y += step;
-        }
-        if (pages) {
-            button(left, y, 18, "<", false, () -> { page--; rebuildWidgets(); }).active = page > 0;
-            button(left + inner - 18, y, 18, ">", false, () -> { page++; rebuildWidgets(); }).active = end < rows.size();
-            y += step;
-        }
-        boolean offline = LanProviders.letsOthersIn(world);
-        toggle(y, get(KEY + "offline_players"), offline, () -> LanProviders.setLetsOthersIn(world, !offline))
-            .setTooltip(Tooltip.create(Component.translatable(KEY + "offline_players_tooltip")));
-        button(left, bottom - CONTROL_HEIGHT, inner, get("gui.done"), true, this::onClose);
+    @Override protected PopupView createView() {
+        var registry = ClientAccounts.store().registry;
+        return new LanAccessPopup(world, registry, () -> minecraft.setScreen(parent), live == null ? null : () -> {
+            var accepted = LanProviders.accepted(world, registry);
+            live.updateLanAccess(LanProviders.toFallbacks(accepted), LanProviders.letsOthersIn(world));
+        }, () -> minecraft.setScreen(new AlertScreen(() -> minecraft.setScreen(this),
+            title, Component.translatable("wawelauth.gui.lan.invalid"))));
     }
-
-    private Button toggle(int y, String name, boolean enabled, Runnable change) {
-        return button(left, y, inner, (enabled ? "[x] " : "[ ] ") + name, enabled, () -> {
-            var previous = WorldAuthSettings.load(world);
-            try {
-                change.run();
-                if (live != null) {
-                    var accepted = LanProviders.accepted(world, ClientAccounts.store().registry);
-                    live.updateLanAccess(LanProviders.toFallbacks(accepted), LanProviders.letsOthersIn(world));
-                }
-            } catch (IOException | IllegalArgumentException failed) {
-                WorldAuthSettings.save(world, previous);
-                minecraft.setScreen(new AlertScreen(() -> minecraft.setScreen(this),
-                    title, Component.translatable("wawelauth.gui.lan.invalid")));
-                return;
-            }
-            rebuildWidgets();
-        });
-    }
-
-    @Override protected void content(GuiGraphics graphics) {}
 }

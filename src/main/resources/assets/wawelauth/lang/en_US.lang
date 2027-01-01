@@ -62,6 +62,7 @@ wawelauth.gui.lan.manage=Manage LAN
 wawelauth.gui.lan.manage_title=Manage LAN World
 wawelauth.gui.lan.port=Open on port %s
 wawelauth.gui.lan.e4mc=e4mc: %s
+wawelauth.gui.lan.hidden=Hidden
 wawelauth.gui.lan.copy_e4mc=Copy e4mc Address
 wawelauth.gui.lan.copied=Copied
 wawelauth.gui.lan.new_players=Settings for players who join next

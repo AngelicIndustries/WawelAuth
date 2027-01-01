@@ -85,6 +85,7 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/wawelclient/oauth/DeviceAuthorizationTest.java'
     include 'industries/angelic/wawelauth/client/gui/StandaloneManagerSelectionTest.java'
     include 'industries/angelic/wawelauth/client/gui/ManagerPanelTest.java'
+    include 'industries/angelic/wawelauth/client/gui/LanPopupTest.java'
     include 'industries/angelic/wawelauth/client/gui/ProxyEditorTest.java'
     include 'industries/angelic/wawelauth/wawelclient/GameplayProxyTest.java'
     include 'industries/angelic/wawelauth/wawelclient/LocalProviderTrustTest.java'
