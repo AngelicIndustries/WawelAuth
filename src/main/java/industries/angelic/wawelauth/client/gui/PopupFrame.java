@@ -61,11 +61,6 @@ final class PopupFrame extends PopupPalette {
         if (shade != 0) Gui.drawRect(0, 0, screen.width, screen.height, shade);
     }
 
-    static void row(int x, int y, int width, int height, boolean selected, boolean hover) {
-        Gui.drawRect(x, y, x + width, y + height, selected ? 0x78000000 : hover ? 0xE0000000 : 0x30000000);
-        if (selected) Gui.drawRect(x + width - 3, y, x + width, y + height, accent());
-    }
-
     static void text(String text, float x, float y, float scale, int color) {
         GL11.glPushMatrix();
         GL11.glTranslatef(x, y, 0);

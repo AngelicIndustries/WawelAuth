@@ -12,7 +12,6 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.ResourceLocation;
 
 import org.lwjgl.input.Keyboard;
@@ -23,7 +22,6 @@ import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.Tags;
 import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.wawelclient.AccountActionQuery;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
@@ -41,28 +39,21 @@ import industries.angelic.wawelauth.wawelcore.data.TextureType;
 @SideOnly(Side.CLIENT)
 final class StandaloneAccountManagerScreen extends ScrollableScreen {
 
-    private static final ResourceLocation MENU_ICON = new ResourceLocation("wawelauth", "textures/gui/menu.png");
-    private static final ResourceLocation GEAR = new ResourceLocation("wawelauth", "textures/gui/gears-sodium.png");
-    private static final ResourceLocation LOGO = new ResourceLocation("wawelauth", "textures/gui/logo_2_outline.png");
+    private final Drawing drawing = new Drawing();
     private final GuiScreen parent;
     private final AccountActionQuery actions = new AccountActionQuery();
     private final WawelClient client = WawelClient.instance();
     private StandaloneManagerSelection selection;
     private ManagerPanel panel;
-    private StandaloneManagerMenu menu;
+    private ManagerMenu menu;
     private File textureDirectory;
     private AccountActions visibleActions;
 
-    private String tooltip;
-    private long copiedUntil;
-    private int copiedId;
     private ClientAccount lastTextureQuery;
     private int textureActions;
     private StandaloneManagerTexture skin, cape;
     private final StandaloneManagerPreview playerPreview = new StandaloneManagerPreview();
     private int textureTick;
-    private String saveStatus;
-    private long statusUntil;
 
     StandaloneAccountManagerScreen(GuiScreen parent, String providerName, long accountId) {
         this.parent = parent;
@@ -101,10 +92,10 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
     }
 
     private void reveal() {
-        copiedUntil = 0;
+        drawing.clearCopyHint();
         if (selection.account != lastTextureQuery) {
             lastTextureQuery = selection.account;
-            saveStatus = null;
+            drawing.message(null);
             skin = cape = null;
             refreshExports();
             if (lastTextureQuery != null && lastTextureQuery.getProfileUuid() != null
@@ -133,47 +124,8 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
         buttonList.clear();
         visibleActions = actions.current(selection.provider);
         textureActions = allowedTextures();
-        for (ManagerPanel.Control item : panel.controls(visibleActions, true, true)) {
-            if (item.icon != null) buttonList.add(new Action(item));
-            else if (item.id == ADD || item.id == DONE || item.id == LOCAL) {
-                PopupFrame.Button button = new PopupFrame.Button(
-                    item.id,
-                    item.x,
-                    item.y,
-                    item.width,
-                    item.title,
-                    item.id == DONE ? ButtonStyle.PRIMARY : ButtonStyle.NORMAL);
-                button.height = item.height;
-                if (item.id == LOCAL) button.textScale = .8f;
-                buttonList.add(button);
-            } else {
-                Entry entry = new Entry(item.id, item.x, item.y, item.width, item.title);
-                entry.enabled = item.enabled;
-                buttonList.add(entry);
-            }
-        }
-        buttonList
-            .add(new Icon(MENU, panel.detailsX + 3, panel.previewBottom - 19, ACTION, MANAGER + "menu", MENU_ICON));
-        if (selection.account == null) return;
-        buttonList.add(
-            new Icon(
-                TOGGLE_CAPE,
-                panel.right - 25,
-                panel.previewBottom - 25,
-                22,
-                playerPreview.mode()
-                    .translationKey(),
-                playerPreview.icon()));
-        for (TextureEditor.Action action : TextureEditor.actions(panel, textureActions)) {
-            buttonList.add(
-                new Icon(
-                    action.id,
-                    action.x,
-                    action.y,
-                    24,
-                    action.key,
-                    new ResourceLocation("wawelauth", action.image)));
-        }
+        for (Control item : panel.controls(visibleActions, true, true, playerPreview.mode(), textureActions))
+            buttonList.add(new Entry(item));
     }
 
     @Override
@@ -184,90 +136,20 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
             rebuild();
     }
 
-    private AccountStatus status(ClientAccount row) {
-        AccountStatus live = client.getAccountManager()
-            .getAccountStatus(row.getId());
-        return live == null ? row.getStatus() : live;
-    }
-
     @Override
     public void drawScreen(int mouseX, int mouseY, float ticks) {
         PopupFrame.managerBackground(this);
-        if (mc.theWorld == null) {
-            drawGradientRect(0, 0, width, height, 0x80FFFFFF, 0x00FFFFFF);
-            drawGradientRect(0, 0, width, height, 0x00000000, 0x80000000);
-        }
-        drawGradientRect(0, 0, width, height, STRIP_TOP, STRIP_BOTTOM);
-        int mx = mouseX, my = mouseY;
-        if (menu != null) mouseX = mouseY = -10000;
-        tooltip = null;
-        sidebar(panel.providersY, PROVIDER_ROWS, "providers");
-        sidebar(panel.accountsY, ACCOUNT_ROWS, "accounts");
-        panel.providersBar.draw(Gui::drawRect, panel.providerOffset);
-        panel.accountsBar.draw(Gui::drawRect, panel.accountOffset);
-        drawRect(panel.detailsX, panel.providersY, panel.right, panel.previewBottom, 0x50000000);
-        ClientAccount row = selection.account;
-        int span = panel.right - panel.detailsX;
-        if (row != null) {
-            playerPreview.draw(
-                client.getTextureResolver(),
-                selection.provider,
-                row,
-                panel.detailsX,
-                panel.providersY,
-                span,
-                PREVIEW_HEIGHT,
-                mouseX,
-                mouseY);
-            if (client.getTextureResolver()
-                .isLoading(row.getProfileUuid(), selection.provider)) panel.drawSpinner(Gui::drawRect);
-        }
-        PopupFrame.texture(LOGO, panel.logoX(), panel.logoY(), 24, 24, 0xFFFFFFFF);
-        boolean overLogo = panel.overLogo(mouseX, mouseY);
-        if (overLogo) tooltip = WawelAuth.MODNAME + " v" + Tags.VERSION;
-        label(
-            row == null ? GuiText.tr(COMMON + "no_account_selected") : StandaloneManagerSelection.name(row),
-            panel.detailsX,
-            panel.previewBottom + 8,
-            span,
-            PopupFrame.TEXT_PRIMARY);
-        if (row != null) {
-            if (row.getProfileUuid() == null) PopupFrame.text(
-                GuiText.tr(MANAGER + "no_profile_bound"),
-                panel.detailsX,
-                panel.accountsY + 1,
-                .8f,
-                PopupFrame.TEXT_SECONDARY);
-            if (!BuiltinProviders.isOfflineProvider(selection.providerName())) {
-                AccountStatus status = status(row);
-                PopupFrame.text(
-                    GuiText.tr(MANAGER + "status_line", StatusColors.getLabel(status)),
-                    panel.detailsX,
-                    panel.accountsY + 11,
-                    .8f,
-                    StatusColors.getColor(status));
-            }
-            if (saveStatus != null && Minecraft.getSystemTime() < statusUntil) {
-                label(saveStatus, panel.detailsX, panel.bottom - 30, span, PopupFrame.THEME_LIGHTER);
-                if (mouseX >= panel.detailsX && mouseX < panel.right
-                    && mouseY >= panel.bottom - 30
-                    && mouseY < panel.bottom - 20) tooltip = saveStatus;
-            }
-        }
-        super.drawScreen(mouseX, mouseY, ticks);
+        int x = menu == null ? mouseX : -10000, y = menu == null ? mouseY : -10000;
+        drawing.draw(panel, width, height, mc.theWorld == null, x, y, WawelAuth.MODNAME + " v" + Tags.VERSION);
+        super.drawScreen(x, y, ticks);
         if (menu != null) {
-            menu.draw(mx, my);
+            drawing.menu(menu, mouseX, mouseY);
             return;
         }
-        for (Object value : buttonList) {
-            GuiButton button = (GuiButton) value;
-            if (button instanceof PopupFrame.Button && button.func_146115_a()
-                && fontRendererObj.getStringWidth(button.displayString) > button.width - 8)
-                tooltip = button.displayString;
-        }
+        String tooltip = drawing.tooltip();
         if (tooltip != null) {
             // Development builds can have a long, unbroken version string.
-            int limit = overLogo ? width - 32 : Math.min(232, width - 32);
+            int limit = panel.overLogo(mouseX, mouseY) ? width - 32 : Math.min(232, width - 32);
             List<String> lines = fontRendererObj.listFormattedStringToWidth(tooltip, limit);
             int longest = 0;
             for (String line : lines) longest = Math.max(longest, fontRendererObj.getStringWidth(line));
@@ -276,143 +158,96 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
         }
     }
 
-    private void sidebar(int y, int rows, String title) {
-        label(GuiText.tr(MANAGER + title), panel.left, y - 11, SIDE, PopupFrame.THEME_LIGHTER);
-        drawGradientRect(panel.left, y, panel.left + SIDE, y + rows * ROW, STRIP_TOP, STRIP_BOTTOM);
-    }
+    private final class Drawing extends ManagerView {
 
-    private void label(String text, int x, int y, int w, int color) {
-        fontRendererObj.drawString(GuiText.ellipsizeToPixelWidth(text, w), x, y, color);
-    }
+        private final java.util.Map<String, ResourceLocation> icons = new java.util.HashMap<>();
 
-    private String copyHint(int id) {
-        boolean copied = copiedId == id && copiedUntil > Minecraft.getSystemTime();
-        return GuiText.tr(COMMON + (copied ? "copied" : "click_to_copy"));
-    }
+        @Override
+        public void fill(int x, int y, int right, int bottom, int color) {
+            Gui.drawRect(x, y, right, bottom, color);
+        }
 
-    private void badge(int x, int y, int color) {
-        // Built-in providers have a check mark beside their name.
-        drawRect(x + 3, y + 4, x + 4, y + 6, color);
-        drawRect(x + 4, y + 5, x + 5, y + 7, color);
-        drawRect(x + 5, y + 4, x + 6, y + 6, color);
-        drawRect(x + 6, y + 3, x + 7, y + 5, color);
+        @Override
+        protected void gradient(int x, int y, int right, int bottom, int start, int end) {
+            drawGradientRect(x, y, right, bottom, start, end);
+        }
+
+        @Override
+        protected int measure(String value) {
+            return fontRendererObj.getStringWidth(value);
+        }
+
+        @Override
+        protected String truncate(String value, int width) {
+            return fontRendererObj.trimStringToWidth(value, width);
+        }
+
+        @Override
+        protected void text(String value, int x, int y, float scale, int color) {
+            PopupFrame.text(value, x, y, scale, color);
+        }
+
+        @Override
+        public void icon(String path, int x, int y, int w, int h, int color) {
+            PopupFrame
+                .texture(icons.computeIfAbsent(path, key -> new ResourceLocation("wawelauth", key)), x, y, w, h, color);
+        }
+
+        @Override
+        protected void action(AccountActionIcon icon, int x, int y, int color) {
+            LegacyActionIcons.draw(icon, mc, x, y, color);
+        }
+
+        @Override
+        protected int accent() {
+            return PopupFrame.accent();
+        }
+
+        @Override
+        protected AccountStatus status(ClientAccount row) {
+            AccountStatus live = client.getAccountManager()
+                .getAccountStatus(row.getId());
+            return live == null ? row.getStatus() : live;
+        }
+
+        @Override
+        protected void face(ClientAccount row, int x, int y, int size) {
+            AccountFace.draw(
+                StandaloneManagerSelection.name(row),
+                row.getProfileUuid(),
+                panel.provider(),
+                x,
+                y,
+                size,
+                size,
+                1f);
+        }
+
+        @Override
+        protected boolean preview(int x, int y, int w, int h, int mx, int my) {
+            playerPreview.draw(client.getTextureResolver(), panel.provider(), panel.account(), x, y, w, h, mx, my);
+            return client.getTextureResolver()
+                .isLoading(
+                    panel.account()
+                        .getProfileUuid(),
+                    panel.provider());
+        }
     }
 
     private final class Entry extends GuiButton {
 
-        Entry(int id, int x, int y, int width, String title) {
-            super(id, x, y, width, id == UUID ? 10 : ROW, title);
+        private final Control item;
+
+        Entry(Control item) {
+            super(item.id, item.x, item.y, item.width, item.height, item.title);
+            this.item = item;
+            enabled = item.enabled;
         }
 
         @Override
         public void drawButton(Minecraft game, int mx, int my) {
-            boolean over = field_146123_n = mousePressed(game, mx, my);
-            int x = xPosition, y = yPosition;
-            if (id == UUID) {
-                String uuid = displayString;
-                if (fontRendererObj.getStringWidth(uuid) * .8f > width)
-                    uuid = uuid.substring(0, 8) + "..." + uuid.substring(24);
-                PopupFrame.text(uuid, x, y + 1, .8f, over ? PopupFrame.THEME_LIGHTER : PopupFrame.TEXT_SECONDARY);
-                if (over) tooltip = copyHint(id);
-                return;
-            }
-            if (id >= SETTINGS && id < ACCOUNT) {
-                if (over) drawRect(x, y, x + width, y + height, PopupFrame.BUTTON_HOVER);
-                PopupFrame.texture(GEAR, x + 2, y + 2, 10, 10, !enabled ? 0xFF777777 : over ? 0xFFFFFFFF : 0xFFE0E0E0);
-                if (over) tooltip = displayString;
-                return;
-            }
-            if (id >= ACCOUNT) {
-                ClientAccount row = selection.accounts()
-                    .get(panel.accountOffset + id - ACCOUNT);
-                boolean active = row == selection.account;
-                PopupFrame.row(x, y, width, height, active, over);
-                AccountFace.draw(displayString, row.getProfileUuid(), selection.provider, x + 2, y + 3, 8, 8, 1f);
-                drawRect(x + 13, y + 3, x + 21, y + 11, 0xB0000000);
-                drawRect(x + 14, y + 4, x + 20, y + 10, StatusColors.getColor(status(row)));
-                label(
-                    displayString,
-                    x + 24,
-                    y + 3,
-                    width - 27,
-                    active || over ? PopupFrame.THEME_LIGHTER : PopupFrame.TEXT_SECONDARY);
-                if (over) tooltip = displayString + "\n" + StatusColors.getLabel(status(row));
-                return;
-            }
-            ClientProvider source = panel.providerAt(id);
-            boolean active = selection.provider == source;
-            PopupFrame.row(x, y, width, height, active, over);
-            boolean builtin = BuiltinProviders.isBuiltinProvider(source.getName());
-            String name = GuiText.ellipsizeToPixelWidth(displayString, Math.min(84, width - (builtin ? 15 : 5)));
-            int start = x + (width - fontRendererObj.getStringWidth(name) - (builtin ? 13 : 0)) / 2;
-            int color = active || over ? PopupFrame.THEME_LIGHTER : PopupFrame.TEXT_SECONDARY;
-            fontRendererObj.drawString(name, start, y + 3, color);
-            if (builtin) badge(start + fontRendererObj.getStringWidth(name) + 2, y + 2, color);
-            if (over) tooltip = displayString;
-        }
-    }
-
-    private final class Icon extends GuiButton {
-
-        private final ResourceLocation image;
-
-        Icon(int id, int x, int y, int size, String key, ResourceLocation image) {
-            super(id, x, y, size, size, GuiText.tr(key));
-            this.image = image;
-        }
-
-        @Override
-        public void drawButton(Minecraft game, int x, int y) {
-            boolean over = field_146123_n = mousePressed(game, x, y);
-            drawRect(
-                xPosition,
-                yPosition,
-                xPosition + width,
-                yPosition + height,
-                over ? PopupFrame.BUTTON_HOVER : PopupFrame.BUTTON_IDLE);
-            if (id >= SET_SKIN) {
-                PopupFrame.texture(image, xPosition + 8, yPosition + 4, 8, 16, over ? 0xFFFFFFFF : 0xFFB8B8B8);
-                if (id >= RESET_SKIN)
-                    PopupFrame.texture(image, xPosition + 8, yPosition + 4, 8, 16, over ? 0xAAFF5555 : 0x99D84444);
-            } else PopupFrame
-                .texture(image, xPosition + 2, yPosition + 2, width - 4, height - 4, over ? 0xFFFFFFFF : 0xFFE0E0E0);
-            if (over) tooltip = displayString;
-        }
-    }
-
-    private final class Action extends GuiButton {
-
-        private final AccountActionIcon sprite;
-
-        Action(ManagerPanel.Control item) {
-            super(item.id, item.x, item.y, item.width, item.height, item.title);
-            this.sprite = item.icon;
-        }
-
-        @Override
-        public void drawButton(Minecraft game, int x, int y) {
-            boolean over = field_146123_n = mousePressed(game, x, y);
-            ButtonStyle style = id == REMOVE ? ButtonStyle.DANGER : ButtonStyle.NORMAL;
-            drawRect(
-                xPosition,
-                yPosition,
-                xPosition + width,
-                yPosition + height,
-                over ? style.hoverBackground : style.background);
-            LegacyActionIcons.draw(
-                sprite,
-                game,
-                xPosition + 2,
-                yPosition + 2,
-                id == REMOVE ? (over ? 0xFFFF5555 : 0xFFD84444) : over ? style.hoverLabel : style.label);
-            if (over)
-                tooltip = id == FINGERPRINT
-                    ? displayString + "\n"
-                        + selection.provider.getPublicKeyFingerprint()
-                        + "\n"
-                        + EnumChatFormatting.GRAY
-                        + copyHint(id)
-                    : displayString;
+            field_146123_n = mousePressed(game, mx, my);
+            drawing.control(panel, item, field_146123_n);
         }
     }
 
@@ -440,7 +275,9 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
     @Override
     protected void keyTyped(char typed, int key) {
         if (menu != null) {
-            menu.keyTyped(key);
+            if (key == Keyboard.KEY_ESCAPE) menu = null;
+            else if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) menu.enter();
+            else if (key == Keyboard.KEY_UP || key == Keyboard.KEY_DOWN) menu.move(key == Keyboard.KEY_UP ? -1 : 1);
             return;
         }
         if (key == Keyboard.KEY_ESCAPE) {
@@ -491,16 +328,17 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
             setClipboardString(
                 id == UUID ? selection.account.getProfileUuid()
                     .toString() : selection.provider.getPublicKeyFingerprint());
-            copiedId = id;
-            copiedUntil = Minecraft.getSystemTime() + 1600;
+            drawing.copied(id);
         } else if (id == LOGIN || id == REAUTH) login(null, id == REAUTH);
         else if (id == REGISTER) register();
         else if (id == CREDENTIALS) StandaloneCredentials.open(panel, visibleActions, currentProvider(), this::reopen);
         else if (id == MENU) {
-            menu = new StandaloneManagerMenu(
+            menu = new ManagerMenu(
                 width,
                 height,
-                button,
+                panel.menuX(),
+                panel.menuY(),
+                fontRendererObj::getStringWidth,
                 () -> menu = null,
                 () -> DesktopFilePicker.openFolder(Config.getConfigDir()),
                 () -> mc.displayGuiScreen(GuiFactory.forAccountManager(this)),
@@ -529,7 +367,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
                     textureDirectory = file.getParentFile();
                     editor.selected(skin ? TextureType.SKIN : TextureType.CAPE, file);
                 },
-                this::textureStatus);
+                drawing::message);
         } else if (id == TOGGLE_CAPE) {
             playerPreview.cycle();
             rebuild();
@@ -550,12 +388,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
             saveSkin ? TextureType.SKIN : TextureType.CAPE,
             () -> subject == selection.account && source == (saveSkin ? skin : cape),
             textureDirectory,
-            this::textureStatus);
-    }
-
-    private void textureStatus(String message) {
-        saveStatus = message;
-        statusUntil = Minecraft.getSystemTime() + 6000;
+            drawing::message);
     }
 
     void openTextures(File image) {

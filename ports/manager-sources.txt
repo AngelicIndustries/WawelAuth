@@ -3,6 +3,7 @@ client/auth/PasswordChange.java
 client/gui/AuthenticatorQr.java
 client/gui/FactorFlow.java
 client/gui/ManagerPanel.java
+client/gui/ManagerView.java
 client/gui/ProxyEditor.java
 client/gui/ProxyEditorTarget.java
 client/gui/ProxyForm.java
@@ -15,6 +16,7 @@ client/gui/Scrollbar.java
 client/gui/LoadingSpinner.java
 client/gui/PreviewLayout.java
 client/gui/PreviewBackMode.java
+client/gui/PreviewButton.java
 client/gui/StandaloneManagerSelection.java
 client/gui/StatusColors.java
 client/gui/ServerTooltipText.java

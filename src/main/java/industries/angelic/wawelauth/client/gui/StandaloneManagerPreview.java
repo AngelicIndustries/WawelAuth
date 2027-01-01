@@ -36,10 +36,6 @@ final class StandaloneManagerPreview {
         return mode;
     }
 
-    ResourceLocation icon() {
-        return new ResourceLocation("wawelauth", mode.icon());
-    }
-
     void cycle() {
         mode = mode.next(EtFuturumCompat.isPreviewElytraAvailable());
     }

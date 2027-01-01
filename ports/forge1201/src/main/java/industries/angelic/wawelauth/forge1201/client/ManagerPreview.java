@@ -45,8 +45,8 @@ final class ManagerPreview {
         wings = null;
     }
 
-    void face(GuiGraphics g, ClientAccount row, ClientProvider provider, int x, int y) {
-        PlayerFaceRenderer.draw(g, textures.look(row, provider).skin, x, y, 8);
+    void face(GuiGraphics g, ClientAccount row, ClientProvider provider, int x, int y, int size) {
+        PlayerFaceRenderer.draw(g, textures.look(row, provider).skin, x, y, size);
     }
 
     byte[] source(ManagerPanel panel, boolean skin) {
@@ -54,11 +54,10 @@ final class ManagerPreview {
         return row == null ? null : skin ? row.skinBytes : row.capeBytes;
     }
 
-    void draw(GuiGraphics g, ManagerPanel panel, int mouseX, int mouseY) {
-        draw(g, panel, PreviewLayout.View.MANAGER, panel.detailsX, panel.providersY, panel.right - panel.detailsX,
-            ManagerPanel.PREVIEW_HEIGHT, mouseX, mouseY, null, null, false);
+    boolean draw(GuiGraphics g, ManagerPanel panel, int x, int y, int w, int h, int mouseX, int mouseY) {
+        draw(g, panel, PreviewLayout.View.MANAGER, x, y, w, h, mouseX, mouseY, null, null, false);
         Look selected = textures.cached(panel.account().getId());
-        if (selected.pending > 0 || Util.getMillis() < selected.waitingUntil) panel.drawSpinner(g::fill);
+        return selected.pending > 0 || Util.getMillis() < selected.waitingUntil;
     }
 
     void draw(GuiGraphics g, ManagerPanel panel, PreviewLayout.View view, int x, int y, int width, int height,

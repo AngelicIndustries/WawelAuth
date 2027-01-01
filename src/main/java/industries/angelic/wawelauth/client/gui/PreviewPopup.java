@@ -5,11 +5,9 @@ import static industries.angelic.wawelauth.wawelclient.platform.ClientPlatform.t
 /** Drawing capabilities shared by the creator and the upload preview. */
 public abstract class PreviewPopup extends PopupView {
 
-    public interface Surface extends Canvas {
+    public interface Surface extends Canvas, PreviewButton.Surface {
 
         void small(String value, int x, int y, int width, int color);
-
-        void icon(String path, int x, int y, int width, int height, int tint);
 
         void player(int x, int y, int width, int height, int mouseX, int mouseY);
 
@@ -31,8 +29,8 @@ public abstract class PreviewPopup extends PopupView {
         previewMode = new Control(
             x,
             y,
-            22,
-            22,
+            PreviewButton.SIZE,
+            PreviewButton.SIZE,
             tr(
                 surface.mode()
                     .translationKey()),
@@ -44,15 +42,13 @@ public abstract class PreviewPopup extends PopupView {
 
             @Override
             public void draw(Canvas c, boolean hover) {
-                c.fill(x, y, x + width, y + height, hover ? BUTTON_HOVER : BUTTON_IDLE);
-                surface.icon(
+                PreviewButton.draw(
+                    surface,
                     surface.mode()
                         .icon(),
-                    x + 2,
-                    y + 2,
-                    18,
-                    18,
-                    hover ? TEXT_PRIMARY : TEXT_BUTTON_IDLE);
+                    x,
+                    y,
+                    hover && enabled);
             }
         };
         add(previewMode);

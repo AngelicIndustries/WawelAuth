@@ -1,10 +1,10 @@
 package industries.angelic.wawelauth.forge1201.client;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import industries.angelic.wawelauth.client.gui.PreviewBackMode;
 import industries.angelic.wawelauth.client.gui.PreviewPopup;
 
 abstract class PreviewScreen extends SharedPopupScreen implements PreviewPopup.Surface {
+    private final GuiIcons icons = new GuiIcons();
     final ManagerPreview preview = new ManagerPreview();
 
     PreviewScreen(String title) { super(title); }
@@ -21,11 +21,6 @@ abstract class PreviewScreen extends SharedPopupScreen implements PreviewPopup.S
     }
 
     @Override public void icon(String path, int x, int y, int w, int h, int tint) {
-        RenderSystem.setShaderColor((tint >> 16 & 255) / 255f, (tint >> 8 & 255) / 255f, (tint & 255) / 255f, 1);
-        try {
-            graphics.blit(ManagerScreen.icon(path), x, y, 0, 0, w, h, w, h);
-        } finally {
-            RenderSystem.setShaderColor(1, 1, 1, 1);
-        }
+        icons.draw(graphics, path, x, y, w, h, tint);
     }
 }

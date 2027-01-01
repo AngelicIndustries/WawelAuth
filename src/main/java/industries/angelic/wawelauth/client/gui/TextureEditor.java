@@ -178,7 +178,11 @@ public final class TextureEditor {
         frame(upload ? 240 : 210, fixed + (upload ? previewHeight + GAP : 0));
         previewY = top + HEADER;
         controls = bottom - PopupPalette.CONTROL_HEIGHT;
-        if (upload) icon(PREVIEW_MODE, left + inner - 25, previewY + previewHeight - 26, 22);
+        if (upload) icon(
+            PREVIEW_MODE,
+            left + inner - PreviewButton.SIZE - 3,
+            previewY + previewHeight - PreviewButton.SIZE - 4,
+            PreviewButton.SIZE);
         if (upload && skin) {
             icon(SLIM, left + 64, controls - modelRow, MODEL_SIZE);
             icon(CLASSIC, left + 93, controls - modelRow, MODEL_SIZE);

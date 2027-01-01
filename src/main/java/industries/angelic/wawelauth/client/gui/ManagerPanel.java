@@ -38,11 +38,21 @@ public final class ManagerPanel {
     public static final class Control {
 
         public final int id, x, y, width, height;
-        public final String title;
+        public final String title, image;
         public final boolean enabled;
         public final AccountActionIcon icon;
 
         Control(int id, int x, int y, int width, int height, String title, boolean enabled, AccountActionIcon icon) {
+            this(id, x, y, width, height, title, enabled, icon, null);
+        }
+
+        Control(int id, int x, int y, int size, String key, String image) {
+            this(id, x, y, size, size, ClientPlatform.tr(key), true, null, image);
+        }
+
+        private Control(int id, int x, int y, int width, int height, String title, boolean enabled,
+            AccountActionIcon icon, String image) {
+            this.image = image;
             this.id = id;
             this.x = x;
             this.y = y;
@@ -255,7 +265,16 @@ public final class ManagerPanel {
         return true;
     }
 
-    public List<Control> controls(AccountActions actions, boolean loginAvailable, boolean refreshTrust) {
+    public int menuX() {
+        return detailsX + 3;
+    }
+
+    public int menuY() {
+        return previewBottom - ACTION - 3;
+    }
+
+    public List<Control> controls(AccountActions actions, boolean loginAvailable, boolean refreshTrust,
+        PreviewBackMode mode, int textures) {
         List<Control> out = new ArrayList<>();
         out.add(
             new Control(
@@ -268,6 +287,19 @@ public final class ManagerPanel {
                 true,
                 null));
         out.add(new Control(DONE, right - 52, bottom - ACTION, 52, ACTION, ClientPlatform.tr("gui.done"), true, null));
+        out.add(new Control(MENU, menuX(), menuY(), ACTION, MANAGER + "menu", "textures/gui/menu.png"));
+        if (account() != null) {
+            out.add(
+                new Control(
+                    TOGGLE_CAPE,
+                    right - PreviewButton.SIZE - 3,
+                    previewBottom - PreviewButton.SIZE - 3,
+                    PreviewButton.SIZE,
+                    mode.translationKey(),
+                    mode.icon()));
+            for (TextureEditor.Action action : TextureEditor.actions(this, textures))
+                out.add(new Control(action.id, action.x, action.y, 24, action.key, action.image));
+        }
         int max = SIDE - (providerSlots() > PROVIDER_ROWS ? Scrollbar.WIDTH : 0);
         int y = providersY;
         for (int slot = providerOffset; slot < Math.min(providerOffset + PROVIDER_ROWS, providerSlots()); slot++) {

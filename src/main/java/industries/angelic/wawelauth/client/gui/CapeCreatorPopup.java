@@ -95,7 +95,7 @@ public final class CapeCreatorPopup extends PreviewPopup {
         apng = format(CapeExport.Format.APNG, 62);
         gif = format(CapeExport.Format.GIF, 106);
         int right = left + inner;
-        modeButton(right - 25, top + 106, true);
+        modeButton(right - PreviewButton.SIZE - 3, top + 106, true);
         int footer = top + 158;
         button(right - 60, footer, 60, tr(ManagerPanel.COMMON + "close"), Style.NORMAL, this::close);
         boolean apply = upload != null && upload.isAllowed();

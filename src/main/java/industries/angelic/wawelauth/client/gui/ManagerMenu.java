@@ -2,7 +2,7 @@ package industries.angelic.wawelauth.client.gui;
 
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
-public class ManagerMenu {
+public final class ManagerMenu {
 
     public static final String MANAGER = "wawelauth.gui.account_manager.";
     public static final int ANCHOR_SIZE = 16;
@@ -24,7 +24,7 @@ public class ManagerMenu {
     }
 
     public final Entry[] entries;
-    protected final Runnable close;
+    private final Runnable close;
     public final int x, y, width, height;
     private int focus = -1, lastMouseX, lastMouseY;
 

@@ -133,7 +133,7 @@ public class ManagerPanelTest {
     public void narrowPanelKeepsActionsAndPreviewInBounds() {
         ManagerPanel p = panel();
         p.resize(320, 240);
-        for (Control button : p.controls(AccountActions.LEGACY, true, true)) {
+        for (Control button : p.controls(AccountActions.LEGACY, true, true, PreviewBackMode.CAPE, 15)) {
             Assert.assertTrue(button.x >= 0 && button.y >= 0);
             Assert.assertTrue(button.x + button.width <= 320 && button.y + button.height <= 240);
         }
@@ -157,9 +157,34 @@ public class ManagerPanelTest {
         p.resize(480, 270);
         p.move(Move.DOWN);
         Assert.assertNull(p.provider());
-        List<Control> controls = p.controls(AccountActions.UNSUPPORTED, false, false);
-        Assert.assertEquals(2, controls.size());
+        List<Control> controls = p.controls(AccountActions.UNSUPPORTED, false, false, PreviewBackMode.CAPE, 0);
+        Assert.assertEquals(3, controls.size());
+        Assert.assertEquals(MENU, controls.get(2).id);
         Assert.assertEquals(ADD, controls.get(0).id);
         Assert.assertEquals(DONE, controls.get(1).id);
+    }
+
+    @Test
+    public void previewControlsFollowThePanelAndMode() {
+        ManagerPanel p = panel();
+        for (int width : new int[] { 320, 480, 640 }) {
+            p.resize(width, 270);
+            for (PreviewBackMode mode : PreviewBackMode.values()) {
+                List<Control> items = p.controls(AccountActions.LEGACY, true, true, mode, 15);
+                int toggles = 0, textures = 0;
+                for (Control item : items) {
+                    if (item.id >= SET_SKIN && item.id <= REMOVE_CAPE) textures++;
+                    if (item.id != TOGGLE_CAPE) continue;
+                    toggles++;
+                    Assert.assertEquals(p.right - 3, item.x + item.width);
+                    Assert.assertEquals(p.previewBottom - 3, item.y + item.height);
+                    Assert.assertEquals(22, item.width);
+                    Assert.assertEquals(22, item.height);
+                    Assert.assertEquals(mode.icon(), item.image);
+                }
+                Assert.assertEquals(1, toggles);
+                Assert.assertEquals(4, textures);
+            }
+        }
     }
 }
