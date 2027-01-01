@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import industries.angelic.wawelauth.wawelclient.GameplayProxy;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerConnectionProxySupport;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
@@ -35,9 +36,9 @@ public class MixinNetworkManagerGameplayProxy {
             return;
         }
 
-        ProviderProxySettings settings = ServerConnectionProxySupport
+        ProviderProxySettings settings = GameplayProxy
             .normalizeSettings(((IServerDataExt) serverData).getWawelServerProxySettings());
-        if (!ServerConnectionProxySupport.shouldUseGameplayProxy(settings)) {
+        if (!GameplayProxy.shouldUseGameplayProxy(settings)) {
             return;
         }
 

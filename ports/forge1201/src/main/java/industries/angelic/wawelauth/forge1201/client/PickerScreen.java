@@ -8,6 +8,10 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import industries.angelic.wawelauth.client.picker.AccountPicker;
+import industries.angelic.wawelauth.client.gui.ProxyEditorTarget;
+import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.client.multiplayer.resolver.ServerNameResolver;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
@@ -77,7 +81,7 @@ public final class PickerScreen extends AccountPopup {
         }
     }
 
-    private static Result query(String address) {
+    private static Result query(String address, ProviderProxySettings route) {
         List<TrustedProvider> trusted;
         try {
             trusted = ClientAccounts.providers();
@@ -85,7 +89,7 @@ public final class PickerScreen extends AccountPopup {
             return new Result("Cannot load WA providers");
         }
         try {
-            var discovery = Discovery.query(address);
+            var discovery = Discovery.query(address, route);
             var capabilities = discovery.providers();
             if (!capabilities.isWawelAuthAdvertised()) {
                 return new Result(List.of(), "No Wawel Auth announcement", discovery.chat());
@@ -106,7 +110,8 @@ public final class PickerScreen extends AccountPopup {
             providers = List.of();
             status = "Checking server providers...";
             String address = server.ip;
-            CompletableFuture.supplyAsync(() -> query(address), Util.ioPool()).thenAcceptAsync(result -> {
+            var route = ServerProxy.settings(server);
+            CompletableFuture.supplyAsync(() -> query(address, route), Util.ioPool()).thenAcceptAsync(result -> {
                 if (request != queryId) return;
                 providers = result.providers();
                 status = result.message();
@@ -138,6 +143,8 @@ public final class PickerScreen extends AccountPopup {
         int start = page * perPage, end = Math.min(rows.size(), start + perPage);
         boolean pages = rows.size() > perPage;
         frame(68 + (end - start) * step);
+        button(left, top + 10, inner - 110, Component.translatable("wawelauth.gui.server_picker.server_proxy").getString(),
+            false, this::proxy);
         if (!ClientAccounts.unavailable()) {
             button(left + inner - 104, top + 10, 104, Component.translatable("wawelauth.gui.common.manage_accounts").getString(),
                 false, () -> {
@@ -158,6 +165,25 @@ public final class PickerScreen extends AccountPopup {
         int half = (inner - FORM_GAP) / 2;
         button(left, bottom - CONTROL_HEIGHT, half, "Done", false, this::onClose);
         button(left + half + FORM_GAP, bottom - CONTROL_HEIGHT, half, "Join Server", true, join);
+    }
+
+    private void proxy() {
+        String original = server.ip;
+        var address = ServerAddress.parseString(original);
+        var target = ProxyEditorTarget.server(server.name, address.getHost(), address.getPort(), ServerProxy.settings(server),
+            () -> ServerNameResolver.DEFAULT.resolveAddress(address).orElseThrow(() -> new IllegalArgumentException("Unknown server")).asInetSocketAddress(),
+            settings -> {
+                if (!server.ip.equals(original)) throw new IllegalStateException("Server address changed");
+                ((ServerProxy.Entry) server).wawelauth$route(new ServerProxy(original, settings));
+                ((JoinMultiplayerScreen) parent).getServers().save();
+            });
+        started = false;
+        queryId++;
+        minecraft.setScreen(new ProxyScreen(this, target));
+    }
+
+    @Override protected String heading() {
+        return getTitle().getString() + " - " + server.ip;
     }
 
     private void updateFooter(boolean lacksChatKey) {
@@ -215,7 +241,6 @@ public final class PickerScreen extends AccountPopup {
 
     @Override
     protected void content(GuiGraphics g) {
-        g.drawString(font, font.plainSubstrByWidth(server.ip, inner - 108), left, top + 16, TEXT_SECONDARY);
         g.drawString(font, font.plainSubstrByWidth(footer, inner), left, bottom - 33, footerColor);
     }
 }

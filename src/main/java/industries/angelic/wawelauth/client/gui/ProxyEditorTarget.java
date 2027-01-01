@@ -1,26 +1,27 @@
 package industries.angelic.wawelauth.client.gui;
 
-import net.minecraft.client.multiplayer.ServerAddress;
-import net.minecraft.client.multiplayer.ServerData;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
-import industries.angelic.wawelauth.wawelclient.IServerDataExt;
+import industries.angelic.wawelauth.wawelclient.GameplayProxy;
 import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
 import industries.angelic.wawelauth.wawelclient.ProviderRegistry.ProbeOutcome;
 import industries.angelic.wawelauth.wawelclient.ProviderRegistry.ProviderProbeResult;
-import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
-import industries.angelic.wawelauth.wawelclient.ServerConnectionProxySupport;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
 /** Keep the two connection tests and persistence rules independent of the screen renderer. */
-abstract class ProxyEditorTarget {
+public abstract class ProxyEditorTarget {
 
     static final String MANAGER = "wawelauth.gui.account_manager.";
     private static final String PICKER = "wawelauth.gui.server_picker.";
 
-    final String[] subjectLines;
+    public final String[] subjectLines;
     final ProxyEditor initial;
     final boolean provider;
     final String secondaryStatusKey;
@@ -33,14 +34,15 @@ abstract class ProxyEditorTarget {
         initial = ProxyEditor.from(settings);
         secondaryIdle = idle;
         secondaryStatusKey = provider ? MANAGER + "proxy_status_provider_api" : PICKER + "proxy_status_server";
-        testing = GuiText.tr(provider ? MANAGER + "proxy_testing_provider" : PICKER + "proxy_testing_server");
+        testing = ClientPlatform.tr(provider ? MANAGER + "proxy_testing_provider" : PICKER + "proxy_testing_server");
     }
 
-    static ProxyEditorTarget provider(ProviderRegistry registry, ClientProvider subject) {
+    public static ProxyEditorTarget provider(ProviderRegistry registry, ClientProvider subject) {
         String name = subject.getName();
-        String idle = BuiltinProviders.isOfflineProvider(name) ? GuiText.tr(MANAGER + "proxy_not_supported_offline")
+        String idle = BuiltinProviders.isOfflineProvider(name)
+            ? ClientPlatform.tr(MANAGER + "proxy_not_supported_offline")
             : notTested();
-        String line = GuiText.tr(MANAGER + "provider_line", ProviderDisplayName.displayName(name));
+        String line = ClientPlatform.tr(MANAGER + "provider_line", ProviderDisplayName.displayName(name));
         return new ProxyEditorTarget(true, subject.getProxySettings(), idle, line) {
 
             @Override
@@ -65,25 +67,24 @@ abstract class ProxyEditorTarget {
 
             @Override
             void save(ProviderProxySettings settings) {
+                if (!StandaloneManagerSelection.sameProvider(subject, registry.getProvider(name)))
+                    throw new IllegalStateException(ClientPlatform.tr(MANAGER + "provider_gone"));
                 registry.updateProxySettings(name, settings);
             }
         };
     }
 
-    static ProxyEditorTarget server(ServerData server) {
-        IServerDataExt ext = (IServerDataExt) server;
-        ServerAddress address = ServerAddress.func_78860_a(server.serverIP);
-        String host = address == null ? server.serverIP : address.getIP();
-        int port = address == null ? 25565 : address.getPort();
-        String name = server.serverName == null || server.serverName.trim()
-            .isEmpty() ? GuiText.tr("wawelauth.gui.common.server") : server.serverName;
+    public static ProxyEditorTarget server(String serverName, String host, int port, ProviderProxySettings initial,
+        Supplier<InetSocketAddress> destination, Consumer<ProviderProxySettings> save) {
+        String name = serverName == null || serverName.trim()
+            .isEmpty() ? ClientPlatform.tr("wawelauth.gui.common.server") : serverName;
         String target = host + ":" + port;
         return new ProxyEditorTarget(
             false,
-            ServerConnectionProxySupport.copySettings(ext.getWawelServerProxySettings()),
+            GameplayProxy.normalizeSettings(initial),
             notTested(),
-            GuiText.tr(PICKER + "proxy_server_line", name),
-            GuiText.tr(PICKER + "proxy_target_line", target)) {
+            ClientPlatform.tr(PICKER + "proxy_server_line", name),
+            ClientPlatform.tr(PICKER + "proxy_target_line", target)) {
 
             @Override
             Result probe(ProviderProxySettings settings) {
@@ -91,17 +92,17 @@ abstract class ProxyEditorTarget {
                 try {
                     ProviderProxySupport.probeEndpoint(settings, 10_000);
                     result.proxyOutcome = ProbeOutcome.SUCCESS;
-                    result.proxyText = GuiText.tr(PICKER + "proxy_status_ok");
+                    result.proxyText = ClientPlatform.tr(PICKER + "proxy_status_ok");
                 } catch (Exception e) {
                     result.proxyOutcome = ProbeOutcome.ERROR;
                     result.proxyText = "Proxy test failed via " + settings
                         .getHost() + ":" + settings.getPort() + ": " + message(e);
                     return result;
                 }
-                try {
-                    ServerConnectionProxySupport.probeGameServerConnection(host, port, settings);
+                try (Socket ignored = GameplayProxy
+                    .open(destination.get(), settings, GameplayProxy.CONNECT_TIMEOUT_MS)) {
                     result.secondaryOutcome = ProbeOutcome.SUCCESS;
-                    result.secondaryText = GuiText.tr(PICKER + "proxy_server_ok", target);
+                    result.secondaryText = ClientPlatform.tr(PICKER + "proxy_server_ok", target);
                 } catch (Exception e) {
                     result.secondaryOutcome = ProbeOutcome.ERROR;
                     result.secondaryText = "Game server test failed via proxy to " + target + ": " + message(e);
@@ -111,17 +112,16 @@ abstract class ProxyEditorTarget {
 
             @Override
             void save(ProviderProxySettings settings) {
-                ext.setWawelServerProxySettings(settings);
-                ServerBindingPersistence.persistServerSelection(server);
+                save.accept(settings);
             }
         };
     }
 
     final ProviderProxySettings settings(ProxyEditor draft, boolean testing) {
-        ProviderProxySettings settings = draft.settings(testing, GuiText.tr(MANAGER + "proxy_port_invalid"));
+        ProviderProxySettings settings = draft.settings(testing, ClientPlatform.tr(MANAGER + "proxy_port_invalid"));
         if (!provider) {
-            settings = ServerConnectionProxySupport.normalizeSettings(settings);
-            ServerConnectionProxySupport.validateSettings(settings);
+            settings = GameplayProxy.normalizeSettings(settings);
+            GameplayProxy.validateSettings(settings);
         }
         return settings;
     }
@@ -139,7 +139,7 @@ abstract class ProxyEditorTarget {
     }
 
     static String notTested() {
-        return GuiText.tr(MANAGER + "proxy_status_not_tested");
+        return ClientPlatform.tr(MANAGER + "proxy_status_not_tested");
     }
 
     static String message(Throwable throwable) {

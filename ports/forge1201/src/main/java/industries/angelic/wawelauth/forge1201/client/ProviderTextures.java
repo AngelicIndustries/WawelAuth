@@ -1,7 +1,6 @@
 package industries.angelic.wawelauth.forge1201.client;
 
 import java.io.IOException;
-import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +23,8 @@ import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.authlib.properties.Property;
 import industries.angelic.wawelauth.wawelcore.image.GifUtil;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
+import industries.angelic.wawelauth.wawelclient.http.ProviderRoutedHttp;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /** Client-owned provider metadata and verified cosmetics. Never use a ping or player property as an API root. */
 final class ProviderTextures {
@@ -35,10 +36,10 @@ final class ProviderTextures {
 
     static void invalidate() { images.invalidateAll(); }
 
-    record Asset(String issuer, Type type, URI uri, boolean slim) {
+    record Asset(String issuer, String providerName, Type type, URI uri, boolean slim) {
         byte[] pixels() throws Exception {
             return images.get(this, () -> {
-                byte[] data = fetch(uri, 1024 * 1024);
+                byte[] data = fetch(providerName, issuer, uri, 1024 * 1024);
                 if (!validImage(data, type)) throw new IOException("Invalid player texture");
                 return data;
             });
@@ -46,11 +47,13 @@ final class ProviderTextures {
     }
 
     private final URI root;
+    private final String providerName;
     private final PublicKey key;
     private final List<String> domains;
 
     ProviderTextures(TrustedProvider provider, JsonObject metadata) throws GeneralSecurityException {
         root = URI.create(provider.apiRoot());
+        providerName = provider.name();
         String pem = metadata.get("signaturePublickey").getAsString()
             .replace("-----BEGIN PUBLIC KEY-----", "").replace("-----END PUBLIC KEY-----", "").replaceAll("\\s", "");
         key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(pem)));
@@ -65,8 +68,8 @@ final class ProviderTextures {
         if (!property.hasSignature()) return List.of();
         for (var provider : ClientAccounts.providers()) {
             if (!provider.issuer().equals(issuer)) continue;
-            var authority = authorities.get(provider.apiRoot(), () -> new ProviderTextures(provider,
-                json(fetch(URI.create(provider.apiRoot() + "/"), 128 * 1024))));
+            var authority = authorities.get(provider.name() + "\n" + provider.apiRoot(), () -> new ProviderTextures(provider,
+                json(fetch(provider.name(), provider.apiRoot(), URI.create(provider.apiRoot() + "/"), 128 * 1024))));
             return authority.verify(id, name, property);
         }
         return List.of();
@@ -93,7 +96,7 @@ final class ProviderTextures {
             var metadata = entry.getAsJsonObject("metadata");
             boolean slim = type == Type.SKIN && metadata != null && metadata.has("model")
                 && "slim".equals(metadata.get("model").getAsString());
-            assets.add(new Asset(root.toString(), type, uri, slim));
+            assets.add(new Asset(root.toString(), providerName, type, uri, slim));
         }
         return assets;
     }
@@ -134,12 +137,15 @@ final class ProviderTextures {
         return JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
     }
 
-    private static byte[] fetch(URI uri, int limit) throws IOException {
-        var connection = (HttpURLConnection) uri.toURL().openConnection();
-        connection.setInstanceFollowRedirects(false);
-        connection.setConnectTimeout(4000);
-        connection.setReadTimeout(5000);
-        try {
+    private static byte[] fetch(String name, String root, URI uri, int limit) throws IOException {
+        var registry = ClientAccounts.store().registry;
+        var current = registry.applyRuntimeOverrides(registry.getProvider(name));
+        if (current == null || !root.equals(ProviderEndpoint.key(
+            current.getApiRoot() == null ? current.getAuthServerUrl() : current.getApiRoot())))
+            throw new IOException("Texture provider changed");
+        try (var routed = ProviderRoutedHttp.openConnection(uri.toString(), current, 4000, 5000, "WawelAuth", "Texture")) {
+            var connection = routed.getConnection();
+            connection.setInstanceFollowRedirects(false);
             if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > limit)
                 throw new IOException("Provider response unavailable");
             try (var input = connection.getInputStream()) {
@@ -147,8 +153,6 @@ final class ProviderTextures {
                 if (bytes.length > limit) throw new IOException("Provider response too large");
                 return bytes;
             }
-        } finally {
-            connection.disconnect();
         }
     }
 }

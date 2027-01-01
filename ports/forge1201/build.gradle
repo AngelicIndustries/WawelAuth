@@ -42,6 +42,7 @@ sourceSets.main.java {
     include 'industries/angelic/wawelauth/forge1201/**'
     def wa = 'industries/angelic/wawelauth'
     include "${wa}/client/auth/AccountForm.java", "${wa}/client/auth/LoginFlow.java", "${wa}/client/auth/LoginStep.java"
+    include "$wa/wawelclient/GameplayProxyChannel.java"
     include "$wa/client/auth/ProviderDiscovery.java", "$wa/client/auth/ProviderEditor.java"
     file('../manager-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
     file('../account-sources.txt').eachLine { pattern -> include "$wa/wawelclient/$pattern" }
@@ -65,6 +66,8 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/wawelclient/oauth/DeviceAuthorizationTest.java'
     include 'industries/angelic/wawelauth/client/gui/StandaloneManagerSelectionTest.java'
     include 'industries/angelic/wawelauth/client/gui/ManagerPanelTest.java'
+    include 'industries/angelic/wawelauth/client/gui/ProxyEditorTest.java'
+    include 'industries/angelic/wawelauth/wawelclient/GameplayProxyTest.java'
     include 'industries/angelic/wawelauth/client/gui/PreviewBackModeTest.java'
     include 'industries/angelic/wawelauth/client/gui/TextureFileDialogsTest.java'
     include 'industries/angelic/wawelauth/client/gui/TextureEditorTest.java'
@@ -84,6 +87,7 @@ tasks.processResources {
         include 'assets/wawelauth/default-providers/**'
         include 'assets/wawelauth/textures/gui/account-action-icons.png', 'assets/wawelauth/textures/gui/gears-sodium.png'
         include 'assets/wawelauth/textures/player_model_*.png'
+        include 'assets/wawelauth/textures/gui/password_eye.png'
         include 'assets/wawelauth/textures/gui/menu.png', 'assets/wawelauth/textures/gui/brush.png'
         include 'assets/wawelauth/textures/gui/folder.png', 'assets/wawelauth/textures/gui/save.png'
         include 'assets/wawelauth/textures/gui/logo_2_outline.png', 'assets/wawelauth/textures/icon_player_*.png'
@@ -103,7 +107,7 @@ tasks.processResources {
             def entries = target.exists() ? new groovy.json.JsonSlurper().parse(target) : [:]
             source.eachLine('UTF-8') { line ->
                 int at = line.indexOf('=')
-                if (at > 0 && line =~ /^wawelauth\.gui\.(account_manager|common|status|add_provider|login|factor|local_auth|cape_creator|drop|file_picker)\./)
+                if (at > 0 && line =~ /^wawelauth\.gui\.(account_manager|server_picker|common|status|add_provider|login|factor|local_auth|cape_creator|drop|file_picker)\./)
                     entries[line.substring(0, at)] = line.substring(at + 1)
             }
             target.parentFile.mkdirs()

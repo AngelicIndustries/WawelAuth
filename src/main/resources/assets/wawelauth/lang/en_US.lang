@@ -361,6 +361,7 @@ wawelauth.gui.account_manager.proxy_settings=Proxy Settings
 wawelauth.gui.account_manager.proxy_status_not_tested=Not tested.
 wawelauth.gui.account_manager.proxy_status_provider_api=Provider API: %s
 wawelauth.gui.account_manager.proxy_status_proxy=Proxy: %s
+wawelauth.gui.account_manager.proxy_toggle_password=Show or hide proxy password
 wawelauth.gui.account_manager.proxy_test=Test
 wawelauth.gui.account_manager.proxy_testing=Testing provider reachability...
 wawelauth.gui.account_manager.proxy_testing_provider=Testing provider API via proxy...

@@ -7,6 +7,8 @@ import java.net.Socket;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
+import industries.angelic.wawelauth.wawelclient.GameplayProxy;
+import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import io.netty.buffer.Unpooled;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -21,11 +23,10 @@ final class Discovery {
 
     record Result(ServerCapabilities providers, ChatPolicy chat) {}
 
-    static Result query(String address) throws IOException {
+    static Result query(String address, ProviderProxySettings route) throws IOException {
         ServerAddress host = ServerAddress.parseString(address);
         var endpoint = ServerNameResolver.DEFAULT.resolveAddress(host).orElseThrow(IOException::new);
-        try (var socket = new Socket()) {
-            socket.connect(endpoint.asInetSocketAddress(), 4000);
+        try (Socket socket = GameplayProxy.open(endpoint.asInetSocketAddress(), route, 4000)) {
             socket.setSoTimeout(4000);
             var request = new FriendlyByteBuf(Unpooled.buffer());
             try {

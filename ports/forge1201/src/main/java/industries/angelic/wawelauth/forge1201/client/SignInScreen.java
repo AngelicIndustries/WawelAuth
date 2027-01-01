@@ -16,9 +16,6 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.Style;
-import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
 
 final class SignInScreen extends AccountPopup implements LoginFlow.View {
@@ -47,20 +44,13 @@ final class SignInScreen extends AccountPopup implements LoginFlow.View {
         String user = username == null ? prefill : username.getValue();
         String secret = password == null ? "" : password.getValue();
         username = new EditBox(font, left + 4, top + 37, inner - 8, 12, Component.translatable("wawelauth.gui.common.username"));
-        password = new EditBox(font, left + 4, top + 61, inner - 8, 12, Component.translatable("wawelauth.gui.common.password")) {
-            @Override protected MutableComponent createNarrationMessage() { return Component.translatable("wawelauth.gui.common.password"); }
-            @Override public boolean keyPressed(int key, int scan, int modifiers) {
-                if (isCopy(key) || isCut(key)) return true;
-                return super.keyPressed(key, scan, modifiers);
-            }
-        };
+        password = secret(left + 4, top + 61, inner - 8, "wawelauth.gui.common.password");
         for (var box : new EditBox[]{username, password}) {
             box.setBordered(false);
             box.setMaxLength(256);
             box.setHint(box.getMessage());
             addRenderableWidget(box);
         }
-        password.setFormatter((value, pos) -> FormattedCharSequence.forward("*".repeat(value.length()), Style.EMPTY));
         username.setValue(user);
         password.setValue(secret);
         username.visible = challenge == null && !microsoft;

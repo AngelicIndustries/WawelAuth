@@ -11,6 +11,7 @@ import industries.angelic.wawelauth.client.auth.AccountForm;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.ProviderDiscovery;
 import industries.angelic.wawelauth.client.auth.ProviderEditor;
+import industries.angelic.wawelauth.client.gui.ProxyEditorTarget;
 import industries.angelic.wawelauth.wawelclient.ProviderForms;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import net.minecraft.client.Minecraft;
@@ -81,17 +82,30 @@ final class ProviderScreen extends AccountPopup implements AccountForm.View {
                 true, () -> discovery.submit(name.getValue(), address.getValue()));
             pending();
         } else if (editor.editable) {
-            button(left, bottom - 42, inner, "§c" + get(MANAGER + "delete_provider"), false, this::delete);
+            var delete = button(left, bottom - 42, half, "§c" + get(MANAGER + "delete_provider"), false, this::delete);
+            var proxy = button(left + half + FORM_GAP, bottom - 42, half, get(MANAGER + "proxy_settings"), false, this::proxy);
             int third = (inner - 2 * FORM_GAP) / 3;
             submit = button(left, bottom - CONTROL_HEIGHT, third, get(MANAGER + "apply"), false, this::apply);
-            button(left + third + FORM_GAP, bottom - CONTROL_HEIGHT, third, get(COMMON + "reset"), false,
+            var reset = button(left + third + FORM_GAP, bottom - CONTROL_HEIGHT, third, get(COMMON + "reset"), false,
                 () -> name.setValue(editor.name()));
-            button(left + inner - third, bottom - CONTROL_HEIGHT, third, get("gui.done"), true, this::onClose);
-            name.setResponder(draft -> submit.active = editor.dirty(draft));
-            submit.active = editor.dirty(name.getValue());
+            var done = button(left + inner - third, bottom - CONTROL_HEIGHT, third, get("gui.done"), true, this::onClose);
+            java.util.function.Consumer<String> changed = draft -> {
+                submit.active = reset.active = editor.dirty(draft);
+                proxy.active = done.active = delete.active = !submit.active;
+            };
+            name.setResponder(changed);
+            changed.accept(name.getValue());
         } else {
-            button(left, bottom - CONTROL_HEIGHT, inner, get("gui.done"), true, this::onClose);
+            button(left, bottom - CONTROL_HEIGHT, half, get(MANAGER + "proxy_settings"), false, this::proxy);
+            button(left + half + FORM_GAP, bottom - CONTROL_HEIGHT, half, get("gui.done"), true, this::onClose);
         }
+    }
+
+    private void proxy() {
+        var registry = ClientAccounts.store().registry;
+        var current = registry.getProvider(provider.getName());
+        if (current == null) message(MANAGER + "provider_gone", Tone.ERROR);
+        else minecraft.setScreen(new ProxyScreen(this, ProxyEditorTarget.provider(registry, current)));
     }
 
     private void pending() {

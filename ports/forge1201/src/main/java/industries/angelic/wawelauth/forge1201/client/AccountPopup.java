@@ -8,6 +8,9 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
 
 abstract class AccountPopup extends Screen {
     protected final Screen parent;
@@ -45,7 +48,28 @@ abstract class AccountPopup extends Screen {
         });
     }
 
+    protected EditBox secret(int x, int y, int width, String hint) {
+        var password = new EditBox(font, x, y, width, 12, Component.translatable(hint)) {
+            @Override protected MutableComponent createNarrationMessage() { return Component.translatable(hint); }
+            @Override public boolean keyPressed(int key, int scan, int modifiers) {
+                if (isCopy(key) || isCut(key)) return true;
+                return super.keyPressed(key, scan, modifiers);
+            }
+        };
+        reveal(password, false);
+        return password;
+    }
+
+    protected void reveal(EditBox password, boolean show) {
+        password.setFormatter((value, pos) -> FormattedCharSequence.forward(show ? value : "*".repeat(value.length()), Style.EMPTY));
+    }
+
     protected void field(GuiGraphics g, EditBox field) {
+        field(g, field, field.getWidth() + 8);
+    }
+
+    protected void field(GuiGraphics g, EditBox field, int inner) {
+        int left = field.getX() - 4;
         int y = field.getY() - 5;
         g.fill(left, y, left + inner, y + CONTROL_HEIGHT, FIELD);
         g.fill(left, y + CONTROL_HEIGHT - 1, left + inner, y + CONTROL_HEIGHT, field.isFocused() ? 0xFF94E4D3 : FIELD_EDGE);

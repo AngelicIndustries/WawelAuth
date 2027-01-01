@@ -1,4 +1,7 @@
 client/gui/ManagerPanel.java
+client/gui/ProxyEditor.java
+client/gui/ProxyEditorTarget.java
+client/gui/ProxyForm.java
 client/gui/GuiFill.java
 client/gui/Scrollbar.java
 client/gui/LoadingSpinner.java

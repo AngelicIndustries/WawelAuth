@@ -5,6 +5,9 @@ from contextlib import closing, contextmanager, ExitStack
 import json
 from pathlib import Path
 import re
+import select
+import socket
+import socketserver
 import shlex
 import shutil
 import struct
@@ -407,7 +410,7 @@ class Window:
     def quit(self):
         self.x("key", "Escape")
         time.sleep(0.6)
-        self.click(580, 393)
+        self.click(580, 410)
 
 
 def texture_fixtures(folder):
@@ -685,7 +688,7 @@ def manager(ui, issuer):
     require(count(renamed) == 1 and count(review) == 0, "provider not renamed")
     ui.click(142, 218)
     ui.popup(134)
-    ui.click(462, 317)
+    ui.click(342, 317)
     ui.popup(176)
     ui.shot("delete")
     ui.click(600, 325)
@@ -701,6 +704,102 @@ def manager(ui, issuer):
     ui.x("key", "Escape")
     require(not issuer.joins and " joined the game" not in read(ui.log), "manager triggered a join")
     ui.quit()
+
+
+def proxies(ui, port, issuer):
+    # The fixture can only reach the test's own game port. Provider probes receive a canned reply.
+    class Endpoint(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.request.settimeout(8)
+            first = self.rfile.readline(512)
+            if not first:
+                return  # TCP reachability check
+            while self.rfile.readline(2048) not in (b"", b"\r\n"):
+                pass
+            if first.startswith(f"GET http://{HOST}:{issuer.server_port}/first".encode()):
+                self.server.provider = True
+                self.wfile.write(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                return
+            if first != f"CONNECT {HOST}:{port} HTTP/1.1\r\n".encode():
+                print("Unexpected loopback fixture destination", first.split()[:2], flush=True)
+                return
+            self.server.tunnels += 1
+            print("Loopback game connection", self.server.tunnels, flush=True)
+            if self.server.reject:
+                self.wfile.write(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+                return
+            with socket.create_connection((HOST, port), timeout=5) as game:
+                self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+                while True:
+                    ready, _, _ = select.select([self.request, game], [], [], 15)
+                    if not ready:
+                        return
+                    for source in ready:
+                        data = source.recv(65536)
+                        if not data:
+                            return
+                        (game if source is self.request else self.request).sendall(data)
+
+    with socketserver.ThreadingTCPServer((HOST, 0), Endpoint) as endpoint:
+        endpoint.provider = endpoint.reject = False
+        endpoint.tunnels = 0
+        worker = threading.Thread(target=endpoint.serve_forever, daemon=True)
+        worker.start()
+        try:
+            def configure(game):
+                ui.popup(62)
+                ui.x("type", f"{HOST}:{endpoint.server_address[1]}")
+                ui.click(320, 176)  # enabled
+                if game:
+                    ui.click(624, 176)  # SOCKS to HTTP
+                ui.click(268, 438)  # Test
+                wait(lambda: endpoint.tunnels if game else endpoint.provider, "test through proxy", ui.runner, 6)
+                time.sleep(.5)
+                ui.shot("server-proxy" if game else "provider-proxy")
+                ui.click(408, 438)  # Apply
+
+            ui.click(928, 30)
+            ui.click(144, 105)  # First
+            ui.popup(134)
+            ui.click(355, 365)
+            configure(False)
+            db = ui.client_log.parents[1] / "config/wawelauth/client/accounts.db"
+
+            def provider():
+                with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+                    return conn.execute("SELECT proxy_enabled, proxy_port FROM providers WHERE name='First'").fetchone()
+
+            require(provider() == (1, endpoint.server_address[1]), "provider proxy not saved")
+            ui.click(320, 176)
+            ui.click(408, 438)
+            require(provider()[0] == 0, "provider proxy not disabled")
+            ui.click(695, 438)
+            ui.x("key", "Escape")
+            ui.x("key", "Escape")
+            ui.picker(0)
+            ui.click(334, 164)
+            configure(True)
+            require(b"wawelServerProxy" in (db.parents[3] / "servers.dat").read_bytes(), "server proxy not saved")
+            ui.click(695, 438)
+            ui.popup(110)
+            require(endpoint.tunnels == 2, "picker did not use saved route")
+            ui.login("WaAlpha", 260, 86)
+            ui.click(600, 415)
+            ui.joined(0, "WaAlpha", 1, "first")
+            require(endpoint.tunnels == 3, "game did not use saved route")
+            ui.disconnect("WaAlpha", 1)
+            endpoint.reject = True
+            ui.click(480, 100)
+            ui.click(271, 450)
+            wait(lambda: endpoint.tunnels == 4, "proxy refusal", ui.runner, 6)
+            time.sleep(2)
+            ui.shot("proxy-refused")
+            require(read(ui.log).count(" joined the game") == 1, "proxy refusal fell back to direct join")
+            ui.click(480, 328)  # Back to Server List
+            ui.quit()
+        finally:
+            endpoint.shutdown()
+            worker.join()
 
 
 def drive(ui, args):
@@ -891,6 +990,13 @@ def replay(root, issuer, args):
                 return stack.enter_context(client(root, args, port, providers, label, server, log))
 
             first = launch("first")
+            if args.proxies:
+                try:
+                    proxies(first, port, issuer)
+                except Exception:
+                    first.shot("last")
+                    raise
+                return
             if args.textures:
                 try:
                     textures(first)
@@ -927,6 +1033,7 @@ def main():
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
+    parser.add_argument("--proxies", action="store_true", help="check provider and game proxy forms against loopback")
     parser.add_argument("--textures", action="store_true", help="exercise native image dialogs and the cape editor")
     parser.add_argument("--manager", action="store_true", help="exercise the WA manager and signed previews")
     parser.add_argument("--accounts", action="store_true", help="check global accounts, local server choices and renewal across three launches")
@@ -935,10 +1042,10 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    if args.textures and args.manager:
+    if sum((args.textures, args.manager, args.proxies)) > 1:
         parser.error("choose one GUI replay")
-    if (args.manager or args.textures) and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
-        parser.error("--manager and --textures run separately from the sign-in and join checks")
+    if (args.manager or args.textures or args.proxies) and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
+        parser.error("--manager, --proxies and --textures run separately from the sign-in and join checks")
     if args.accounts and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
@@ -956,7 +1063,7 @@ def main():
             print("PASS: Forge 1.20.1 browser prompts")
             return
         replay(root, issuer, args)
-    mode = "texture editors" if args.textures else "account manager" if args.manager else "simultaneous assigned names" if args.collisions else "account switching"
+    mode = "proxy settings" if args.proxies else "texture editors" if args.textures else "account manager" if args.manager else "simultaneous assigned names" if args.collisions else "account switching"
     print("PASS: Forge 1.20.1", "shared accounts" if args.accounts else mode, "and cleanup")
 
 

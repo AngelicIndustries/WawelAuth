@@ -4,6 +4,7 @@ AccountManager.java
 AccountSelection.java
 AccountSession.java
 AccountStore.java
+GameplayProxy.java
 BuiltinProviders.java
 CapeUploadInfo.java
 DeviceLogin.java

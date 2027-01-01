@@ -4,13 +4,14 @@ import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxyType;
 
 /** Immutable form snapshot shared by both proxy editors. Incomplete drafts are valid until Test or Apply. */
-final class ProxyEditor {
+public final class ProxyEditor {
 
-    final boolean enabled;
-    final ProviderProxyType type;
-    final String host, port, username, password;
+    public final boolean enabled;
+    public final ProviderProxyType type;
+    public final String host, port, username, password;
 
-    ProxyEditor(boolean enabled, ProviderProxyType type, String host, String port, String username, String password) {
+    public ProxyEditor(boolean enabled, ProviderProxyType type, String host, String port, String username,
+        String password) {
         this.enabled = enabled;
         this.type = type;
         this.host = text(host);

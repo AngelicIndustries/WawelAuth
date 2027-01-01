@@ -1,6 +1,11 @@
 package industries.angelic.wawelauth.forge1201.mixin;
 
+import java.net.InetAddress;
 import java.util.Optional;
+import industries.angelic.wawelauth.forge1201.client.ServerProxy;
+import io.netty.bootstrap.Bootstrap;
+import io.netty.channel.ChannelFuture;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 import industries.angelic.wawelauth.forge1201.client.ClientAccount;
 import industries.angelic.wawelauth.forge1201.client.ClientAccounts.AccountConnection;
@@ -37,6 +42,12 @@ public abstract class ClientHello implements AccountConnection {
     @Override
     public ClientAccount wawelauth$account() {
         return wawelauth$selected;
+    }
+
+    @Redirect(method = {"connect", "m_290025_"}, at = @At(value = "INVOKE",
+        target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/InetAddress;I)Lio/netty/channel/ChannelFuture;"), allow = 1)
+    private static ChannelFuture wawelauth$connect(Bootstrap bootstrap, InetAddress address, int port) {
+        return ServerProxy.connect(bootstrap, address, port);
     }
 
     @ModifyVariable(method = {"send(Lnet/minecraft/network/protocol/Packet;)V",

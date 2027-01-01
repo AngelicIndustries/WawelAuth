@@ -1,9 +1,10 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.concurrent.CompletableFuture;
+import java.net.InetSocketAddress;
 
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.multiplayer.ServerAddress;
 import net.minecraft.client.multiplayer.ServerData;
 
 import org.lwjgl.input.Keyboard;
@@ -12,10 +13,9 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
-import industries.angelic.wawelauth.wawelclient.ProviderRegistry.ProbeOutcome;
+import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxyType;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 
@@ -34,7 +34,7 @@ final class StandaloneProxyScreen extends GuiScreen {
     private final ProxyEditorTarget target;
     private final Runnable onClose;
     private final String unavailable;
-    private ProxyEditor saved;
+    private final ProxyForm form;
     private boolean enabled;
     private ProviderProxyType type;
     private StandaloneField host, port, username;
@@ -42,15 +42,26 @@ final class StandaloneProxyScreen extends GuiScreen {
     private StandaloneField[] fields;
     private GuiButton enable, protocol, test, apply, reset, done;
     private int left, top, contentWidth, statuses, footer;
-    private ProxyEditorTarget.Result result;
-    private CompletableFuture<ProxyEditorTarget.Result> pending;
-    private boolean obsolete;
     private String tooltip;
 
     static GuiScreen server(ServerData server, Runnable onClose) {
         if (!(server instanceof IServerDataExt))
             return new StandaloneProxyScreen(null, "wawelauth.gui.common.no_server_selected", onClose);
-        return new StandaloneProxyScreen(ProxyEditorTarget.server(server), null, onClose);
+        IServerDataExt ext = (IServerDataExt) server;
+        ServerAddress address = ServerAddress.func_78860_a(server.serverIP);
+        String host = address == null ? server.serverIP : address.getIP();
+        int port = address == null ? 25565 : address.getPort();
+        ProxyEditorTarget target = ProxyEditorTarget.server(
+            server.serverName,
+            host,
+            port,
+            ext.getWawelServerProxySettings(),
+            () -> InetSocketAddress.createUnresolved(host, port),
+            settings -> {
+                ext.setWawelServerProxySettings(settings);
+                ServerBindingPersistence.persistServerSelection(server);
+            });
+        return new StandaloneProxyScreen(target, null, onClose);
     }
 
     static GuiScreen provider(String name, Runnable onClose) {
@@ -66,6 +77,7 @@ final class StandaloneProxyScreen extends GuiScreen {
 
     private StandaloneProxyScreen(ProxyEditorTarget target, String unavailable, Runnable onClose) {
         this.target = target;
+        form = target == null ? null : new ProxyForm(target);
         this.unavailable = unavailable;
         this.onClose = onClose;
     }
@@ -83,12 +95,8 @@ final class StandaloneProxyScreen extends GuiScreen {
         }
 
         Keyboard.enableRepeatEvents(true);
-        int header = 14 + target.subjectLines.length * 10 + GAP;
-        // Provider proxies keep a warning row for HTTP credentials, even when it's empty.
-        int body = 4 * ROW + 3 * GAP + (target.provider ? 16 : GAP);
-        int statusHeight = 12 + 3 + 12;
-        top = (height - header - body - statusHeight - GAP - ROW) / 2;
-        int y = top + header;
+        top = (height - form.height()) / 2;
+        int y = top + form.header();
         int half = (contentWidth - GAP) / 2;
         enable = button(ENABLE, left, y, half, KEY + "proxy_enabled", ButtonStyle.NORMAL);
         protocol = button(
@@ -98,7 +106,8 @@ final class StandaloneProxyScreen extends GuiScreen {
             contentWidth - half - GAP,
             KEY + "proxy_type_http",
             ButtonStyle.NORMAL);
-        if (fields == null) {
+        boolean first = fields == null;
+        if (first) {
             host = new StandaloneField(fontRendererObj, GuiText.tr(KEY + "proxy_address"));
             port = new StandaloneField(fontRendererObj, GuiText.tr(KEY + "proxy_port"));
             username = new StandaloneField(fontRendererObj, GuiText.tr(KEY + "proxy_username"));
@@ -113,13 +122,12 @@ final class StandaloneProxyScreen extends GuiScreen {
         port.place(left + contentWidth - portWidth, y + ROW + GAP, portWidth);
         username.place(left, y + 2 * (ROW + GAP), contentWidth);
         password.place(left, y + 3 * (ROW + GAP), contentWidth);
-        if (saved == null) {
-            saved = target.initial;
+        if (first) {
             restore();
             host.setFocused(true);
         }
-        statuses = y + body;
-        footer = statuses + statusHeight + GAP;
+        statuses = y + form.body();
+        footer = statuses + 27 + GAP;
         int step = (contentWidth + GAP) / 4;
         test = button(TEST, left, footer, step - GAP, KEY + "proxy_test", ButtonStyle.NORMAL);
         apply = button(APPLY, left + step, footer, step - GAP, KEY + "apply", ButtonStyle.PRIMARY);
@@ -139,13 +147,13 @@ final class StandaloneProxyScreen extends GuiScreen {
     }
 
     private void updateButtons() {
-        boolean dirty = draft().differsFrom(saved);
+        boolean dirty = form.dirty(draft());
         enable.displayString = GuiText.tr(KEY + (enabled ? "proxy_enabled" : "proxy_disabled"));
         protocol.displayString = GuiText
             .tr(KEY + (type == ProviderProxyType.HTTP ? "proxy_type_http" : "proxy_type_socks"));
-        test.displayString = GuiText.tr(pending == null ? KEY + "proxy_test" : "wawelauth.gui.common.working");
-        test.enabled = pending == null;
-        reset.enabled = apply.enabled = dirty && pending == null;
+        test.displayString = GuiText.tr(!form.busy() ? KEY + "proxy_test" : "wawelauth.gui.common.working");
+        test.enabled = !form.busy();
+        reset.enabled = apply.enabled = dirty && !form.busy();
         done.enabled = !dirty;
     }
 
@@ -153,13 +161,8 @@ final class StandaloneProxyScreen extends GuiScreen {
         return new ProxyEditor(enabled, type, host.getText(), port.getText(), username.getText(), password.value());
     }
 
-    private void invalidateResult() {
-        obsolete = pending != null;
-        result = new ProxyEditorTarget.Result();
-        result.secondaryText = target.secondaryIdle;
-    }
-
     private void restore() {
+        ProxyEditor saved = form.saved();
         enabled = saved.enabled;
         type = saved.type;
         host.setText(saved.host);
@@ -167,27 +170,14 @@ final class StandaloneProxyScreen extends GuiScreen {
         username.setText(saved.username);
         password.clear();
         password.setText(saved.password);
-        invalidateResult();
+        form.changed();
     }
 
     @Override
     public void updateScreen() {
         if (target == null) return;
         for (StandaloneField field : fields) field.updateCursorCounter();
-        if (pending == null || !pending.isDone()) return;
-        try {
-            if (!obsolete) result = pending.join();
-        } catch (RuntimeException e) {
-            error(e);
-        }
-        pending = null;
-        updateButtons();
-    }
-
-    private void error(Throwable e) {
-        result = new ProxyEditorTarget.Result();
-        result.proxyOutcome = ProbeOutcome.ERROR;
-        result.proxyText = ProxyEditorTarget.message(e);
+        if (form.tick()) updateButtons();
     }
 
     @Override
@@ -197,33 +187,20 @@ final class StandaloneProxyScreen extends GuiScreen {
             onClose.run();
             return;
         }
-        try {
-            switch (button.id) {
-                case ENABLE -> {
-                    enabled = !enabled;
-                    invalidateResult();
-                }
-                case TYPE -> {
-                    type = type == ProviderProxyType.HTTP ? ProviderProxyType.SOCKS : ProviderProxyType.HTTP;
-                    invalidateResult();
-                }
-                case RESET -> restore();
-                case APPLY -> {
-                    ProviderProxySettings settings = target.settings(draft(), false);
-                    target.save(settings);
-                    saved = ProxyEditor.from(settings);
-                    restore();
-                }
-                case TEST -> {
-                    ProviderProxySettings settings = target.settings(draft(), true);
-                    invalidateResult();
-                    result.proxyText = GuiText.tr(KEY + "proxy_testing_proxy");
-                    result.secondaryText = target.testing;
-                    pending = CompletableFuture.supplyAsync(() -> target.probe(settings));
-                }
+        switch (button.id) {
+            case ENABLE -> {
+                enabled = !enabled;
+                form.changed();
             }
-        } catch (RuntimeException e) {
-            error(e);
+            case TYPE -> {
+                type = type == ProviderProxyType.HTTP ? ProviderProxyType.SOCKS : ProviderProxyType.HTTP;
+                form.changed();
+            }
+            case RESET -> restore();
+            case APPLY -> {
+                if (form.apply(draft())) restore();
+            }
+            case TEST -> form.test(draft());
         }
         updateButtons();
     }
@@ -254,7 +231,7 @@ final class StandaloneProxyScreen extends GuiScreen {
             } else {
                 ProxyEditor before = draft();
                 field.textboxKeyTyped(character, key);
-                if (draft().differsFrom(before)) invalidateResult();
+                if (draft().differsFrom(before)) form.changed();
                 updateButtons();
             }
             return;
@@ -289,18 +266,8 @@ final class StandaloneProxyScreen extends GuiScreen {
                     mouseX,
                     mouseY);
             }
-            line(
-                GuiText.tr(KEY + "proxy_status_proxy", result.proxyText),
-                statuses + 2,
-                color(result.proxyOutcome),
-                mouseX,
-                mouseY);
-            line(
-                GuiText.tr(target.secondaryStatusKey, result.secondaryText),
-                statuses + 17,
-                color(result.secondaryOutcome),
-                mouseX,
-                mouseY);
+            line(form.status(false), statuses + 2, form.color(false), mouseX, mouseY);
+            line(form.status(true), statuses + 17, form.color(true), mouseX, mouseY);
         }
         super.drawScreen(mouseX, mouseY, ticks);
         if (tooltip != null) {
@@ -323,18 +290,9 @@ final class StandaloneProxyScreen extends GuiScreen {
             tooltip = text;
     }
 
-    private static int color(ProbeOutcome outcome) {
-        return switch (outcome) {
-            case ERROR -> PopupFrame.DANGER;
-            case SUCCESS -> 0xFF55FF55;
-            default -> PopupFrame.TEXT_SECONDARY;
-        };
-    }
-
     @Override
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
         if (password != null) password.clear();
-        pending = null;
     }
 }
