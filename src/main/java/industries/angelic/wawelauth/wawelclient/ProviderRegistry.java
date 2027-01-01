@@ -39,6 +39,7 @@ import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 import industries.angelic.wawelauth.wawelcore.util.HexUtil;
 import industries.angelic.wawelauth.wawelcore.util.NetworkAddress;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
@@ -586,11 +587,9 @@ public class ProviderRegistry {
         if (normalizedAuth != null) {
             return normalizedAuth;
         }
-        // Keep the configured Microsoft endpoint. Authlib-injector can rewrite the legacy URL literal below
-        // to the launcher's provider, which would persist that provider's endpoint under Mojang.
         if (isHost(normalizedAccount, "authserver.mojang.com")) return normalizedAccount;
         if (isHost(normalizedAccount, "api.mojang.com") || isHost(normalizedSession, "sessionserver.mojang.com")) {
-            return "https://authserver.mojang.com";
+            return ProviderEndpoint.MOJANG_AUTH;
         }
         if (normalizedSession != null && normalizedSession.endsWith("/sessionserver")) {
             return normalizedSession.substring(0, normalizedSession.length() - "/sessionserver".length())

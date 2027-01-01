@@ -700,7 +700,7 @@ val compilePortableServer = tasks.register<JavaCompile>("compilePortableServer")
         val root = "industries/angelic/wawelauth"
         include("$root/wawelcore/WawelCore.java")
         include("$root/wawelcore/config/ServerConfig.java", "$root/wawelcore/config/JsonConfigIO.java")
-        include("$root/wawelcore/crypto/KeyManager.java", "$root/wawelcore/crypto/PropertySigner.java")
+        include("$root/wawelcore/crypto/KeyManager.java", "$root/wawelcore/crypto/PropertySigner.java", "$root/wawelcore/crypto/PropertyVerifier.java")
         include("$root/wawelcore/storage/sqlite/**", "$root/wawelcore/storage/memory/**")
         for (name in listOf("AddressDiagnostics", "OwnerOnlyFileIO")) {
             include("$root/wawelcore/util/$name.java")
@@ -724,6 +724,7 @@ val compilePortableServer = tasks.register<JavaCompile>("compilePortableServer")
 // Use the same client sources as the modern port, without any Minecraft, Forge or UI libraries.
 val accountSources = providers.fileContents(layout.projectDirectory.file("ports/account-sources.txt")).asText
 val managerSources = providers.fileContents(layout.projectDirectory.file("ports/manager-sources.txt")).asText
+val portableQr = configurations.detachedConfiguration(dependencies.create("com.google.zxing:core:3.5.3"))
 val compilePortableAccounts = tasks.register<JavaCompile>("compilePortableAccounts") {
     source(mainSourceSet.java.matching {
         val root = "industries/angelic/wawelauth"
@@ -736,7 +737,7 @@ val compilePortableAccounts = tasks.register<JavaCompile>("compilePortableAccoun
         include("$root/wawelcore/config/ClientRestrictions.java")
     })
     classpath = files(compilePortableIdentity, compilePortableProtocol, compilePortableForms, compilePortableServer,
-        portableGson, portableServerLibraries)
+        portableGson, portableServerLibraries, portableQr)
     options.annotationProcessorPath = files()
     destinationDirectory.set(layout.buildDirectory.dir("portableAccounts"))
 }

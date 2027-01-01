@@ -1,0 +1,228 @@
+"""Loopback WA account service and manager replay. Only synthetic, fixed test inputs."""
+from contextlib import closing, contextmanager
+from http.server import HTTPServer
+import json
+import sqlite3
+import ssl
+from threading import Thread
+import time
+
+from cryptography.hazmat.primitives import serialization
+
+from forge import HOST, read, require, wait
+from forge1201 import ALPHA, Provider
+from https_fixture import loopback_certificate
+
+
+NAME, PASSWORD, NEW_PASSWORD = "WaAlpha", "synthetic1", "synthetic2"
+INVITE = "fixtureinvite"
+KEY = "A" * 32
+CODES = [f"fixture-recovery-{i:05}" for i in range(8)]
+SETUP = "00000000-0000-0000-0000-000000000001"
+LOGIN = "00000000-0000-0000-0000-000000000002"
+
+
+class Hosted(Provider):
+    def respond(self, value):
+        data = json.dumps(value).encode() if value is not None else b""
+        self.send_response(200 if data else 204)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path.rstrip("/") == "/auth":
+            self.server.probes += 1
+            actions = dict(version=1, registration="INVITE_ONLY", changePassword=True, deleteAccount=True)
+            self.respond(dict(meta=dict(wawelauth=dict(accountActions=actions, factorVersion=1)),
+                              signaturePublickey=self.server.public_key, skinDomains=[HOST]))
+        elif self.path.startswith("/auth/sessionserver/session/minecraft/profile/"):
+            self.respond(dict(id=ALPHA.hex, name=NAME, properties=[]))
+        else:
+            self.send_error(404)
+
+    def signed_in(self):
+        server = self.server
+        server.session = dict(clientToken=server.client_id, accessToken=f"fixture-{len(server.events)}")
+        profile = dict(name=NAME, id=ALPHA.hex)
+        return dict(**server.session, availableProfiles=[profile], selectedProfile=profile,
+                    user=dict(id=ALPHA.hex, properties=[]))
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length", 0))
+        if not self.path.startswith("/auth/") or not 0 < size < 4096:
+            self.send_error(400)
+            return
+        body = json.loads(self.rfile.read(size))
+        path, _, action = self.path.removeprefix("/auth/").rpartition("/")
+        server = self.server
+        session = server.session and server.session.items() <= body.items()
+        password = server.password and body.get("currentPassword") == server.password
+        result = None
+        if (path == "api/wawelauth" and action == "register" and not server.password
+                and body == dict(username=NAME, password=PASSWORD, inviteToken=INVITE)):
+            server.password = PASSWORD
+        elif (path == "authserver" and action == "authenticate" and body.get("username") == NAME
+              and body.get("password") == server.password and body.get("wawelFactor") == 1 and body.get("clientToken")):
+            server.client_id = body["clientToken"]
+            result = dict(wawelFactor=1, challenge=LOGIN, issuer=server.url) if server.enabled else self.signed_in()
+        elif path == "authserver" and action == "validate" and session:
+            self.respond(None)
+            return
+        elif path == "authserver/factor" and action == "status" and session:
+            result = dict(enabled=server.enabled)
+        elif path == "authserver/factor" and action == "enroll" and session and password and not server.enabled:
+            result = dict(wawelFactor=1, challenge=SETUP, issuer=server.url, secret=KEY, username=NAME)
+        elif (path == "authserver/factor" and action == "confirm" and session
+              and body.get("challenge") == SETUP and body.get("code") == "007123"):
+            server.enabled, server.session = True, None
+            result = dict(recoveryCodes=CODES)
+        elif (path == "authserver/factor" and action == "complete" and server.enabled
+              and body == dict(clientToken=server.client_id, challenge=LOGIN, code=CODES[0])):
+            result = self.signed_in()
+        elif (path == "authserver/factor" and action == "disable" and session and password
+              and server.enabled and body.get("code") == CODES[1]):
+            server.enabled, server.session = False, None
+        elif (path == "api/wawelauth" and action == "change-password" and session and password
+              and not server.enabled and body.get("newPassword") == NEW_PASSWORD):
+            server.password = NEW_PASSWORD
+        elif (path == "api/wawelauth" and action == "delete-account" and session and password
+              and not server.enabled and server.password == NEW_PASSWORD):
+            server.password, server.session = None, None
+        else:
+            self.send_error(403)
+            return
+        server.events.append(action)
+        self.respond(result)
+
+
+@contextmanager
+def service(root, key):
+    with HTTPServer((HOST, 0), Hosted) as server:
+        # Reuse the legacy harness CA layout. Only the disposable client loads its trust store.
+        server.db = root / "db/accounts.db"
+        server.trust, provision = loopback_certificate(root)
+        provision(server)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(root / "https/fullchain.pem", root / "https/privkey.pem")
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+        server.url = f"https://{HOST}:{server.server_port}/auth"
+        server.public_key = key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+        server.probes, server.events = 0, []
+        server.enabled = False
+        server.session = server.password = server.client_id = None
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def replay(ui, server):
+    db = ui.client_log.parents[1] / "config/wawelauth/client/accounts.db"
+
+    def state(expected):
+        def matches():
+            with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+                rows = conn.execute("SELECT profile_name, profile_uuid, status FROM accounts "
+                                    "WHERE provider_name='Hosted'").fetchall()
+            return rows == ([(NAME, str(ALPHA), expected)] if expected else [])
+        wait(matches, "account " + (expected or "removed"), ui.runner, 6)
+
+    expected_events = []
+
+    def event(action):
+        expected_events.append(action)
+        wait(lambda: len(server.events) >= len(expected_events), "hosted " + action, ui.runner, 6)
+        require(server.events == expected_events, "wrong account actions " + repr(server.events))
+        print("Verified hosted", action, flush=True)
+        time.sleep(.4)
+
+    def enter(value):
+        ui.x("type", "--delay", "25", value)
+        ui.x("key", "Return")
+
+    def signin(recovery=False):
+        ui.popup(132)
+        enter(PASSWORD)
+        event("authenticate")
+        if recovery:
+            state("EXPIRED")
+            enter(CODES[0])
+            event("complete")
+        state("VALID")
+
+    def credentials():
+        ui.click(504, 482)
+        ui.popup(60)
+
+    def factors():
+        credentials()
+        ui.click(360, 442)
+        event("status")
+
+    ui.click(928, 30)
+    ui.click(236, 250)
+    ui.popup(134)
+    ui.x("type", "Hosted")
+    ui.x("key", "Tab")
+    ui.x("type", server.url)
+    ui.click(600, 367)
+    wait(lambda: server.probes >= 2, "provider review", ui.runner, 8)
+    time.sleep(.4)
+    ui.click(600, 367)
+    wait(lambda: server.probes >= 3, "account capabilities", ui.runner, 6)
+    time.sleep(.4)
+    ui.click(424, 482)
+    ui.popup(84)
+    ui.shot("hosted-registration")
+    for index, value in enumerate((NAME, PASSWORD, PASSWORD, INVITE)):
+        ui.click(350, 186 + index * 48)
+        ui.x("type", value)
+    ui.x("key", "Return")
+    event("register")
+    state(None)
+    signin()
+
+    factors()
+    enter(PASSWORD)
+    event("enroll")
+    enter("007123")
+    event("confirm")
+    state("EXPIRED")
+    ui.click(600, 452)  # I saved the codes
+    ui.click(464, 482)
+    signin(recovery=True)
+
+    factors()
+    enter(PASSWORD)
+    enter(CODES[1])
+    event("disable")
+    state("EXPIRED")
+    ui.x("key", "Escape")
+    ui.click(464, 482)
+    signin()
+
+    credentials()
+    for index, value in enumerate((PASSWORD, NEW_PASSWORD, NEW_PASSWORD)):
+        ui.click(350, 162 + index * 48)
+        ui.x("type", value)
+    ui.click(360, 394)
+    event("change-password")
+    ui.click(350, 162)
+    ui.x("type", NEW_PASSWORD)
+    ui.click(600, 394)
+    require(server.password == NEW_PASSWORD, "deletion skipped confirmation")
+    ui.click(600, 325)
+    event("delete-account")
+    state(None)
+    log = read(ui.client_log)
+    require(all(value not in log for value in [PASSWORD, NEW_PASSWORD, INVITE, KEY, *CODES]),
+            "fixture material reached the client log")
+    ui.x("key", "Escape")
+    ui.quit()

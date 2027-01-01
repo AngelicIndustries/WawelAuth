@@ -9,7 +9,6 @@ import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -22,6 +21,8 @@ import com.google.gson.JsonParser;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.authlib.properties.Property;
 import industries.angelic.wawelauth.wawelcore.image.GifUtil;
+import industries.angelic.wawelauth.wawelcore.crypto.PropertyVerifier;
+import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.http.ProviderRoutedHttp;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
@@ -56,7 +57,7 @@ final class ProviderTextures {
         providerName = provider.name();
         String pem = metadata.get("signaturePublickey").getAsString()
             .replace("-----BEGIN PUBLIC KEY-----", "").replace("-----END PUBLIC KEY-----", "").replaceAll("\\s", "");
-        key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(pem)));
+        key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(Base64Decoding.decode(pem)));
         domains = new ArrayList<>();
         for (var entry : metadata.getAsJsonArray("skinDomains")) {
             String host = entry.getAsString().toLowerCase(Locale.ROOT);
@@ -76,8 +77,8 @@ final class ProviderTextures {
     }
 
     List<Asset> verify(UUID id, String name, Property property) {
-        if (!property.hasSignature() || !property.isSignatureValid(key)) return List.of();
-        var payload = json(Base64.getDecoder().decode(property.getValue()));
+        if (!PropertyVerifier.verify(property.getValue(), property.getSignature(), key)) return List.of();
+        var payload = json(Base64Decoding.decode(property.getValue()));
         String profileId = payload.get("profileId").getAsString();
         if (!(id.toString().equalsIgnoreCase(profileId) || id.toString().replace("-", "").equalsIgnoreCase(profileId))
             || !name.equals(payload.get("profileName").getAsString())) return List.of();

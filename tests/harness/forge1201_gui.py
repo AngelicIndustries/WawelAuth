@@ -156,11 +156,19 @@ def launch_args(args, game):
                 classpath[key] = str(path)
     options = [s.replace("${library_directory}", str(libs)).replace("${classpath_separator}", ":")
                .replace("${version_name}", VERSION) for s in forge["arguments"]["jvm"]]
+    username, uuid, token = "WAStartup", "91fb3cbeeb1c4c1aa061d2041439ab9f", "0"
+    if args.api_hosts:
+        username, uuid, token = "WaBeta", BETA.hex, "fixture-second"
+        for key, suffix in (("auth", "authserver"), ("account", "api"),
+                            ("session", "sessionserver"), ("services", "minecraftservices")):
+            options.append(f"-Dminecraft.api.{key}.host={args.launcher_root}/{suffix}")
+    if args.hosted:
+        options.append("-Djavax.net.ssl.trustStore=" + str(args.fixture_trust))
     return [str(args.java), "-XX:ActiveProcessorCount=4", "-Xmx1700m", "-Duser.home=" + str(game.parent),
             *options, "-cp", ":".join(classpath.values()), forge["mainClass"], *forge["arguments"]["game"],
             "--version", VERSION, "--gameDir", str(game), "--assetsDir", str(args.fjord / "assets"),
-            "--assetIndex", "5", "--username", "WAStartup", "--uuid", "91fb3cbeeb1c4c1aa061d2041439ab9f",
-            "--accessToken", "0", "--userType", "legacy", "--width", "960", "--height", "540"]
+            "--assetIndex", "5", "--username", username, "--uuid", uuid,
+            "--accessToken", token, "--userType", "legacy", "--width", "960", "--height", "540"]
 
 
 def seed_providers(defaults, providers):
@@ -828,6 +836,28 @@ def drive(ui, args):
     ui.quit()
 
 
+def launcher_hosts(ui, issuer):
+    # The launcher is already signed in to the second issuer. No credentials are imported into WA.
+    for index, (route, count) in enumerate((("second", 1), ("first", 1), ("second", 2))):
+        ui.picker(int(index == 2))
+        if index == 1:
+            ui.login("WaAlpha", 260, 86)
+        elif index == 2:
+            ui.click(430, 182)
+            ui.shot("back-to-launcher")
+        ui.click(600, 390 if index == 0 else 415)
+        name = PLAYERS[route][0]
+        ui.joined(index, name, count, route)
+        ui.tab(index, [route])
+        ui.disconnect(name, count)
+    require(issuer.signins == 1, "unexpected password sign-in during launcher switch")
+    db = ui.client_log.parents[1] / "config/wawelauth/client/accounts.db"
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+        require(conn.execute("SELECT profile_name FROM accounts").fetchall() == [("WaAlpha",)],
+                "launcher account was imported")
+    ui.quit()
+
+
 def collide(first, second, server):
     clients = [(first, "WaAlpha", "first"), (second, "WaAlpha_2", "second")]
     for ui, name, route in clients:
@@ -964,6 +994,8 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
 
 def replay(root, issuer, args):
     providers, servers = local_providers(issuer, args.collisions)
+    if args.api_hosts:
+        args.launcher_root = providers[1]["apiRoot"]
     port = prepare(root, args, servers, gui=True)
     if args.chat:
         with (root / "server.properties").open("a") as properties:
@@ -989,6 +1021,12 @@ def replay(root, issuer, args):
             def launch(label):
                 return stack.enter_context(client(root, args, port, providers, label, server, log))
 
+            if args.hosted:
+                import forge1201_hosted
+                hosted = stack.enter_context(forge1201_hosted.service(root, issuer.keys["first"]))
+                args.fixture_trust = hosted.trust
+                forge1201_hosted.replay(launch("first"), hosted)
+                return
             first = launch("first")
             if args.proxies:
                 try:
@@ -1007,7 +1045,9 @@ def replay(root, issuer, args):
             if args.manager:
                 manager(first, issuer)
                 return
-            if args.collisions:
+            if args.api_hosts:
+                launcher_hosts(first, issuer)
+            elif args.collisions:
                 collide(first, launch("second"), server)
             else:
                 drive(first, args)
@@ -1033,7 +1073,9 @@ def main():
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
+    parser.add_argument("--api-hosts", action="store_true", help="switch between a custom authlib environment and WA")
     parser.add_argument("--proxies", action="store_true", help="check provider and game proxy forms against loopback")
+    parser.add_argument("--hosted", action="store_true", help="exercise hosted accounts and two-step verification over loopback HTTPS")
     parser.add_argument("--textures", action="store_true", help="exercise native image dialogs and the cape editor")
     parser.add_argument("--manager", action="store_true", help="exercise the WA manager and signed previews")
     parser.add_argument("--accounts", action="store_true", help="check global accounts, local server choices and renewal across three launches")
@@ -1042,10 +1084,14 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    if sum((args.textures, args.manager, args.proxies)) > 1:
+    forms = (args.textures, args.manager, args.proxies, args.hosted)
+    if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
+                           or args.ncr_client or args.ncr_server):
+        parser.error("--api-hosts is a separate launcher check")
+    if sum(forms) > 1:
         parser.error("choose one GUI replay")
-    if (args.manager or args.textures or args.proxies) and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
-        parser.error("--manager, --proxies and --textures run separately from the sign-in and join checks")
+    if any(forms) and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
+        parser.error("--manager, --proxies, --hosted and --textures run separately from the sign-in and join checks")
     if args.accounts and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
@@ -1063,8 +1109,10 @@ def main():
             print("PASS: Forge 1.20.1 browser prompts")
             return
         replay(root, issuer, args)
-    mode = "proxy settings" if args.proxies else "texture editors" if args.textures else "account manager" if args.manager else "simultaneous assigned names" if args.collisions else "account switching"
-    print("PASS: Forge 1.20.1", "shared accounts" if args.accounts else mode, "and cleanup")
+    modes = {"api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+             "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
+    mode = next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
+    print("PASS: Forge 1.20.1", mode, "and cleanup")
 
 
 if __name__ == "__main__":

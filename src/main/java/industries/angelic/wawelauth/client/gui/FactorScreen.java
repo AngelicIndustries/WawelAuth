@@ -1,17 +1,13 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.Arrays;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Consumer;
-
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 
 import org.lwjgl.input.Keyboard;
 
-import com.google.zxing.common.BitMatrix;
-
 import industries.angelic.wawelauth.client.ClipboardHelper;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
+import industries.angelic.wawelauth.client.gui.FactorFlow.Stage;
 import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.wawelclient.FactorClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -19,34 +15,19 @@ import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 /** One opening, including resizes. Only an explicit copy click exports enrollment material. */
 final class FactorScreen extends VanillaFormScreen {
 
-    private enum Stage {
-        CHECK,
-        OFF,
-        ON,
-        VERIFY,
-        RECOVERY,
-        REMOVED
-    }
-
-    private static final int CODE_ROW = LINE + 2;
-    private final FactorClient service;
+    private final FactorFlow flow;
     private final String profile;
     private final Runnable back;
-    private Stage stage = Stage.CHECK;
     private VanillaSecretField password, code;
     private GuiButton submit, close, copy;
     private int copyFeedbackTicks, contentY, qrSize;
     private String explanation;
-    private boolean busy, closed;
-    private String key;
-    private BitMatrix qr;
-    private String[] recovery;
 
     FactorScreen(ClientAccount account, FactorClient service, Runnable back) {
         super(account.getProviderName());
         this.back = back;
         this.profile = account.getProfileName();
-        this.service = service;
+        flow = new FactorFlow(service);
     }
 
     private static String label(String suffix) {
@@ -61,48 +42,29 @@ final class FactorScreen extends VanillaFormScreen {
                 fontRendererObj,
                 GuiText.tr("wawelauth.gui.credentials.current_password"));
             code = new VanillaSecretField(fontRendererObj);
-            run(service.enabled(), on -> show(on ? Stage.ON : Stage.OFF));
+            feedback();
         }
         arrange();
     }
 
     @Override
     void arrange() {
-        explanation = switch (stage) {
-            case CHECK -> "";
-            case OFF -> label("off");
-            case ON -> label("on");
-            case VERIFY -> label("scan");
-            case RECOVERY -> label("recovery");
-            case REMOVED -> label("removed");
-        };
+        Stage stage = flow.stage();
+        explanation = stage == Stage.CHECK ? "" : label(stage.explanation);
         int header = explanation.isEmpty() ? 0 : textHeight(explanation);
-        int body = header + switch (stage) {
-            case CHECK, REMOVED -> 0;
-            case OFF -> STEP;
-            case ON -> STEP * 2;
-            case VERIFY -> GAP + LINE + STEP;
-            case RECOVERY -> GAP + recovery.length * CODE_ROW;
-        };
-        qrSize = 0;
-        if (stage == Stage.VERIFY && qr != null) {
-            // Keep whole QR modules, even at the smallest GUI scale. Always show the manual key.
-            int room = Math.min(112, maxBodyHeight(label("title"), 1) - body - GAP);
-            if (room >= qr.getWidth()) {
-                qrSize = room / qr.getWidth() * qr.getWidth();
-                body += qrSize + GAP;
-            }
-        }
-        popup(label("title"), profile + " @ " + service.issuer(), body, 1);
+        int body = header + flow.fieldHeight();
+        qrSize = flow.qrSize(maxBodyHeight(label("title"), 1) - body - GAP);
+        if (qrSize > 0) body += qrSize + GAP;
+        popup(label("title"), profile + " @ " + flow.issuer(), body, 1);
         contentY = bodyY + header + GAP;
         submit = close = copy = null;
         if (stage == Stage.RECOVERY) {
             copy = action(2, 0, 2, 0, "wawelauth.gui.factor.copy_codes", ButtonStyle.NORMAL);
             submit = action(0, 1, 2, 0, "wawelauth.gui.factor.save", ButtonStyle.PRIMARY);
         } else {
-            int count = usesPassword() || usesCode() ? 2 : 1;
+            int count = flow.usesPassword() || flow.usesCode() ? 2 : 1;
             close = action(1, 0, count, 0, "wawelauth.gui.common.close", ButtonStyle.NORMAL);
-            if (usesPassword()) {
+            if (flow.usesPassword()) {
                 password.place(left, contentY, formWidth);
                 if (stage == Stage.ON) {
                     code.hint(label("code"));
@@ -126,107 +88,72 @@ final class FactorScreen extends VanillaFormScreen {
     }
 
     private void buttons() {
-        if (submit != null) submit.enabled = !busy && (!usesPassword() || !password.value()
-            .isEmpty())
-            && (!usesCode() || !code.value()
-                .trim()
-                .isEmpty());
-        if (close != null) close.enabled = !busy || stage == Stage.CHECK;
+        if (submit != null)
+            submit.enabled = flow.stage() == Stage.RECOVERY || flow.canSubmit(password.value(), code.value());
+        if (close != null) close.enabled = flow.canClose();
         if (copy != null) {
-            copy.enabled = !busy;
-            if (copyFeedbackTicks == 0) copy.displayString = label(stage == Stage.VERIFY ? "copy_key" : "copy_codes");
+            copy.enabled = !flow.busy();
+            if (copyFeedbackTicks == 0)
+                copy.displayString = label(flow.stage() == Stage.VERIFY ? "copy_key" : "copy_codes");
         }
     }
 
-    private boolean usesPassword() {
-        return stage == Stage.OFF || stage == Stage.ON;
-    }
-
-    private boolean usesCode() {
-        return stage == Stage.ON || stage == Stage.VERIFY;
-    }
-
-    private void show(Stage next) {
-        stage = next;
-        copyFeedbackTicks = 0;
-        password.setFocused(usesPassword());
-        code.setFocused(stage == Stage.VERIFY);
-        code.setMaxStringLength(stage == Stage.VERIFY ? 6 : 22);
-        arrange();
-    }
-
-    private <T> void run(CompletableFuture<T> future, Consumer<T> success) {
-        busy = true;
-        password.clear();
-        code.clear();
-        text(label("wait"), Tone.PROGRESS);
-        future.whenComplete((value, error) -> mc.func_152344_a(() -> {
-            if (closed) return;
-            busy = false;
-            text("", Tone.PROGRESS);
-            if (error == null) success.accept(value);
-            else text(error.getMessage(), Tone.ERROR);
-        }));
-    }
-
-    private void setup(FactorClient.Setup setup) {
-        key = setup.key;
-        try {
-            qr = AuthenticatorQr.create(service.issuer(), setup.username, key);
-        } catch (java.io.UnsupportedEncodingException | com.google.zxing.WriterException ignored) {
-            // Long issuer names can exceed QR capacity. The manual key is always available.
-        }
-        show(Stage.VERIFY);
+    private void feedback() {
+        text(flow.busy() ? label("wait") : flow.error(), flow.busy() ? Tone.PROGRESS : Tone.ERROR);
     }
 
     @Override
     protected void actionPerformed(GuiButton button) {
-        if (closed || !button.visible || !button.enabled || (busy && stage != Stage.CHECK)) return;
+        if (!button.visible || !button.enabled) return;
         if (button == copy) {
-            boolean copied = ClipboardHelper
-                .tryCopyToClipboard(stage == Stage.VERIFY ? key : String.join("\n", recovery));
+            boolean copied = ClipboardHelper.tryCopyToClipboard(flow.copyValue());
             copy.displayString = copied ? GuiText.tr("wawelauth.gui.common.copied") : label("copy_failed");
             copyFeedbackTicks = 40;
-            if (stage == Stage.VERIFY) code.setFocused(true);
-        } else if (button == close || (button == submit && stage == Stage.RECOVERY)) {
+            if (flow.stage() == Stage.VERIFY) code.setFocused(true);
+        } else if (button == close || (button == submit && flow.stage() == Stage.RECOVERY)) {
             back.run();
-        } else if (stage == Stage.OFF) run(service.enroll(password.value()), this::setup);
-        else if (stage == Stage.ON)
-            run(service.disable(password.value(), code.value()), ignored -> show(Stage.REMOVED));
-        else if (stage == Stage.VERIFY) run(service.confirm(code.value()), codes -> {
-            qr = null;
-            key = null;
-            recovery = codes;
-            show(Stage.RECOVERY);
-        });
+        } else if (button == submit) {
+            flow.submit(password.value(), code.value());
+            password.clear();
+            code.clear();
+            feedback();
+        }
     }
 
     @Override
     protected void keyTyped(char character, int keyCode) {
         buttons();
         if (keyCode == Keyboard.KEY_ESCAPE && close != null && close.enabled) actionPerformed(close);
-        else if (busy || stage == Stage.RECOVERY) return;
+        else if (flow.busy() || flow.stage() == Stage.RECOVERY) return;
         else if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
             if (submit != null && submit.enabled) actionPerformed(submit);
-        } else if (keyCode == Keyboard.KEY_TAB && stage == Stage.ON) {
+        } else if (keyCode == Keyboard.KEY_TAB && flow.stage() == Stage.ON) {
             code.setFocused(password.isFocused());
             password.setFocused(!code.isFocused());
-        } else if (usesPassword() && password.isFocused()) password.textboxKeyTyped(character, keyCode);
-        else if (usesCode()) code.textboxKeyTyped(character, keyCode);
+        } else if (flow.usesPassword() && password.isFocused()) password.textboxKeyTyped(character, keyCode);
+        else if (flow.usesCode()) code.textboxKeyTyped(character, keyCode);
     }
 
     @Override
     protected void mouseClicked(int x, int y, int mouseButton) {
         buttons();
-        if (!busy) {
-            if (usesPassword()) password.mouseClicked(x, y, mouseButton);
-            if (usesCode()) code.mouseClicked(x, y, mouseButton);
+        if (!flow.busy()) {
+            if (flow.usesPassword()) password.mouseClicked(x, y, mouseButton);
+            if (flow.usesCode()) code.mouseClicked(x, y, mouseButton);
         }
         super.mouseClicked(x, y, mouseButton);
     }
 
     @Override
     public void updateScreen() {
+        if (flow.tick()) {
+            feedback();
+            copyFeedbackTicks = 0;
+            password.setFocused(flow.usesPassword());
+            code.setFocused(flow.stage() == Stage.VERIFY);
+            code.setMaxStringLength(flow.stage() == Stage.VERIFY ? 6 : 22);
+            arrange();
+        }
         if (copyFeedbackTicks > 0) copyFeedbackTicks--;
         password.updateCursorCounter();
         code.updateCursorCounter();
@@ -241,13 +168,14 @@ final class FactorScreen extends VanillaFormScreen {
     public void drawScreen(int x, int y, float ticks) {
         background();
         if (!explanation.isEmpty()) paragraph(explanation, bodyY, PopupFrame.TEXT_PRIMARY);
-        if (usesPassword()) password.draw(x, y);
-        if (usesCode()) code.draw(x, y);
-        if (stage == Stage.VERIFY) {
-            if (qrSize > 0) AuthenticatorQr.drawQr(qr, width / 2, contentY + qrSize / 2, qrSize);
-            centered(key, keyY());
-        } else if (stage == Stage.RECOVERY) {
-            for (int i = 0; i < recovery.length; i++) centered(recovery[i], contentY + i * CODE_ROW);
+        if (flow.usesPassword()) password.draw(x, y);
+        if (flow.usesCode()) code.draw(x, y);
+        if (flow.stage() == Stage.VERIFY) {
+            if (qrSize > 0) flow.drawQr(Gui::drawRect, width / 2, contentY + qrSize / 2, qrSize);
+            centered(flow.key(), keyY());
+        } else if (flow.stage() == Stage.RECOVERY) {
+            for (int i = 0; i < flow.codeCount(); i++)
+                centered(flow.recoveryCode(i), contentY + i * FactorFlow.CODE_ROW);
         }
         buttons();
         super.drawScreen(x, y, ticks);
@@ -255,14 +183,9 @@ final class FactorScreen extends VanillaFormScreen {
 
     @Override
     public void onGuiClosed() {
-        closed = true;
         Keyboard.enableRepeatEvents(false);
         password.clear();
         code.clear();
-        qr = null;
-        key = null;
-        if (recovery != null) Arrays.fill(recovery, null);
-        recovery = null;
-        service.close();
+        flow.close();
     }
 }

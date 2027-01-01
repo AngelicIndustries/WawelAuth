@@ -58,6 +58,8 @@ public class ProviderTexturesTest {
         assertTrue(authority.verify(UUID.randomUUID(), "Alpha", property).isEmpty());
         assertTrue(authority.verify(ID, "Beta", property).isEmpty());
         assertTrue(authority.verify(ID, "Alpha", new Property("textures", property.getValue())).isEmpty());
+        assertTrue(authority.verify(ID, "Alpha", new Property("textures", property.getValue(), "!")).isEmpty());
+        assertTrue(authority.verify(ID, "Alpha", new Property("textures", property.getValue() + "A", property.getSignature())).isEmpty());
         assertTrue(authority(ROOT, generator.generateKeyPair()).verify(ID, "Alpha", property).isEmpty());
         assertNotEquals(assets, authority("https://other.example.org", pair).verify(ID, "Alpha", property));
     }
@@ -69,7 +71,7 @@ public class ProviderTexturesTest {
         var property = textures(pair, "http://textures.example.org/skin%20file.png?v=1");
         var assets = authority.verify(ID, "Alpha", property);
         assertEquals("https://textures.example.org/skin%20file.png?v=1", assets.get(0).uri().toString());
-        assertTrue(property.isSignatureValid(pair.getPublic()));
+        assertEquals(2, authority.verify(ID, "Alpha", property).size());
     }
 
     @Test

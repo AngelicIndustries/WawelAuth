@@ -20,6 +20,7 @@ import industries.angelic.wawelauth.client.gui.TextureFileDialogs;
 import industries.angelic.wawelauth.client.gui.TextureSave;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
 import industries.angelic.wawelauth.client.gui.StatusColors;
+import industries.angelic.wawelauth.wawelclient.AccountActionQuery;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
@@ -62,6 +63,8 @@ public final class ManagerScreen extends Screen {
     private final ManagerPreview preview = new ManagerPreview();
     private ManagerPanel panel;
     private TrustedProvider destination;
+    private final AccountActionQuery actions = new AccountActionQuery();
+    private AccountActions visibleActions;
     private boolean loginAvailable;
     private long copiedUntil;
     private String notice, fileStatus;
@@ -117,6 +120,7 @@ public final class ManagerScreen extends Screen {
     }
 
     @Override public void removed() {
+        actions.invalidate();
         preview.close();
     }
 
@@ -143,7 +147,8 @@ public final class ManagerScreen extends Screen {
             .findFirst().orElse(null);
         var oauth = ProviderOAuthClients.resolve(panel.providerName());
         loginAvailable = panel.offline() || destination != null && (oauth == null || oauth.matchesRoot(destination.apiRoot()));
-        for (var control : panel.controls(AccountActions.UNSUPPORTED, loginAvailable, false)) {
+        visibleActions = accountActions();
+        for (var control : panel.controls(visibleActions, loginAvailable, false)) {
             addRenderableWidget(new Entry(control));
         }
         if (panel.account() != null) {
@@ -168,8 +173,13 @@ public final class ManagerScreen extends Screen {
         return TextureEditor.allowedActions(store.manager, panel.provider(), panel.account());
     }
 
+    private AccountActions accountActions() {
+        return destination == null ? AccountActions.UNSUPPORTED : actions.current(panel.provider());
+    }
+
     @Override public void tick() {
-        if (menu == null && rights() != textureActions) rebuild();
+        actions.update(destination == null ? null : panel.provider(), store.manager::probeAccountActions);
+        if (menu == null && (rights() != textureActions || accountActions() != visibleActions)) rebuild();
     }
 
     boolean current(ManagerPanel subject) {
@@ -312,7 +322,13 @@ public final class ManagerScreen extends Screen {
         else if (id == ADD) minecraft.setScreen(new ProviderScreen(this, null));
         else if (id >= SETTINGS) minecraft.setScreen(new ProviderScreen(this, panel.providerAt(id)));
         else if (id == LOGIN || id == REAUTH) login(id == REAUTH);
-        else if (id == REMOVE) minecraft.setScreen(ManagerConfirm.account(this, store, panel));
+        else if (id == REGISTER && visibleActions.canRegister() && destination != null) {
+            if (!panel.current(store.registry.getProvider(panel.providerName()))) reopen(panel.providerName(), -1);
+            else minecraft.setScreen(new RegistrationScreen(this, panel, destination, visibleActions));
+        } else if (id == CREDENTIALS && visibleActions.canManageCredentials()) {
+            if (!current(panel)) reopen(panel.providerName(), -1);
+            else CredentialsScreen.open(this, panel, visibleActions);
+        } else if (id == REMOVE) minecraft.setScreen(ManagerConfirm.account(this, store, panel));
         else if (id == UUID || id == FINGERPRINT) {
             String value = id == UUID ? panel.account().getProfileUuid().toString() : panel.provider().getPublicKeyFingerprint();
             if (value != null) {

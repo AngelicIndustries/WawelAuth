@@ -41,7 +41,7 @@ Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this 
 
 The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Browsing in the manager leaves the server choice alone.
 
-Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Hosted account management still uses the 1.7.10 UI.
+Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Select a configured WA provider to register or manage a hosted account.
 
 Select an account to see which skin and cape actions its provider supports. Choose a file or drop a PNG or GIF on the manager, preview it and confirm. Offline accounts keep local file paths. The menu below the preview opens **Cape Creator** and can save available textures to disk. The preview button cycles through cape, Elytra and hidden. **Show on Elytra** controls whether the artwork is included on the wings when you export.
 
@@ -54,7 +54,26 @@ Two configured API roots use browser sign-in. Set the server's `sessionServerUrl
 
 Choose **Open browser**, check the code and approve on the provider site. For LittleSkin, select the character there. Cancel closes the form and discards late results. A rejected session on join gets one validation or renewal attempt through WA. Sign in again if the provider declines.
 
-An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. The Microsoft button in the manager uses WA’s browser flow. Select **Launcher** for the launcher’s signed chat session. Hosted accounts, existing world migration and chat signing for external accounts remain open.
+An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. The Microsoft button in the manager uses WA’s browser flow. Select **Launcher** for the launcher’s signed chat session. The dedicated server still needs a separate provider for hosted accounts. Existing world migration and chat signing for external accounts remain open.
+
+### Hosted accounts
+
+The manager checks the selected provider’s metadata. **Register** appears when registration is available. After registration, sign in with the prefilled username. **Credentials** offers the operations enabled by that provider, including password changes and account deletion. Deleting the account on the provider requires a separate confirmation.
+
+For a WA provider that supports two-step verification over HTTPS, open **Credentials → Two-step verification**. Scan the QR code or enter the key in your authenticator. Verify a code, save the single-use recovery codes and sign in again. Enabling or disabling two-step verification expires the session.
+
+### Launcher environment
+
+On 1.20.1, **Launcher** keeps Minecraft’s authlib environment. For custom endpoints set all four JVM properties together, using the URLs supplied by your provider.
+
+```text
+-Dminecraft.api.auth.host=<URL>
+-Dminecraft.api.account.host=<URL>
+-Dminecraft.api.session.host=<URL>
+-Dminecraft.api.services.host=<URL>
+```
+
+A recognized `minecraft.api.env` takes precedence. WA leaves the launcher account in Minecraft. Explicit WA accounts use their configured providers even with custom launcher endpoints or authlib-injector. A managed server still needs its own list of trusted providers.
 
 ### Proxy settings
 
@@ -103,6 +122,10 @@ python3 -B tests/harness/forge1201_gui.py \
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
 
 Pass `--textures` to test drag and drop, native file selection, model choice, GIF and APNG playback, cape creation, export and resets with a disposable offline account. This Linux replay needs Zenity, xclip, Python GTK 3 bindings and Pillow.
+
+Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. This mode needs `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
+
+Pass `--api-hosts` to launch with four custom authlib URLs, join through Launcher, sign in with a different WA provider and switch back. The replay checks both identities and their textures, and verifies that only the explicit WA account is saved.
 
 Pass `--proxies` separately to test the two proxy editors, a game join and a refused connection with a loopback fixture.
 

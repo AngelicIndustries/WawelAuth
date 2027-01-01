@@ -1,3 +1,7 @@
+client/auth/RegistrationFlow.java
+client/auth/PasswordChange.java
+client/gui/AuthenticatorQr.java
+client/gui/FactorFlow.java
 client/gui/ManagerPanel.java
 client/gui/ProxyEditor.java
 client/gui/ProxyEditorTarget.java
@@ -13,6 +17,7 @@ client/gui/AccountActionIcon.java
 client/gui/ProviderDisplayName.java
 client/gui/PopupPalette.java
 client/picker/AccountPicker.java
+client/picker/PickerList.java
 client/gui/DesktopFilePicker.java
 client/gui/TextureFileDialogs.java
 client/gui/TextureEditor.java

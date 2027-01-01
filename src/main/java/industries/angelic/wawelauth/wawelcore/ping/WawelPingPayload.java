@@ -17,6 +17,7 @@ import com.google.gson.JsonPrimitive;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 import industries.angelic.wawelauth.wawelcore.util.HexUtil;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /**
  * Shared serializer/parser for WawelAuth capability data exchanged via
@@ -173,7 +174,7 @@ public final class WawelPingPayload {
         // Legacy/incorrect Mojang fallback configs often use api.mojang.com.
         // For auth capability matching we need authserver.mojang.com.
         if (isHost(accountUrl, "api.mojang.com") || isHost(sessionUrl, "sessionserver.mojang.com")) {
-            return "https://authserver.mojang.com";
+            return ProviderEndpoint.MOJANG_AUTH;
         }
 
         if (accountUrl != null) {

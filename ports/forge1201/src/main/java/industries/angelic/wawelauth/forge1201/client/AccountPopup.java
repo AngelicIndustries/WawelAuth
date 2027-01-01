@@ -8,6 +8,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
@@ -58,6 +59,52 @@ abstract class AccountPopup extends Screen {
         };
         reveal(password, false);
         return password;
+    }
+
+    protected static String value(EditBox box) {
+        return box == null ? "" : box.getValue();
+    }
+
+    protected void feedback(GuiGraphics g, String message, int y, int color) {
+        for (var line : font.split(Component.literal(message), inner).stream().limit(2).toList()) {
+            g.drawString(font, line, left, y, color);
+            y += font.lineHeight;
+        }
+    }
+
+    protected EditBox inputField(int y, String hint, String value, int limit, boolean masked) {
+        return inputField(y, hint, value, limit, masked, inner);
+    }
+
+    protected EditBox inputField(int y, String hint, String value, int limit, boolean masked, int width) {
+        var box = masked ? secret(left + 4, y + 5, width - 8, hint)
+            : new EditBox(font, left + 4, y + 5, width - 8, 12, Component.translatable(hint));
+        box.setBordered(false);
+        box.setMaxLength(limit);
+        box.setHint(box.getMessage());
+        box.setValue(value);
+        return addRenderableWidget(box);
+    }
+
+    private static final ResourceLocation EYE = ResourceLocation.fromNamespaceAndPath("wawelauth", "textures/gui/password_eye.png");
+
+    protected EditBox passwordField(int y, String hint, String value) {
+        var box = inputField(y, hint, value, 256, true, inner - CONTROL_HEIGHT);
+        addRenderableWidget(Button.builder(Component.translatable("wawelauth.gui.common.toggle_password"), b -> {})
+            .bounds(left + inner - CONTROL_HEIGHT, y, CONTROL_HEIGHT, CONTROL_HEIGHT).build(builder -> new Button(builder) {
+                private boolean shown;
+
+                @Override public void onPress() {
+                    if (!box.active) return;
+                    reveal(box, shown = !shown);
+                    AccountPopup.this.setFocused(box);
+                }
+
+                @Override public void renderWidget(GuiGraphics g, int x, int y, float tick) {
+                    g.blit(EYE, getX() + 3, getY() + 3, 12, 12, shown ? 0 : 24, 0, 24, 24, 48, 24);
+                }
+            }));
+        return box;
     }
 
     protected void reveal(EditBox password, boolean show) {

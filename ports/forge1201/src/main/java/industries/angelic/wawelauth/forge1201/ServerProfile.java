@@ -5,6 +5,7 @@ import java.util.UUID;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /** The world owns the play name. The provider owns the UUID, original name and signed properties. */
 public final class ServerProfile {
@@ -22,7 +23,7 @@ public final class ServerProfile {
         properties.removeAll(ISSUER);
         boolean renamed = !entry.name.equals(entry.original);
         if (renamed) properties.put(ORIGINAL, new Property(ORIGINAL, entry.original));
-        if ((renamed || properties.containsKey("textures")) && !"https://sessionserver.mojang.com".equals(entry.issuer)) {
+        if ((renamed || properties.containsKey("textures")) && !ProviderEndpoint.MOJANG_SESSION.equals(entry.issuer)) {
             properties.put(ISSUER, new Property(ISSUER, entry.issuer));
         }
         return result;
@@ -50,6 +51,6 @@ public final class ServerProfile {
     public static boolean matches(GameProfile profile, boolean negotiated, UUID id, String name, String provider) {
         return id != null && id.equals(profile.getId()) && name.equals(original(profile, negotiated))
             && (!renamed(profile) || provider == null || provider.equals(issuer(profile))
-                || ("https://sessionserver.mojang.com".equals(provider) && !profile.getProperties().containsKey(ISSUER)));
+                || (ProviderEndpoint.MOJANG_SESSION.equals(provider) && !profile.getProperties().containsKey(ISSUER)));
     }
 }

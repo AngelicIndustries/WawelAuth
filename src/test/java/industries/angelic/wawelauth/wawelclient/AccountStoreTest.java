@@ -3,6 +3,7 @@ package industries.angelic.wawelauth.wawelclient;
 import java.io.File;
 import java.nio.file.Files;
 import java.sql.DriverManager;
+import java.util.Collections;
 import java.util.UUID;
 
 import org.junit.Assert;
@@ -12,6 +13,9 @@ import org.junit.rules.TemporaryFolder;
 
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
+import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
+import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 public class AccountStoreTest {
 
@@ -36,9 +40,7 @@ public class AccountStoreTest {
             var providers = TrustedProvider.configured(other.registry);
             Assert.assertTrue(
                 providers.stream()
-                    .anyMatch(
-                        p -> p.issuer()
-                            .equals("https://sessionserver.mojang.com")));
+                    .anyMatch(p -> ProviderEndpoint.MOJANG_SESSION.equals(p.issuer())));
             var picker = AccountSelection.picker(other, -1, providers);
             Assert.assertEquals(1, picker.rows.size());
             var selection = AccountSelection.choose(other, picker, picker.rows.get(0), -1, false);
@@ -69,6 +71,30 @@ public class AccountStoreTest {
             first.accounts.delete(id);
             Assert.assertNull(AccountSelection.choose(other, next, next.rows.get(0), id, false));
             Assert.assertNull(AccountSelection.resolve(other, id));
+        }
+    }
+
+    @Test
+    public void inferredMicrosoftAuthEndpointMatchesServerAdvertisement() throws Exception {
+        File home = temp.newFolder();
+        File defaults = new File(home, "default-providers");
+        Assert.assertTrue(defaults.mkdir());
+        // Construct the expected URLs at runtime so an injector cannot rewrite both sides of the test.
+        String session = ProviderEndpoint.configuredKey("sessionserver.mojang.com");
+        String services = ProviderEndpoint.configuredKey("api.minecraftservices.com");
+        Assert.assertEquals(services, ProviderEndpoint.MINECRAFT_SERVICES);
+        Files.writeString(
+            new File(defaults, "microsoft.json").toPath(),
+            "{\"name\":\"Mojang\",\"sessionServerUrl\":\"" + session + "\",\"servicesUrl\":\"" + services + "\"}");
+        try (AccountStore store = new AccountStore(home, home, ignored -> {})) {
+            var microsoft = TrustedProvider.from(store.registry.getProvider(BuiltinProviders.MOJANG_PROVIDER_NAME));
+            Assert.assertNotNull(microsoft);
+            Assert.assertEquals(ProviderEndpoint.configuredKey("authserver.mojang.com"), microsoft.auth());
+            Assert.assertEquals(session, microsoft.issuer());
+            FallbackServer server = new FallbackServer();
+            server.setSessionServerUrl(session);
+            var ping = WawelPingPayload.buildExternalPayload(Collections.singletonList(server));
+            Assert.assertTrue(microsoft.acceptedBy(ServerCapabilities.fromPayload(ping, 0)));
         }
     }
 

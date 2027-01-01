@@ -185,6 +185,7 @@ wawelauth.oauth.callback.message_incomplete=No authorization code was received.
 wawelauth.oauth.callback.message_rejected=State verification failed.
 wawelauth.oauth.callback.message_complete=Authorization code received. You can return to Minecraft.
 
+wawelauth.gui.common.toggle_password=Show or hide password
 wawelauth.gui.register.title=Register on %s
 wawelauth.gui.register.error.changed=Registration settings changed. Reopen the account picker.
 wawelauth.gui.register.error.no_provider=No provider selected.

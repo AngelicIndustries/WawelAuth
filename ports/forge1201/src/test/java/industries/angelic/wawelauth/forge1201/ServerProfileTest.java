@@ -5,13 +5,14 @@ import java.util.UUID;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
 
 public class ServerProfileTest {
     private static final String ISSUER = "https://example.org/sessionserver";
-    private static final String MICROSOFT = "https://sessionserver.mojang.com";
+    private static final String MICROSOFT = ProviderEndpoint.configuredKey("sessionserver.mojang.com");
     private final UUID id = UUID.randomUUID();
 
     private GameProfile assign(String original, String name, String issuer) {
@@ -47,6 +48,17 @@ public class ServerProfileTest {
         assertFalse(ServerProfile.matches(profile, true, id, "Alex", null));
         assertFalse(ServerProfile.matches(profile, false, id, "NewName", null));
         assertNull(ServerProfile.issuer(profile));
+    }
+
+    @Test
+    public void onlyTheExactMicrosoftIssuerCanOmitItsHint() {
+        var microsoft = assign("Alex", "Alex_2", MICROSOFT);
+        for (String issuer : new String[] { MICROSOFT + "/other", MICROSOFT + ":8443", MICROSOFT + ".example.org" }) {
+            var other = assign("Alex", "Alex_2", issuer);
+            assertEquals(issuer, ServerProfile.issuer(other));
+            assertFalse(ServerProfile.matches(other, true, id, "Alex", MICROSOFT));
+            assertFalse(ServerProfile.matches(microsoft, true, id, "Alex", issuer));
+        }
     }
 
     @Test

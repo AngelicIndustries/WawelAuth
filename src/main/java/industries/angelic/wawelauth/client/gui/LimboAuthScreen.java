@@ -1,6 +1,7 @@
 package industries.angelic.wawelauth.client.gui;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiMultiplayer;
@@ -197,7 +198,7 @@ final class LimboAuthScreen extends PluginPromptScreen {
                     awaiting ? PopupFrame.TEXT_PRIMARY : PopupFrame.DANGER);
                 break;
             case KEY:
-                AuthenticatorQr.drawQr(qr, left + QR / 2, bodyY + QR / 2, QR);
+                AuthenticatorQr.drawQr(Gui::drawRect, qr, left + QR / 2, bodyY + QR / 2, QR);
                 int details = left + QR + GAP;
                 fontRendererObj
                     .drawSplitString(description, details, bodyY + GAP, WIDTH - QR - GAP, PopupFrame.TEXT_PRIMARY);

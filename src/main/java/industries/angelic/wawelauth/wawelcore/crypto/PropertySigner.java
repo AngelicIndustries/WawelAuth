@@ -10,7 +10,6 @@ import java.security.SignatureException;
 import java.util.Base64;
 
 import industries.angelic.wawelauth.wawelcore.data.ProfileProperty;
-import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 
 /**
  * SHA1withRSA signing and verification of Yggdrasil profile property values.
@@ -20,8 +19,6 @@ import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
  * base64 in the response. Uses PKCS#1 v1.5 signature scheme.
  */
 public class PropertySigner {
-
-    private static final String ALGORITHM = "SHA1withRSA";
 
     private final PrivateKey privateKey;
     private final PublicKey publicKey;
@@ -43,7 +40,7 @@ public class PropertySigner {
      */
     public String sign(String value) {
         try {
-            Signature sig = Signature.getInstance(ALGORITHM);
+            Signature sig = Signature.getInstance(PropertyVerifier.ALGORITHM);
             sig.initSign(privateKey);
             sig.update(value.getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder()
@@ -83,14 +80,6 @@ public class PropertySigner {
      * @return true if the signature is valid
      */
     public static boolean verifyWithKey(String value, String signatureBase64, PublicKey key) {
-        try {
-            byte[] sigBytes = Base64Decoding.decode(signatureBase64);
-            Signature sig = Signature.getInstance(ALGORITHM);
-            sig.initVerify(key);
-            sig.update(value.getBytes(StandardCharsets.UTF_8));
-            return sig.verify(sigBytes);
-        } catch (NoSuchAlgorithmException | InvalidKeyException | SignatureException | IllegalArgumentException e) {
-            return false;
-        }
+        return PropertyVerifier.verify(value, signatureBase64, key);
     }
 }

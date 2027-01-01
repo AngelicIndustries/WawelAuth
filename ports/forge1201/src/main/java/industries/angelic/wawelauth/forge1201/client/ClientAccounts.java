@@ -120,6 +120,10 @@ public final class ClientAccounts {
     }
 
     static void openLogin(Screen parent, TrustedProvider provider, String username, LongConsumer result) {
+        openLogin(parent, provider, username, result, false);
+    }
+
+    static void openLogin(Screen parent, TrustedProvider provider, String username, LongConsumer result, boolean registered) {
         AccountLogins service;
         try {
             service = logins(provider);
@@ -132,6 +136,11 @@ public final class ClientAccounts {
         }
         var game = Minecraft.getInstance();
         if (service.device() != null) game.setScreen(new BrowserSignInScreen(parent, provider, service, result));
-        else game.setScreen(new SignInScreen(parent, provider.name(), provider.apiRoot(), username, service, result));
+        else {
+            var form = new SignInScreen(parent, provider.name(), provider.apiRoot(), username, service, result);
+            game.setScreen(form);
+            if (registered) form.message("wawelauth.gui.login.status.after_register",
+                industries.angelic.wawelauth.client.auth.AccountForm.Tone.SUCCESS);
+        }
     }
 }

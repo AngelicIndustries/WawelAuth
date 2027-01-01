@@ -34,6 +34,7 @@ import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
@@ -59,8 +60,6 @@ public class MicrosoftOAuthClient {
     private static final String MS_TOKEN_URL = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
     private static final String XBL_AUTH_URL = "https://user.auth.xboxlive.com/user/authenticate";
     private static final String XSTS_AUTH_URL = "https://xsts.auth.xboxlive.com/xsts/authorize";
-    private static final String MINECRAFT_AUTH_URL = "https://api.minecraftservices.com/authentication/login_with_xbox";
-    private static final String MINECRAFT_PROFILE_URL = "https://api.minecraftservices.com/minecraft/profile";
 
     // Default values from the oauth reference implementation.
     // To use your own Azure app registration (and therefore app name shown by Microsoft),
@@ -675,8 +674,9 @@ public class MicrosoftOAuthClient {
     }
 
     private static MicrosoftEndpoints resolveEndpoints(ClientProvider provider) {
-        String servicesBase = provider != null ? stripTrailingSlash(StringUtil.trimToNull(provider.getServicesUrl()))
-            : null;
+        String configured = provider != null ? provider.getServicesUrl() : null;
+        String servicesBase = stripTrailingSlash(
+            OAuthHttpSupport.firstNonBlank(configured, ProviderEndpoint.MINECRAFT_SERVICES));
         return new MicrosoftEndpoints(
             OAuthHttpSupport.firstNonBlank(provider != null ? provider.getMsAuthorizeUrl() : null, MS_AUTHORIZE_URL),
             OAuthHttpSupport.firstNonBlank(provider != null ? provider.getMsTokenUrl() : null, MS_TOKEN_URL),
@@ -684,12 +684,10 @@ public class MicrosoftOAuthClient {
             OAuthHttpSupport.firstNonBlank(provider != null ? provider.getXstsAuthUrl() : null, XSTS_AUTH_URL),
             OAuthHttpSupport.firstNonBlank(
                 provider != null ? provider.getMinecraftAuthUrl() : null,
-                servicesBase != null ? servicesBase + "/authentication/login_with_xbox" : null,
-                MINECRAFT_AUTH_URL),
+                servicesBase + "/authentication/login_with_xbox"),
             OAuthHttpSupport.firstNonBlank(
                 provider != null ? provider.getMinecraftProfileUrl() : null,
-                servicesBase != null ? servicesBase + "/minecraft/profile" : null,
-                MINECRAFT_PROFILE_URL));
+                servicesBase + "/minecraft/profile"));
     }
 
     private static String stripTrailingSlash(String value) {

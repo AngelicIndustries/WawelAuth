@@ -3,8 +3,14 @@ package industries.angelic.wawelauth.wawelcore.util;
 import java.net.URI;
 import java.util.Locale;
 
-/** Comparison keys only. Keep the original provider URLs for storage and requests. */
+/** Built-in endpoints and comparison keys. Keep configured URLs intact for storage and requests. */
 public final class ProviderEndpoint {
+
+    // authlib-injector rewrites complete URL literals to the launcher's provider. WA's explicit
+    // Microsoft account and server issuer must keep their own endpoints across launcher changes.
+    public static final String MOJANG_AUTH = "https://".concat("authserver.mojang.com");
+    public static final String MOJANG_SESSION = "https://".concat("sessionserver.mojang.com");
+    public static final String MINECRAFT_SERVICES = "https://".concat("api.minecraftservices.com");
 
     private ProviderEndpoint() {}
 

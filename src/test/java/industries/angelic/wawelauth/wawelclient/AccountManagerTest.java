@@ -28,6 +28,8 @@ import com.google.gson.JsonPrimitive;
 
 import industries.angelic.wawelauth.client.auth.AccountForm;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
+import industries.angelic.wawelauth.client.gui.FactorFlow;
+import industries.angelic.wawelauth.client.gui.FactorFlow.Stage;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -487,6 +489,87 @@ public class AccountManagerTest {
         Assert.assertEquals(1, accounts.count());
     }
 
+    private FactorFlow factorForm(boolean enabled) {
+        long id = accounts.create(account("own-client"));
+        http.validationStatus = 204;
+        http.actions = AccountActionMetadata.encode(RegistrationPolicy.CLOSED);
+        http.factors = true;
+        http.factorEnabled = enabled;
+        return new FactorFlow(manager.factors(accounts.findById(id)));
+    }
+
+    private void advance(FactorFlow form, Stage expected) throws Exception {
+        // Drain the single account worker before advancing the UI.
+        manager.schedule(() -> null)
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertTrue(form.tick());
+        Assert.assertEquals(expected, form.stage());
+        Assert.assertFalse(form.busy());
+        Assert.assertFalse(form.tick());
+    }
+
+    @Test
+    public void factorEnrollmentRequiresExplicitAcknowledgementAndDiscardsCodesOnClose() throws Exception {
+        FactorFlow form = factorForm(false);
+        advance(form, Stage.OFF);
+        Assert.assertFalse(form.canSubmit("", ""));
+        Assert.assertNull(form.copyValue());
+        form.submit("example", "");
+        Assert.assertFalse(form.canClose());
+        form.submit("duplicate", "");
+        advance(form, Stage.VERIFY);
+        Assert.assertEquals(1, Collections.frequency(http.urls, AUTH + "/factor/enroll"));
+        Assert.assertEquals("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", form.copyValue());
+        Assert.assertTrue(form.qrSize(112) > 0);
+        Assert.assertEquals(0, form.qrSize(10));
+        form.submit("", "000000");
+        advance(form, Stage.VERIFY);
+        Assert.assertFalse(
+            form.error()
+                .isEmpty());
+        Assert.assertEquals(form.key(), form.copyValue());
+        form.submit("", "007123");
+        Assert.assertNull(form.copyValue());
+        advance(form, Stage.RECOVERY);
+        Assert.assertTrue(
+            form.error()
+                .isEmpty());
+        Assert.assertFalse(form.canClose());
+        Assert.assertNull(form.key());
+        Assert.assertEquals(0, form.qrSize(112));
+        Assert.assertEquals(8, form.codeCount());
+        Assert.assertEquals(String.join("\n", FactorClient.recoveryCodes(recoveryCodes())), form.copyValue());
+        form.close();
+        Assert.assertNull(form.copyValue());
+        Assert.assertEquals(0, form.codeCount());
+    }
+
+    @Test
+    public void disablingRequiresBothFieldsAndNeverDisplaysRecoveryCodes() throws Exception {
+        FactorFlow form = factorForm(true);
+        advance(form, Stage.ON);
+        Assert.assertFalse(form.canSubmit("example", " "));
+        Assert.assertFalse(form.canSubmit("", "007123"));
+        form.submit("example", "007123");
+        advance(form, Stage.REMOVED);
+        Assert.assertTrue(form.canClose());
+        Assert.assertNull(form.copyValue());
+        Assert.assertEquals(0, form.codeCount());
+        form.close();
+    }
+
+    @Test
+    public void closingDuringStatusCheckDropsItsResult() throws Exception {
+        FactorFlow form = factorForm(false);
+        Assert.assertTrue(form.canClose());
+        form.close();
+        manager.schedule(() -> null)
+            .get(5, TimeUnit.SECONDS);
+        Assert.assertFalse(form.tick());
+        Assert.assertFalse(form.canSubmit("example", ""));
+        Assert.assertEquals(Stage.CHECK, form.stage());
+    }
+
     private static JsonObject loginResponse() {
         return new JsonParser().parse("{accessToken:'fixture',clientToken:'client',user:{id:'user',properties:[]}}")
             .getAsJsonObject();
@@ -814,7 +897,7 @@ public class AccountManagerTest {
         private final List<String> urls = new ArrayList<>();
         private JsonObject actions;
         private int probes;
-        private boolean factors;
+        private boolean factors, factorEnabled;
         private String client;
         private int validationStatus = 403;
         private int refreshStatus = 200;
@@ -874,8 +957,11 @@ public class AccountManagerTest {
                 response.addProperty("clientToken", client);
                 return response;
             }
-            if (url.endsWith("/factor/status")) return new JsonParser().parse("{enabled:false}")
-                .getAsJsonObject();
+            if (url.endsWith("/factor/status")) {
+                JsonObject status = new JsonObject();
+                status.addProperty("enabled", factorEnabled);
+                return status;
+            }
             if (url.endsWith("/factor/enroll")) {
                 JsonObject result = challenge();
                 result.addProperty("username", "Fixture");
@@ -883,6 +969,10 @@ public class AccountManagerTest {
                 return result;
             }
             if (url.endsWith("/factor/confirm")) {
+                if ("000000".equals(
+                    body.get("code")
+                        .getAsString()))
+                    throw new YggdrasilRequestException(403, "Fixture", "Try again.");
                 Assert.assertFalse(body.has("currentPassword"));
                 Assert.assertEquals(
                     TICKET,

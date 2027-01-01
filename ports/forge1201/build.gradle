@@ -26,12 +26,13 @@ repositories {
     mavenCentral()
 }
 
-configurations { sqlite }
+configurations { embedded }
 def versions = new Properties()
 file('../../gradle.properties').withInputStream { versions.load(it) }
 dependencies {
-    sqlite("org.xerial:sqlite-jdbc:${versions.sqliteJdbcVersion}") { transitive = false }
-    implementation files(configurations.sqlite)
+    embedded('com.google.zxing:core:3.5.3') { transitive = false }
+    embedded("org.xerial:sqlite-jdbc:${versions.sqliteJdbcVersion}") { transitive = false }
+    implementation files(configurations.embedded)
     implementation minecraft.dependency('net.minecraftforge:forge:1.20.1-47.4.29')
     testImplementation 'junit:junit:4.13.2'
 }
@@ -48,7 +49,7 @@ sourceSets.main.java {
     file('../account-sources.txt').eachLine { pattern -> include "$wa/wawelclient/$pattern" }
     def core = 'industries/angelic/wawelauth/wawelcore'
     for (def name : [
-        'WawelCore', 'util/AddressDiagnostics',
+        'WawelCore', 'crypto/PropertyVerifier', 'util/AddressDiagnostics',
         'config/JsonConfigIO', 'config/ClientRestrictions', 'config/LocalConfig', 'storage/sqlite/SqliteDatabase', 'storage/sqlite/EnumUtil', 'data/SkinModel',
         'data/TextureType', 'util/NetworkAddress', 'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
         'data/AccountActions', 'data/ProfileProperty', 'data/UuidUtil', 'identity/ServerNames',
@@ -72,6 +73,9 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/client/gui/TextureFileDialogsTest.java'
     include 'industries/angelic/wawelauth/client/gui/TextureEditorTest.java'
     include 'industries/angelic/wawelauth/client/render/animatedcape/AnimatedCapeDecodeTest.java'
+    include 'industries/angelic/wawelauth/client/auth/AccountFormTest.java'
+    include 'industries/angelic/wawelauth/client/auth/PasswordChangeTest.java'
+    include 'industries/angelic/wawelauth/client/gui/AuthenticatorQrTest.java'
     include 'industries/angelic/wawelauth/client/auth/ProviderFormTest.java'
     include 'industries/angelic/wawelauth/wawelclient/AccountStoreTest.java'
     include 'industries/angelic/wawelauth/wawelclient/AccountManagerTest.java'
@@ -107,7 +111,7 @@ tasks.processResources {
             def entries = target.exists() ? new groovy.json.JsonSlurper().parse(target) : [:]
             source.eachLine('UTF-8') { line ->
                 int at = line.indexOf('=')
-                if (at > 0 && line =~ /^wawelauth\.gui\.(account_manager|server_picker|common|status|add_provider|login|factor|local_auth|cape_creator|drop|file_picker)\./)
+                if (at > 0 && line =~ /^wawelauth\.gui\.(account_manager|server_picker|common|status|add_provider|login|register|credentials|factor|plugin_login|local_auth|cape_creator|drop|file_picker)\./)
                     entries[line.substring(0, at)] = line.substring(at + 1)
             }
             target.parentFile.mkdirs()
@@ -119,8 +123,8 @@ tasks.processResources {
 }
 
 tasks.jar {
-    from({ zipTree(configurations.sqlite.singleFile) }) {
-        include 'org/sqlite/**', 'META-INF/maven/org.xerial/sqlite-jdbc/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*'
+    from({ configurations.embedded.collect { zipTree(it) } }) {
+        include 'org/sqlite/**', 'com/google/zxing/**', 'META-INF/maven/org.xerial/sqlite-jdbc/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*'
     }
     archiveClassifier = 'unobfuscated'
     manifest.attributes('MixinConfigs': 'wawelauth.forge1201.mixins.json')
