@@ -40,6 +40,9 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
             box.setBordered(false);
             box.setMaxLength(limit);
             box.setTextColor(TEXT_PRIMARY);
+            box.setResponder(ignored -> {
+                if (form != null && form.editing()) form.edited();
+            });
         }
 
         @Override public String value() { return box.getValue(); }
@@ -90,6 +93,11 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (getFocused() instanceof EditBox && (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER)) {
             form.submit();
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_TAB && getFocused() instanceof EditBox && form.editing() && form.cycleEditors()) {
+            form.tab(hasShiftDown());
+            setFocused(((Editor)form.takeFocus()).box);
             return true;
         }
         return super.keyPressed(key, scan, modifiers);

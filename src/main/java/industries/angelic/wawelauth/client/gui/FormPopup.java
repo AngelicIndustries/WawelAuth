@@ -115,7 +115,17 @@ public abstract class FormPopup extends PopupView {
         focus = null;
         if (fields.contains(next)) return next;
         for (Field field : fields) if (field.focused()) return field;
+        return defaultFocus();
+    }
+
+    Field defaultFocus() {
         return fields.isEmpty() ? null : fields.get(0);
+    }
+
+    public void edited() {}
+
+    public boolean cycleEditors() {
+        return false;
     }
 
     public final void tab(boolean reverse) {

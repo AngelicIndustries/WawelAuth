@@ -442,6 +442,11 @@ public final class WawelGalleryVerbs implements Verbs {
             } finally { call(mc, "func_71351_a", old); }
         }
         call(overlay, "func_146280_a", mc, get(menu, "field_146294_l"), get(menu, "field_146295_m"));
+        if (step.endsWith("_RECONNECT") && sharedForm(overlay)) {
+            Object form = get(overlay, "form");
+            set(form, "prompts", null);
+            call(form, "refresh");
+        }
         drawn = false;
     }
 

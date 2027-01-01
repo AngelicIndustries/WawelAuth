@@ -26,8 +26,11 @@ def open_picker(c):
 def cycle_assistance(c, modes):
     open_picker(c)
     c.append("shot assistance_initial")
+    # Tab through Manage Accounts and Server Proxy to Plugin login forms.
+    for _ in range(3):
+        c.append("key 15")
     for mode in modes:
-        c.append("press 8")
+        c.append("key 28")
         c.append("wait 4")
         c.append("shot assistance_" + mode)
     c.append("key 1")

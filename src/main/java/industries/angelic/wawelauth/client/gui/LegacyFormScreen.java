@@ -113,14 +113,15 @@ abstract class LegacyFormScreen extends LegacyPopupScreen implements FormPopup.H
         if (key == Keyboard.KEY_ESCAPE) form.close();
         else if (key == Keyboard.KEY_UP && form.scroll(-1) || key == Keyboard.KEY_DOWN && form.scroll(1)) return;
         else if (form.editing()) {
-            if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) form.submit();
-            else if (key == Keyboard.KEY_TAB) {
+            if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
+                if (!Keyboard.isRepeatEvent()) form.submit();
+            } else if (key == Keyboard.KEY_TAB) {
                 form.tab(isShiftKeyDown());
                 bindFields();
             } else for (Field field : form.fields) {
                 if (!field.focused()) continue;
                 if (box(field) instanceof VanillaSecretField && (character == 3 || character == 24)) return;
-                box(field).textboxKeyTyped(character, key);
+                if (box(field).textboxKeyTyped(character, key)) form.edited();
                 return;
             }
         }

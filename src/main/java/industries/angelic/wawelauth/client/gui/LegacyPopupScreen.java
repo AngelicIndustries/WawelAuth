@@ -50,16 +50,28 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
         buttonList.clear();
         bindFields();
         for (PopupView.Control item : view.controls) {
-            GuiButton button = new GuiButton(buttonList.size(), item.x, item.y, item.width, item.height, item.label) {
+            buttonList.add(new ActionButton(buttonId(buttonList.size()), item));
+        }
+    }
 
-                @Override
-                public void drawButton(Minecraft game, int x, int y) {
-                    field_146123_n = mousePressed(game, x, y);
-                    item.draw(LegacyPopupScreen.this, field_146123_n);
-                }
-            };
-            button.enabled = item.style != PopupView.Style.DISABLED;
-            buttonList.add(button);
+    protected int buttonId(int index) {
+        return index;
+    }
+
+    private final class ActionButton extends GuiButton {
+
+        private final PopupView.Control item;
+
+        ActionButton(int id, PopupView.Control item) {
+            super(id, item.x, item.y, item.width, item.height, item.label);
+            this.item = item;
+            enabled = item.style != PopupView.Style.DISABLED;
+        }
+
+        @Override
+        public void drawButton(Minecraft game, int x, int y) {
+            field_146123_n = mousePressed(game, x, y);
+            item.draw(LegacyPopupScreen.this, field_146123_n);
         }
     }
 
@@ -69,7 +81,7 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
 
     @Override
     protected void actionPerformed(GuiButton button) {
-        if (button.enabled) view.controls.get(button.id).press.run();
+        if (button.enabled && button instanceof ActionButton action) action.item.press.run();
     }
 
     @Override
