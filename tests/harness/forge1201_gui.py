@@ -1094,7 +1094,7 @@ def main():
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
     parser.add_argument("--api-hosts", action="store_true", help="switch between a custom authlib environment and WA")
     parser.add_argument("--proxies", action="store_true", help="check provider and game proxy forms against loopback")
-    parser.add_argument("--live-plugin", choices=("authme", "limboauth"), help="real Paper or Velocity plugin runtime")
+    parser.add_argument("--live-plugin", choices=("authme", "limboauth", "limboauth-veto"), help="real Paper or Velocity plugin runtime")
     parser.add_argument("--server-java", type=lambda value: Path(value).resolve(strict=True),
                         help="Java executable for Paper or Velocity")
     parser.add_argument("--plugin-forms", action="store_true", help="client-side AuthMe and LimboAuth dialogs with synthetic commands")

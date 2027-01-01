@@ -29,11 +29,11 @@ def backend(root, args):
     shutil.copyfile(args.runtime / VANILLA.jar, root / VANILLA.jar)
     shutil.copyfile(args.eula, root / "eula.txt")
     server = Server(root, args.java, port(), "stock", VANILLA)
-    server.jvm_args = ("-Xmx1G", "-XX:ActiveProcessorCount=3")
+    server.jvm_args = ("-Xmx1G", "-XX:ActiveProcessorCount=4")
     (root / "server.properties").write_text(
         f"server-ip={HOST}\nserver-port={server.port}\nonline-mode=false\nenforce-secure-profile=false\n"
         "enable-query=false\nenable-rcon=false\nview-distance=3\nsimulation-distance=3\n"
-        "generate-structures=false\nlevel-type=minecraft:flat\nallow-nether=false\nspawn-monsters=false\n"
+        "generate-structures=false\nlevel-seed=913\nlevel-type=minecraft:flat\nallow-nether=false\nspawn-monsters=false\n"
         'generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1}]}\n')
     return server
 
@@ -66,13 +66,13 @@ def join(ui, prompt):
     return PluginWindow(ui)
 
 
-def register(ui, network=None):
+def register(ui, network=None, *, interrupt=False):
     form = join(ui, limboauth.REGISTER if network else "Please, register")
     top, _ = form.popup()
     ui.shot("register")
     ui.click(334, top + (102 if network else 150))
     ui.type_input(PASSWORD)
-    if network:
+    if interrupt:
         # Let LimboAuth's own deadline expire with only the first field filled.
         wait(lambda: "has disconnected" in read(network.log), "registration timeout", network.process, 22)
         time.sleep(1)
@@ -160,8 +160,49 @@ def logout(form, server):
     time.sleep(1)
 
 
-def limbo_flow(ui, network, first, second):
-    form = register(ui, network)
+def challenge(ui):
+    limboauth.cooldown()
+    form = join(ui, limboauth.LOGIN)
+    start = len(read(ui.client_log))
+    form.enter(PASSWORD)
+    response(ui, start, limboauth.CODE)
+    form.popup()
+    limboauth.cooldown()
+    return form
+
+
+def denial_visible(ui):
+    # Reviewed "Harness admission declined" at 960x540, GUI scale 2. Only compare the white
+    # pixels of the reason line, ignoring shadows, the background and the cursor position.
+    pixels = subprocess.check_output(["import", "-window", ui.window, "-crop", "400x32+280+242",
+                                      "-depth", "8", "gray:-"], env=ui.env, timeout=6)
+    mask = bytes(v > 200 for v in pixels)
+    return hashlib.sha256(mask).hexdigest() == "d5e11756628e2fd3ab745f3fd2b9f07d1fb7212485546e4eb60e25b1ed065857"
+
+
+def veto(ui, network, first, second, authenticator, form):
+    before = [(server, len(read(server.log))) for server in (first, second)]
+    cancelled = "Harness declined post-authorization"
+    require(cancelled not in read(network.log), "unexpected veto during registration")
+    start = len(read(ui.client_log))
+    form.enter(code(authenticator, ui))
+    submitted = int(time.time()) // 30
+    wait(lambda: cancelled in read(network.log), "post-authorization veto", network.process, 15)
+    wait(lambda: denial_visible(ui), "Harness admission declined on disconnect screen", ui.runner, 8)
+    require(not form.bounds(), "stale login form after veto")
+    ui.shot("post-authorization-denial")
+    if "LimboAuth >> Successfully logged in!" in read(ui.client_log)[start:]:
+        print("Received login success before denial")
+    ui.click(480, 328)  # Back to Server List
+    retry = challenge(ui)
+    for server, offset in before:
+        require(NAME not in read(server.log)[offset:], "backend saw declined player")
+    print("Verified refusal and fresh two-step prompt before backend admission")
+    return retry, submitted
+
+
+def limbo_flow(ui, network, first, second, test_veto):
+    form = register(ui, network, interrupt=not test_veto)
     admitted(first, 1)
     limboauth.cooldown()
     form.pause(0)
@@ -173,13 +214,14 @@ def limbo_flow(ui, network, first, second):
     require(not form.bounds(), "recovery codes still open")
     print("Completed LimboAuth enrollment")
     logout(form, first)
-    limboauth.cooldown()
-    form = join(ui, limboauth.LOGIN)
-    form.enter(PASSWORD)
-    response(ui, 0, limboauth.CODE)
-    limboauth.cooldown()
-    form.enter(code(authenticator, ui))
+    form = challenge(ui)
+    previous = -1
+    if test_veto:
+        form, previous = veto(ui, network, first, second, authenticator, form)
+    form.enter(code(authenticator, ui, previous))
     admitted(first, 2)
+    if test_veto:
+        require("Harness allowed post-authorization" in read(network.log), "missing retry approval")
     # Leave a backend form open across a transfer. No command is sent to either backend.
     prompt = "Please, login with the command: /login <password>"
     first.console('tellraw ' + NAME + ' {"text":"' + prompt + '"}')
@@ -218,9 +260,10 @@ def run(root, args, launch):
     else:
         VANILLA.verify(args.runtime)
         first, second = (backend(root / name, args) for name in ("first", "second"))
+        test_veto = args.live_plugin == "limboauth-veto"
         options = SimpleNamespace(runtime=args.runtime, proxies=args.runtime, proxy_java=args.server_java,
-                                  registration_timeout=True)
-        network = limboauth.proxy(root / "velocity", options, first, second, veto_plugin=False)
+                                  mcharness=args.mcharness, registration_timeout=not test_veto)
+        network = limboauth.proxy(root / "velocity", options, first, second, veto_plugin=test_veto)
         with first.running(1), second.running(1), network.running(1), launch(network) as ui:
-            limbo_flow(ui, network, first, second)
+            limbo_flow(ui, network, first, second, test_veto)
             ui.quit()

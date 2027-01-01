@@ -138,6 +138,8 @@ To run stock plugins with WA only on the client, point `--runtime` at a director
 
 See `tests/harness/{authme_totp,limboauth,proxy_fixture,forge1201_live_plugins}.py` for filenames and SHA-256 checks. Paper can use a cached `mojang_1.21.11.jar` and downloads plugin libraries at startup. The Velocity replay requires `zbarimg` for local QR decoding and runs two vanilla backends to check transfers.
 
+Use `--live-plugin limboauth-veto` with the same Velocity jars and a full JDK 25 to test a refusal after two-step verification. This variant compiles McHarness’s `probe/server/LimboVeto.java`. The first login must end on the disconnect screen without reaching either backend. The next login must ask for both factors and reach the first backend. The regular `limboauth` run keeps the proxy free of test plugins and exercises a registration timeout.
+
 Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 
 Pass `--api-hosts` to launch with four custom authlib URLs, join through Launcher, sign in with a different WA provider and switch back. The replay checks both identities and their textures, and verifies that only the explicit WA account is saved.
