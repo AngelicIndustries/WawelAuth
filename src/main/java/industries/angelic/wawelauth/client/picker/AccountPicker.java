@@ -12,6 +12,14 @@ import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 /** One opening, owned by the UI thread. Neither the rows nor the result retain a live account. */
 public final class AccountPicker {
 
+    /** Negative values never refer to rows in the account store. */
+    public static final long UNBOUND = -1L;
+    public static final long LAUNCHER = -2L;
+
+    public static boolean isBound(long id) {
+        return id >= 0 || id == LAUNCHER;
+    }
+
     public enum Target {
 
         SERVER,
@@ -25,11 +33,16 @@ public final class AccountPicker {
     }
 
     public enum Effect {
+
         IGNORE,
         RELOAD,
         SAVE,
         SAVE_AND_JOIN,
-        SAVE_AND_SHOW_BOUND
+        SAVE_AND_SHOW_BOUND;
+
+        public boolean saves() {
+            return this == SAVE || this == SAVE_AND_JOIN || this == SAVE_AND_SHOW_BOUND;
+        }
     }
 
     public static final class Row {
@@ -68,6 +81,7 @@ public final class AccountPicker {
     private boolean closed;
     private Request request;
     private Row pendingJoin;
+    private boolean pendingLauncher;
 
     /** Identity is scoped to this opening, even for concurrent requests on the same server. */
     public static final class Request {
@@ -103,26 +117,33 @@ public final class AccountPicker {
         closed = true;
     }
 
-    /** A null selection clears a world override. Only a successful login may supply a new row. */
+    /**
+     * The special first row (null) means Launcher on servers and clears a world override. Only a successful login may
+     * supply a new row.
+     */
     public Effect select(Row selected, Row current, long currentBinding, boolean fromLogin) {
         if (closed) return Effect.IGNORE;
         if (fromLogin && (target.isWorld() || selected == null)) return Effect.IGNORE;
-        if (selected == null && !target.isWorld()) return Effect.IGNORE;
         if (selected != null && !fromLogin && !rows.contains(selected)) return Effect.IGNORE;
         closed = true;
         if (selectedId != currentBinding || (selected != null && !selected.sameIdentity(current))) {
             return Effect.RELOAD;
         }
-        // Signing in binds the account. Joining still needs an explicit row click.
-        if (fromLogin) return Effect.SAVE_AND_SHOW_BOUND;
-        if (target != Target.JOIN) return Effect.SAVE;
+        if (target != Target.JOIN) return fromLogin ? Effect.SAVE_AND_SHOW_BOUND : Effect.SAVE;
         pendingJoin = selected;
+        pendingLauncher = selected == null;
         return Effect.SAVE_AND_JOIN;
     }
 
     /** A deferred transition may run after the binding or account changed. Consume it before calling the host. */
     public void resumeJoin(Row current, long currentBinding, Runnable reload, Runnable connect) {
         Row selected = pendingJoin;
+        if (pendingLauncher) {
+            pendingLauncher = false;
+            if (currentBinding == LAUNCHER && current == null) connect.run();
+            else reload.run();
+            return;
+        }
         if (selected == null) return;
         pendingJoin = null;
         if (currentBinding != selected.id || !selected.sameIdentity(current)) reload.run();

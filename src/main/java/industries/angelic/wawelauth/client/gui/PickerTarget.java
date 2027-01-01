@@ -220,7 +220,7 @@ final class PickerTarget {
         AccountManager manager = client.getAccountManager();
         ClientAccount current = selected == null ? null : manager.getAccount(selected.id);
         AccountPicker.Effect effect = picker.select(selected, row(current, null), binding(manager), fromLogin);
-        if (effect == AccountPicker.Effect.IGNORE || effect == AccountPicker.Effect.RELOAD) return effect;
+        if (!effect.saves()) return effect;
         if (picker.target == Target.NEW_WORLD) {
             if (current == null) NewWorldAccount.reset();
             else NewWorldAccount.set(current);
@@ -228,10 +228,10 @@ final class PickerTarget {
             WorldAuthSettings.setAccount(worldDirectory, current);
         } else {
             IServerDataExt ext = (IServerDataExt) server;
-            ext.setWawelAccountId(current.getId());
-            ext.setWawelProviderName(current.getProviderName());
+            ext.setWawelAccountId(current == null ? AccountPicker.LAUNCHER : current.getId());
+            ext.setWawelProviderName(current == null ? null : current.getProviderName());
             ServerBindingPersistence.markServerBindingOrigin(server);
-            ServerBindingPersistence.persistServerSelection(server);
+            if (ServerBindingPersistence.isSavedEntry(server)) ServerBindingPersistence.persistServerSelection(server);
         }
         return effect;
     }
@@ -247,7 +247,7 @@ final class PickerTarget {
         if (client == null || !Objects.equals(address, server.serverIP)) return;
         AccountManager manager = client.getAccountManager();
         picker.resumeJoin(
-            row(manager.getAccount(selected.id), null),
+            selected == null ? null : row(manager.getAccount(selected.id), null),
             binding(manager),
             () -> reopen(null),
             () -> FMLClientHandler.instance()

@@ -153,13 +153,14 @@ reload. It also checks expiry warnings, manual reload, factor key rotation,
 restart, sign-in and recovery. All keys stay in the disposable server tree.
 
 For an intercepted join, run `python3 -Bu tests/harness/forge.py "$@" --login-screen`.
-It checks vanilla login cancellation, binding and one admission after confirmation.
+It checks login cancellation, the saved binding and exactly one admission after login.
+It clears the choice, picks an existing row to join and reloads the entry for a direct rejoin.
 
 Run `python3 -Bu tests/harness/forge.py "$@" --registration-screen INVITE_ONLY`
-with `OPEN`, `INVITE_ONLY` or `CLOSED`. A fresh client opens the join picker
-directly. Check the advertised policy and Register button. Closed servers must
+with `OPEN`, `INVITE_ONLY` or `CLOSED`. Joining with an empty store must
+open the picker. Check the advertised policy and Register button. Closed servers must
 still allow sign-in. The other runs clear the ping mid-form, cancel, reopen,
-check password confirmation and sign in before confirming one join. The
+check password confirmation and sign in to resume the join. The
 invite-only run also checks a missing invite, rejection and a one-use invite.
 
 Run `python3 -Bu tests/harness/forge.py "$@" --provider-screen` to exercise

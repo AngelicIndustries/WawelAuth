@@ -11,6 +11,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import industries.angelic.wawelauth.client.picker.AccountPicker.Target;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
@@ -41,7 +42,7 @@ public class AccountStoreTest {
             Assert.assertTrue(
                 providers.stream()
                     .anyMatch(p -> ProviderEndpoint.MOJANG_SESSION.equals(p.issuer())));
-            var picker = AccountSelection.picker(other, -1, providers);
+            var picker = AccountSelection.picker(other, Target.SERVER, -1, providers);
             Assert.assertEquals(1, picker.rows.size());
             var selection = AccountSelection.choose(other, picker, picker.rows.get(0), -1, false);
             Assert.assertEquals(uuid, selection.profile);
@@ -67,7 +68,7 @@ public class AccountStoreTest {
                     uuid.toString(),
                     selection.provider.issuer(),
                     selection.provider.auth()));
-            var next = AccountSelection.picker(other, id, providers);
+            var next = AccountSelection.picker(other, Target.SERVER, id, providers);
             first.accounts.delete(id);
             Assert.assertNull(AccountSelection.choose(other, next, next.rows.get(0), id, false));
             Assert.assertNull(AccountSelection.resolve(other, id));

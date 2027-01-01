@@ -368,6 +368,11 @@ class Window:
         self.click(850, 30)
         self.picker_ready(accounts)
 
+    def join_prompt(self, accounts, providers=2):
+        self.click(480, 100)
+        self.click(271, 450)
+        self.picker_ready(accounts, providers)
+
     def picker_ready(self, accounts, providers=2, *, lan=False, local=False, world=False, saved=False):
         # Physical pixels at scale 2. Header, list and footer always share the same border.
         self.account_count, self.signins, self.lan_row = accounts, providers, lan
@@ -412,7 +417,7 @@ class Window:
             self.shot("chat-policy")
             self.x("mousemove", "--window", self.window, "820", "185")
 
-    def login(self, name, provider):
+    def login(self, name, provider, *, pending=False):
         self.pick_row(1 + self.account_count + provider)
         self.login_form()
         self.x("type", "--delay", "40", name)
@@ -424,6 +429,8 @@ class Window:
             self.shot("rejected")
         self.x("type", "--delay", "40", "synthetic")
         self.x("key", "Return")
+        if pending:
+            return
         self.picker_ready(self.account_count + 1, self.signins, lan=self.lan_row)
         self.footer()
         self.shot("selected-" + name)
@@ -1406,8 +1413,14 @@ def drive(ui, args):
         else:
             ui.picker(index)
         if index == 0:
-            ui.login(name, 0)
-            ui.pick_join()
+            ui.x("key", "Escape")
+            ui.join_prompt(0)
+            ui.shot("join-cancel")
+            ui.pick_action(ui.last_action)
+            saved = (ui.client_log.parents[1] / "servers.dat").read_bytes()
+            require(b"wawelAccountId" not in saved and b"wawelLauncher" not in saved, "cancel bound an identity")
+            ui.join_prompt(0)
+            ui.login(name, 0, pending=True)
         elif index == 1:
             ui.login(name, 1)
             ui.pick_action(ui.last_action, 380)  # Done, then use vanilla Join Server.
@@ -1439,13 +1452,17 @@ def drive(ui, args):
 def launcher_hosts(ui, issuer):
     # The launcher is already signed in to the second issuer. No credentials are imported into WA.
     for index, (route, count) in enumerate((("second", 1), ("first", 1), ("second", 2))):
-        ui.picker(int(index == 2))
-        if index == 1:
-            ui.login("WaAlpha", 0)
-        elif index == 2:
+        if index == 0:
+            ui.join_prompt(0)
             ui.pick_row(0)
-            ui.shot("back-to-launcher")
-        ui.pick_join()
+        else:
+            ui.picker(int(index == 2))
+            if index == 1:
+                ui.login("WaAlpha", 0)
+            else:
+                ui.pick_row(0)
+                ui.shot("back-to-launcher")
+            ui.pick_join()
         name = PLAYERS[route][0]
         ui.joined(index, name, count, route)
         ui.tab(index, [route])
@@ -1568,11 +1585,11 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
                 ui.click(480, 100)
                 ui.click(271, 450)
             else:
-                ui.picker(1)
+                ui.join_prompt(1)
                 ui.shot("shared")
-                require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "binding leaked")
+                saved = (game / "servers.dat").read_bytes()
+                require(b"wawelAccountId" not in saved and b"wawelLauncher" not in saved, "binding leaked")
                 ui.pick_row(1)
-                ui.pick_join()
             ui.joined(0, "WaAlpha", index + 1, "first")
             ui.tab(0, ["first"])
             ui.disconnect("WaAlpha", index + 1)
@@ -1585,11 +1602,12 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
                 ui.picker(1)
                 ui.pick_row(0)
                 ui.shot("launcher")
-                require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "launcher retained binding")
+                saved = (game / "servers.dat").read_bytes()
+                require(b"wawelAccountId" not in saved and b"wawelLauncher" in saved, "launcher not bound")
                 ui.x("key", "Escape")
             ui.quit()
     require(not issuer.joins and read(log).count(" joined the game") == 3, "unexpected join")
-    print("Verified direct rejoin, renewal, launcher reset and shared account in second game directory", flush=True)
+    print("Verified direct rejoin, renewal, explicit launcher and shared account in second game directory", flush=True)
 
 
 def replay(root, issuer, args):

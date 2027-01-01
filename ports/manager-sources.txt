@@ -39,7 +39,6 @@ client/gui/ManageLanPopup.java
 client/gui/PluginSession.java
 client/picker/ServerLoginBinding.java
 client/picker/AcceptedAccounts.java
-client/picker/AccountChoice.java
 client/picker/AccountPicker.java
 client/picker/PickerList.java
 client/gui/DesktopFilePicker.java

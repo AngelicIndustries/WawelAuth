@@ -15,7 +15,6 @@ import com.google.gson.JsonPrimitive;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 
-import industries.angelic.wawelauth.client.picker.AccountChoice;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -81,143 +80,24 @@ public class SessionBridgeTest {
     }
 
     @Test
-    public void promptAndPreviewAgreeOnAmbiguousAndExpiredMatches() {
+    public void singleplayerUsesOnlyTheCurrentUsableDefault() {
         Accounts accounts = new Accounts();
-        ServerCapabilities alpha = advertisedCapabilities(ALPHA_AUTH);
-        Assert.assertEquals(AccountChoice.Source.ASK, accounts.bridge.chooseAccount(-1, alpha).source);
-        Assert.assertNull(accounts.bridge.peekAccountForUnboundServer(alpha));
-        accounts.accountDao.findById(accounts.beta)
-            .setStatus(AccountStatus.EXPIRED);
+        Assert.assertNull(accounts.bridge.singleplayerDefault());
         accounts.bridge.setDefaultAccountId(accounts.beta);
-        ServerCapabilities beta = advertisedCapabilities(BETA_AUTH);
-        Assert.assertTrue(accounts.bridge.hasAcceptedAccount(beta));
-        Assert.assertEquals(AccountChoice.Source.ASK, accounts.bridge.chooseAccount(-1, beta).source);
-        Assert.assertNull(accounts.bridge.peekAccountForUnboundServer(beta));
-        Assert.assertEquals(AccountChoice.Source.BOUND, accounts.bridge.chooseAccount(accounts.beta, beta).source);
-        Assert.assertEquals(AccountChoice.Source.NONE, accounts.bridge.chooseAccount(-1, null).source);
-    }
-
-    @Test
-    public void explicitBindingWinsOverDefaultWithoutChangingFutureSuggestions() {
-        Accounts accounts = new Accounts();
-        accounts.bridge.setDefaultAccountId(accounts.alphaFirst);
-        ServerCapabilities alpha = advertisedCapabilities(ALPHA_AUTH);
-        Assert.assertEquals(accounts.alphaSecond, accounts.bridge.chooseAccount(accounts.alphaSecond, alpha).accountId);
-        Assert.assertEquals(accounts.alphaFirst, accounts.bridge.peekAccountForUnboundServer(alpha).account.getId());
-        Assert.assertEquals(-1L, accounts.bridge.findSingleMatchingAccountId(alpha));
-    }
-
-    @Test
-    public void unboundServerTakesTheDefaultAccountItAcceptsOverOtherMatches() {
-        Accounts accounts = new Accounts();
-        accounts.bridge.setDefaultAccountId(accounts.alphaFirst);
-
-        Assert.assertEquals(
-            accounts.alphaFirst,
-            accounts.bridge.findAccountForUnboundServer(advertisedCapabilities(ALPHA_AUTH)));
-    }
-
-    @Test
-    public void unboundServerFallsBackToTheOnlyAcceptedAccount() {
-        Accounts accounts = new Accounts();
-        accounts.bridge.setDefaultAccountId(accounts.alphaFirst);
-
         Assert.assertEquals(
             accounts.beta,
-            accounts.bridge.findAccountForUnboundServer(advertisedCapabilities(BETA_AUTH)));
-    }
-
-    @Test
-    public void serverWithoutWawelAuthTakesTheDefaultAccount() {
-        Accounts accounts = new Accounts();
-        accounts.bridge.setDefaultAccountId(accounts.beta);
-
-        Assert.assertEquals(accounts.beta, accounts.bridge.findAccountForUnboundServer(null));
-    }
-
-    @Test
-    public void serverWithoutWawelAuthHasNoAccountWithoutADefault() {
-        Accounts accounts = new Accounts();
-
-        Assert.assertEquals(-1L, accounts.bridge.findAccountForUnboundServer(null));
-    }
-
-    @Test
-    public void expiredDefaultAccountIsSkipped() {
-        Accounts accounts = new Accounts();
+            accounts.bridge.singleplayerDefault()
+                .getId());
+        accounts.bridge.setDefaultAccountId(accounts.alphaFirst);
+        Assert.assertEquals(
+            accounts.alphaFirst,
+            accounts.bridge.singleplayerDefault()
+                .getId());
         accounts.accountDao.findById(accounts.alphaFirst)
             .setStatus(AccountStatus.EXPIRED);
-        accounts.bridge.setDefaultAccountId(accounts.alphaFirst);
-
-        Assert.assertEquals(
-            accounts.alphaSecond,
-            accounts.bridge.findAccountForUnboundServer(advertisedCapabilities(ALPHA_AUTH)));
-    }
-
-    @Test
-    public void serverListShowsTheDefaultAccountAsSuch() {
-        Accounts accounts = new Accounts();
-        accounts.bridge.setDefaultAccountId(accounts.beta);
-
-        SessionBridge.AutomaticAccount automatic = accounts.bridge.peekAccountForUnboundServer(null);
-
-        Assert.assertEquals(accounts.beta, automatic.account.getId());
-        Assert.assertTrue(automatic.isDefault);
-    }
-
-    @Test
-    public void serverListFollowsANewDefaultAccountRightAway() {
-        Accounts accounts = new Accounts();
-        ServerCapabilities capabilities = advertisedCapabilities(BETA_AUTH);
-        Assert.assertFalse(accounts.bridge.peekAccountForUnboundServer(capabilities).isDefault);
-
-        accounts.bridge.setDefaultAccountId(accounts.beta);
-
-        Assert.assertTrue(accounts.bridge.peekAccountForUnboundServer(capabilities).isDefault);
-    }
-
-    @Test
-    public void serverAdvertisingAnotherPathOnAProvidersHostAcceptsItsAccounts() {
-        // As a server whose fallback names Drasl's account address while the provider uses its authlib-injector one.
-        InMemoryProviderDao providerDao = new InMemoryProviderDao();
-        providerDao.create(provider("Alpha", ALPHA_AUTH));
-        providerDao.create(provider("Drasl", "https://drasl.example/authlib-injector/authserver"));
-        InMemoryAccountDao accountDao = new InMemoryAccountDao();
-        accountDao.create(account("Alpha", UUID.randomUUID()));
-        long drasl = accountDao.create(account("Drasl", UUID.randomUUID()));
-        SessionBridge bridge = new SessionBridge(null, providerDao, accountDao, null, launcherSession("token"));
-
-        Assert.assertEquals(
-            drasl,
-            bridge.findAccountForUnboundServer(advertisedCapabilities("https://drasl.example/account")));
-    }
-
-    @Test
-    public void modernPingSelectsTheExactIssuerEvenWhenTheAuthUrlIsSharedOrMissing() {
-        InMemoryProviderDao providers = new InMemoryProviderDao();
-        InMemoryAccountDao accounts = new InMemoryAccountDao();
-        ClientProvider upper = provider("Upper", ALPHA_AUTH);
-        upper.setSessionServerUrl("https://alpha.example/Studio/session");
-        ClientProvider lower = provider("Lower", ALPHA_AUTH);
-        lower.setSessionServerUrl("https://alpha.example/studio/session");
-        providers.create(upper);
-        providers.create(lower);
-        long expected = accounts.create(account("Upper", UUID.randomUUID()));
-        long other = accounts.create(account("Lower", UUID.randomUUID()));
-        SessionBridge bridge = new SessionBridge(null, providers, accounts, null, launcherSession("token"));
-        bridge.setDefaultAccountId(other);
-        for (String auth : new String[] { null, ALPHA_AUTH }) {
-            JsonObject payload = new JsonObject();
-            JsonArray descriptors = new JsonArray();
-            descriptors.add(advertised(auth, "https://ALPHA.example/Studio/session/", null));
-            payload.add("acceptedProviderDescriptors", descriptors);
-            JsonArray urls = new JsonArray();
-            if (auth != null) urls.add(new JsonPrimitive(auth));
-            payload.add("acceptedAuthServerUrls", urls);
-            ServerCapabilities caps = ServerCapabilities.fromPayload(payload, 1L);
-            Assert.assertEquals(expected, bridge.findAccountForUnboundServer(caps));
-            Assert.assertEquals(other, bridge.chooseAccount(other, caps).accountId);
-        }
+        Assert.assertNull(accounts.bridge.singleplayerDefault());
+        accounts.bridge.setDefaultAccountId(Long.MAX_VALUE);
+        Assert.assertNull(accounts.bridge.singleplayerDefault());
     }
 
     @Test

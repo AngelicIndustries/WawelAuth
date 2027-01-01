@@ -35,9 +35,9 @@ public class ServerTooltipTest {
     public void serverTextCannotInjectExtraLinesAndDetailsStayOptional() {
         UUID id = UUID.randomUUID();
         String name = "A\nB§4";
-        Assert.assertEquals("§fA B 4", ServerTooltipText.head(name, id, null, false));
+        Assert.assertEquals("§fA B 4", ServerTooltipText.head(name, id, false));
         Assert.assertTrue(
-            ServerTooltipText.head(name, id, null, true)
+            ServerTooltipText.head(name, id, true)
                 .contains(id.toString()));
         ServerTooltip tooltip = new ServerTooltip(
             ping("'acceptedAuthServerUrls':['" + AUTH + "']"),
@@ -48,7 +48,6 @@ public class ServerTooltipTest {
                 tooltip,
                 name,
                 id,
-                null,
                 null,
                 false,
                 false,

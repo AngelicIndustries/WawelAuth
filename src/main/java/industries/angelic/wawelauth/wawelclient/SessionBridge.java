@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -35,7 +34,6 @@ import com.mojang.authlib.properties.Property;
 
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.picker.AcceptedAccounts;
-import industries.angelic.wawelauth.client.picker.AccountChoice;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorMinecraft;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -72,11 +70,7 @@ public class SessionBridge {
     private volatile ClientProvider activeProvider;
     private volatile String lastActivationError;
     private volatile long defaultAccountId = -1L;
-    /** The automatic account per server, for the server list, which asks every frame. */
-    private final Map<ServerCapabilities, AutomaticChoice> automaticChoices = Collections
-        .synchronizedMap(new WeakHashMap<>());
-    private volatile AutomaticChoice automaticChoiceWithoutCapabilities;
-    private static final long AUTOMATIC_CHOICE_TTL_NANOS = 5_000_000_000L;
+    private static final long SERVER_TRUST_TTL_NANOS = 5_000_000_000L;
     /** The providers per server entry, for player faces in the server list, which ask every frame. */
     private final Map<ServerData, ServerTrust> serverTrust = Collections.synchronizedMap(new WeakHashMap<>());
     private volatile List<ClientProvider> trustedProviders = Collections.emptyList();
@@ -262,154 +256,45 @@ public class SessionBridge {
         setTrustedProviders(buildConnectionTrustedProviders(active, capabilities));
     }
 
-    /**
-     * The providers a connection to this server entry would trust, from its last ping: what joining it sets, with the
-     * account the entry is bound to or the one {@link #peekAccountForUnboundServer} picks. Empty when joining keeps
-     * the game's own session on a server without Wawel Auth, where the game finds skins itself.
-     */
+    /** Server list faces use the explicit binding and the last ping. */
     public List<ClientProvider> trustedProvidersForServer(ServerData server) {
         if (!(server instanceof IServerDataExt ext)) return Collections.emptyList();
         ServerCapabilities capabilities = ext.getWawelCapabilities();
         long accountId = ext.getWawelAccountId();
         long writes = accountDAO.writes();
-        long defaultId = this.defaultAccountId;
         long now = System.nanoTime();
         ServerTrust cached = serverTrust.get(server);
         if (cached != null && cached.capabilities == capabilities
             && cached.accountId == accountId
             && cached.writes == writes
-            && cached.defaultId == defaultId
-            && now - cached.readAtNanos < AUTOMATIC_CHOICE_TTL_NANOS) {
+            && now - cached.readAtNanos < SERVER_TRUST_TTL_NANOS) {
             return cached.providers;
         }
 
-        ClientAccount account = null;
-        if (accountId >= 0) {
-            account = accountDAO.findById(accountId);
-        } else {
-            AutomaticAccount automatic = peekAccountForUnboundServer(capabilities);
-            if (automatic != null) account = automatic.account;
-        }
+        ClientAccount account = accountId < 0 ? null : accountDAO.findById(accountId);
         ClientProvider provider = account == null ? null : providerDAO.findByName(account.getProviderName());
 
         boolean advertised = capabilities != null && capabilities.isWawelAuthAdvertised();
         List<ClientProvider> providers = provider == null && !advertised ? Collections.emptyList()
             : Collections.unmodifiableList(buildConnectionTrustedProviders(provider, capabilities));
-        serverTrust.put(server, new ServerTrust(capabilities, accountId, writes, defaultId, now, providers));
+        serverTrust.put(server, new ServerTrust(capabilities, accountId, writes, now, providers));
         return providers;
     }
 
-    /**
-     * Find a single local account matching server capabilities.
-     * Returns account id if exactly one matches, -1 otherwise.
-     */
-    public long findSingleMatchingAccountId(ServerCapabilities capabilities) {
-        return chooseAccount(-1L, capabilities, -1L).accountId;
+    public String launcherName() {
+        return originalSession.getUsername();
     }
 
-    /**
-     * Sets the account to join with on servers that have none bound, such as the one the game was started with.
-     * -1 for none.
-     */
+    /** Only singleplayer falls back to the imported launcher account. */
     public void setDefaultAccountId(long accountId) {
         this.defaultAccountId = accountId;
     }
 
-    /**
-     * The account for a server with none bound: the default account when the server accepts it or doesn't say what
-     * it accepts (a server without Wawel Auth), otherwise the only account the server accepts. -1 when there's none.
-     */
-    public long findAccountForUnboundServer(ServerCapabilities capabilities) {
-        return chooseAccount(-1L, capabilities).accountId;
-    }
-
-    /** The caller repairs deleted bindings first. This decision never changes a binding or session. */
-    public AccountChoice chooseAccount(long boundId, ServerCapabilities capabilities) {
-        return chooseAccount(boundId, capabilities, defaultAccountId);
-    }
-
-    private AccountChoice chooseAccount(long boundId, ServerCapabilities capabilities, long preferredId) {
-        AcceptedAccounts accepted = boundId >= 0 ? null : acceptedAccounts(capabilities);
-        AccountChoice.Candidate preferred = boundId >= 0 || preferredId < 0 ? null
-            : candidate(accountDAO.findById(preferredId), accepted);
-        return AccountChoice.resolve(
-            boundId,
-            accepted != null,
-            preferred,
-            () -> accountDAO.listAll()
-                .stream()
-                .map(account -> candidate(account, accepted))
-                .filter(Objects::nonNull));
-    }
-
-    private AccountChoice.Candidate candidate(ClientAccount account, AcceptedAccounts accepted) {
-        if (account == null) return null;
-        ClientProvider provider = providerDAO.findByName(account.getProviderName());
-        if (provider == null || (accepted != null && !accepts(accepted, provider))) return null;
-        return new AccountChoice.Candidate(account.getId(), account.getStatus() == AccountStatus.EXPIRED);
-    }
-
-    /** Whether any saved account is one the server says it accepts, including expired accounts. */
-    public boolean hasAcceptedAccount(ServerCapabilities capabilities) {
-        return chooseAccount(-1L, capabilities, -1L).source != AccountChoice.Source.NONE;
-    }
-
-    /**
-     * The account {@link #findAccountForUnboundServer} would join this server with, for showing it beforehand, or
-     * null. Read again after account changes and every few seconds, so it can be asked every frame.
-     */
-    public AutomaticAccount peekAccountForUnboundServer(ServerCapabilities capabilities) {
-        long writes = accountDAO.writes();
-        long defaultId = this.defaultAccountId;
-        long now = System.nanoTime();
-        AutomaticChoice cached = capabilities == null ? automaticChoiceWithoutCapabilities
-            : automaticChoices.get(capabilities);
-        if (cached != null && cached.writes == writes
-            && cached.defaultId == defaultId
-            && now - cached.readAtNanos < AUTOMATIC_CHOICE_TTL_NANOS) {
-            return cached.account;
-        }
-
-        AccountChoice result = chooseAccount(-1L, capabilities, defaultId);
-        long accountId = result.accountId;
-        ClientAccount account = accountId < 0 ? null : accountDAO.findById(accountId);
-        AutomaticAccount automatic = account == null ? null
-            : new AutomaticAccount(account, result.source == AccountChoice.Source.DEFAULT);
-        AutomaticChoice choice = new AutomaticChoice(writes, defaultId, now, automatic);
-        if (capabilities == null) {
-            automaticChoiceWithoutCapabilities = choice;
-        } else {
-            automaticChoices.put(capabilities, choice);
-        }
-        return automatic;
-    }
-
-    /** An account picked for a server that has none bound. */
-    public static final class AutomaticAccount {
-
-        public final ClientAccount account;
-        /** True when it's the default account, false when it's the only one the server accepts. */
-        public final boolean isDefault;
-
-        AutomaticAccount(ClientAccount account, boolean isDefault) {
-            this.account = account;
-            this.isDefault = isDefault;
-        }
-    }
-
-    private static final class AutomaticChoice {
-
-        final long writes;
-        final long defaultId;
-        final long readAtNanos;
-        final AutomaticAccount account;
-
-        AutomaticChoice(long writes, long defaultId, long readAtNanos, AutomaticAccount account) {
-            this.writes = writes;
-            this.defaultId = defaultId;
-            this.readAtNanos = readAtNanos;
-            this.account = account;
-        }
+    public ClientAccount singleplayerDefault() {
+        long id = defaultAccountId;
+        ClientAccount account = id < 0 ? null : accountDAO.findById(id);
+        return account == null || account.getStatus() == AccountStatus.EXPIRED
+            || providerDAO.findByName(account.getProviderName()) == null ? null : account;
     }
 
     private static final class ServerTrust {
@@ -417,36 +302,17 @@ public class SessionBridge {
         final ServerCapabilities capabilities;
         final long accountId;
         final long writes;
-        final long defaultId;
         final long readAtNanos;
         final List<ClientProvider> providers;
 
-        ServerTrust(ServerCapabilities capabilities, long accountId, long writes, long defaultId, long readAtNanos,
+        ServerTrust(ServerCapabilities capabilities, long accountId, long writes, long readAtNanos,
             List<ClientProvider> providers) {
             this.capabilities = capabilities;
             this.accountId = accountId;
             this.writes = writes;
-            this.defaultId = defaultId;
             this.readAtNanos = readAtNanos;
             this.providers = providers;
         }
-    }
-
-    private static AcceptedAccounts acceptedAccounts(ServerCapabilities capabilities) {
-        if (capabilities == null) return null;
-        List<String> authUrls = new ArrayList<>();
-        List<String> sessions = new ArrayList<>();
-        for (ServerCapabilities.AcceptedProviderDescriptor descriptor : capabilities.accountProviders()) {
-            String session = ProviderEndpoint.key(descriptor.getSessionServerUrl());
-            if (session != null) sessions.add(session);
-            else authUrls.add(descriptor.getAuthServerUrl());
-        }
-        AcceptedAccounts accepted = new AcceptedAccounts(
-            capabilities.getLocalAuthPublicKeyFingerprint(),
-            authUrls,
-            capabilities.getAcceptedProviderNames(),
-            sessions);
-        return accepted.known() ? accepted : null;
     }
 
     private static boolean accepts(AcceptedAccounts accepted, ClientProvider provider) {

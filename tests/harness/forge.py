@@ -303,7 +303,7 @@ class Client:
 
         reply = wait(lambda: receipt(read(self.log), self.counter), "receipt for " + action,
                      self.process, 90 if action.startswith(("open ", "proxyissuer ")) or action == "signin" else 20)
-        queries = {"loginreply", "observe", "status", "pick", "markers", "equipment", "source", "team", "skin", "face", "score", "signinstate", "providerstate", "disconnect"}
+        queries = {"loginreply", "observe", "status", "pick", "saved", "markers", "equipment", "source", "team", "skin", "face", "score", "signinstate", "providerstate", "disconnect"}
         party_query = action in {"party team", "party members", "party invites", "party rows"}
         require(action.split()[0] in queries or party_query or reply == "ok", "unexpected receipt")
         return reply
@@ -538,16 +538,29 @@ def registration_screen(c, server, policy):
 def finish_login(c, server):
     c.action("fillpassword")
     c.append("key 28")
-    wait(lambda: c.action("signinstate") == "bound", "picker after login", c.process, 20)
-    require(not admitted(read(server.log), "WaAlpha"), "login resumed before confirmation")
+    wait(lambda: admitted(read(server.log), "WaAlpha"), "automatic join after login", server.process, 20)
     identity = server.identity("WaAlpha")
-    require(c.action("pick") == identity, "wrong saved profile")
+    require(c.action("saved") == identity, "wrong saved profile")
     c.expect("WaAlpha", 0, identity)
     c.action("leave")
     wait(lambda: "WaAlpha left the game" in read(server.log), "logout", server.process)
     require(sum(admitted(line, "WaAlpha") for line in read(server.log).splitlines()) == 1,
-            "expected one admission after confirmation")
-    print("Verified vanilla login, binding and a single confirmed join")
+            "expected one admission after login")
+    print("Verified login, binding and exactly one join without a second click")
+    for expected in (2, 3):
+        before = len(read(server.log))
+        if expected == 2:
+            c.action("promptagain")
+            require(c.action("pick") == identity, "wrong profile after clearing the binding")
+        else:
+            c.action("join")  # Reload the saved entry and use ordinary Join Server.
+        wait(lambda: admitted(read(server.log)[before:], "WaAlpha"), "rejoin", server.process, 20)
+        c.expect("WaAlpha", 0, identity)
+        c.action("leave")
+        wait(lambda: "WaAlpha left the game" in read(server.log)[before:], "logout", server.process)
+        require(sum(admitted(line, "WaAlpha") for line in read(server.log).splitlines()) == expected,
+                "unexpected number of admissions")
+    print("Verified row selection resumes immediately and the next join uses the saved identity")
 
 
 def provider_screen(c, server):

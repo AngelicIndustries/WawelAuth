@@ -102,8 +102,12 @@ def replay(ui):
         saved = (game / "servers.dat").read_bytes()
         require((b"wawelPluginForms" in saved) == (mode is not None) and (mode is None or mode in saved),
                 "unexpected plugin setting")
-    ui.pick_join()
+    ui.x("key", "Escape")
+    ui.join_prompt(0, 0)
+    ui.shot("choose-launcher")
+    ui.pick_row(0)
     joined(1)
+    require(b"wawelLauncher" in (game / "servers.dat").read_bytes(), "launcher selection not saved")
     say("<player> " + login)
     require(not bounds(), "opened from a prefixed message")
     say(register)

@@ -23,6 +23,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import industries.angelic.wawelauth.client.gui.PickerPopup;
 import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
@@ -36,6 +37,8 @@ import net.minecraftforge.fml.common.Mod;
 public final class PickerScreen extends AccountPickerScreen {
     private final ServerData server;
     private final Runnable join;
+    private final String originalAddress;
+    private final AccountPicker.Target target;
     private ChatPolicy chat = ChatPolicy.UNKNOWN;
     private List<TrustedProvider> providers = List.of();
     private LocalProviderTrust local;
@@ -45,6 +48,14 @@ public final class PickerScreen extends AccountPickerScreen {
     private String storageError;
     private AccountPicker picker;
 
+    PickerScreen(Screen parent, ServerData server, Runnable resume) {
+        super(parent, Component.translatable("wawelauth.gui.server_picker.join_heading"));
+        this.server = server;
+        this.originalAddress = server.ip;
+        this.join = resume;
+        this.target = AccountPicker.Target.JOIN;
+    }
+
     private PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server) {
         this(parent, list, server, false);
     }
@@ -52,6 +63,8 @@ public final class PickerScreen extends AccountPickerScreen {
     PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server, boolean localShortcut) {
         super(parent, Component.translatable("wawelauth.gui.server_picker.heading"));
         this.localShortcut = localShortcut;
+        this.originalAddress = server.ip;
+        this.target = AccountPicker.Target.SERVER;
         this.server = server;
         this.join = () -> {
             // Keep the multiplayer screen's normal join path, including other mods' prompts.
@@ -142,17 +155,17 @@ public final class PickerScreen extends AccountPickerScreen {
             }, minecraft);
         }
         var selected = ClientAccounts.selected(server);
-        picker = ClientAccounts.picker(selected == null ? -1 : selected.id, providers);
+        picker = AccountSelection.picker(ClientAccounts.store(), target, ClientAccounts.bindingId(server), providers);
         var popup = new PickerPopup(picker, server.name, this::back,
             ClientAccounts.unavailable() ? null : () -> {
                 started = false;
                 storageError = null;
                 minecraft.setScreen(new ManagerScreen(this, selected));
             }, row -> choose(row, false), this::manage);
-        popup.automatic(minecraft.getUser().getName() + "   (Launcher)", selected == null && !ClientAccounts.missing(server));
+        popup.launcher(minecraft.getUser().getName());
         updateFooter(popup, selected != null);
-        popup.join(join, server.isLan());
-        if (!server.isLan()) {
+        if (target == AccountPicker.Target.SERVER) popup.join(join, server.isLan());
+        if (!server.isLan() && parent instanceof JoinMultiplayerScreen) {
             popup.dialog("wawelauth.gui.server_picker.server_proxy", this::proxy);
             popup.assistance(() -> "wawelauth.gui.server_login." + PluginControls.mode(server).id, this::cyclePlugin);
         }
@@ -221,23 +234,40 @@ public final class PickerScreen extends AccountPickerScreen {
     }
 
     void loginFinished(long id) {
-        signedIn(AccountSelection.row(ClientAccounts.store().manager.getAccount(id), null));
-    }
-
-    void signedIn(AccountPicker.Row row) {
-        choose(row, true);
+        choose(AccountSelection.row(ClientAccounts.store().manager.getAccount(id), null), true);
     }
 
     private void choose(AccountPicker.Row row, boolean login) {
-        var current = ClientAccounts.selected(server);
-        var account = row == null ? null : ClientAccounts.choose(picker, row, current == null ? -1 : current.id, login);
-        if (account == null && (login || row != null)) {
-            storageError = "Account changed. Select it again.";
-        } else {
-            ClientAccounts.select(server, account);
-            if (!server.isLan()) ((JoinMultiplayerScreen) parent).getServers().save();
-            storageError = null;
+        if (!picker.isOpen()) return;
+        if (!originalAddress.equals(server.ip)) {
+            back();
+            return;
         }
+        long current = ClientAccounts.bindingId(server);
+        var store = ClientAccounts.store();
+        var account = row == null ? null : AccountSelection.choose(store, picker, row, current, login);
+        boolean launcher = row == null && !login && picker.select(null, null, current, false).saves();
+        if (account == null && !launcher) {
+            reloadChanged();
+            return;
+        }
+        ((ServerBinding.Entry) server).wawelauth$setBinding(ServerBinding.of(server, account));
+        if (!server.isLan() && parent instanceof JoinMultiplayerScreen screen) screen.getServers().save();
+        storageError = null;
+        if (target == AccountPicker.Target.JOIN) {
+            var live = row == null ? null : AccountSelection.row(store.manager.getAccount(row.id), null);
+            picker.resumeJoin(live, ClientAccounts.bindingId(server), this::reloadChanged, join);
+            return;
+        }
+        refreshPicker();
+    }
+
+    private void reloadChanged() {
+        storageError = "Account changed. Select it again.";
+        refreshPicker();
+    }
+
+    private void refreshPicker() {
         if (minecraft.screen == this) rebuildWidgets();
         else minecraft.setScreen(this);
     }

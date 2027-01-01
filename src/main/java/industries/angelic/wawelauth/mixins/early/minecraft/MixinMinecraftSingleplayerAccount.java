@@ -14,7 +14,6 @@ import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 
 @Mixin(Minecraft.class)
@@ -31,26 +30,13 @@ public class MixinMinecraftSingleplayerAccount {
         // A world created just now gets the account picked for it, in the folder it really launches in.
         File worldDirectory = LegacyWorldAccounts.worldDirectory(folderName);
         NewWorldAccount.bindIfCreating(worldDirectory, client.getAccountManager());
-        ClientAccount account = WorldAuthSettings.account(worldDirectory, client.getAccountManager());
-        if (account == null) {
-            account = LegacyWorldAccounts.oldDefaultAccount(worldDirectory, client.getAccountManager());
-        }
-        if (account == null) {
-            // Without a chosen account, play as the account the launcher started the game with, as on servers.
-            long automatic = client.getSessionBridge()
-                .findAccountForUnboundServer(null);
-            if (automatic < 0) {
-                client.getSessionBridge()
-                    .clearActiveAccount();
-                return;
-            }
+        LegacyWorldAccounts.WorldAccount selected = LegacyWorldAccounts.resolveAccount(worldDirectory, client);
+        if (selected == null) {
             client.getSessionBridge()
-                .activateAccount(automatic);
-            WawelAuth.debug(
-                "Prepared automatic singleplayer account " + automatic + " before launching world '" + worldName + "'");
+                .clearActiveAccount();
             return;
         }
-
+        ClientAccount account = selected.account;
         client.getSessionBridge()
             .activateAccount(account.getId());
         WawelAuth.debug(

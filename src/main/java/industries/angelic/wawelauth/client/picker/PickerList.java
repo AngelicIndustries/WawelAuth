@@ -44,7 +44,7 @@ public final class PickerList {
         return index - offset - picker.rows.size();
     }
 
-    /** The optional leading row clears the binding. Sign-in actions follow the accounts. */
+    /** The optional leading row selects Launcher or clears a world override. Sign-in actions follow the accounts. */
     public AccountPicker.Row row(int index) {
         if (index < 0 || index >= size()) throw new IndexOutOfBoundsException();
         if (index < offset || signInIndex(index) >= 0) return null;

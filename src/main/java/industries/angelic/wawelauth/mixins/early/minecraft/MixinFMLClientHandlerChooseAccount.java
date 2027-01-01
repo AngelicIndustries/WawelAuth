@@ -10,16 +10,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import cpw.mods.fml.client.FMLClientHandler;
 import industries.angelic.wawelauth.client.gui.AccountNavigator;
-import industries.angelic.wawelauth.client.picker.AccountChoice;
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 
-/**
- * Joining a server with no account bound and none to pick automatically, though the player has accounts it accepts,
- * asks for one first, instead of joining with the game's own session. Every join from the server list, Direct Connect
- * and LAN worlds comes through here.
- */
+/** Ask once before starting a saved server, Direct Connect or LAN join. */
 @Mixin(value = FMLClientHandler.class, remap = false)
 public class MixinFMLClientHandlerChooseAccount {
 
@@ -30,11 +26,8 @@ public class MixinFMLClientHandlerChooseAccount {
             return;
         }
         ServerBindingPersistence.clearMissingBinding(serverData, client.getAccountManager());
-        AccountChoice choice = client.getSessionBridge()
-            .chooseAccount(ext.getWawelAccountId(), ext.getWawelCapabilities());
-        if (choice.source != AccountChoice.Source.ASK) {
-            return;
-        }
+        if (AccountPicker.isBound(ext.getWawelAccountId())
+            && !ServerBindingPersistence.isRetargetedServerEntry(serverData)) return;
         ci.cancel();
         AccountNavigator.openForJoin(parent, serverData);
     }

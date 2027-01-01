@@ -20,6 +20,7 @@ import net.minecraft.client.multiplayer.ServerList;
 
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -648,8 +649,9 @@ public final class ServerBindingPersistence {
     }
 
     private static boolean hasTrackedBinding(IServerDataExt ext) {
-        return ext != null && (ext.getWawelAccountId() >= 0 || normalize(ext.getWawelProviderName()) != null
-            || normalize(ext.getWawelLocalAuthFingerprint()) != null);
+        return ext != null
+            && (AccountPicker.isBound(ext.getWawelAccountId()) || normalize(ext.getWawelProviderName()) != null
+                || normalize(ext.getWawelLocalAuthFingerprint()) != null);
     }
 
     private static boolean isLegacyRetargetedLocalEntry(ServerData serverData, WawelClient client) {

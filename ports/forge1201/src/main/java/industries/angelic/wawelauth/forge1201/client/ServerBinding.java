@@ -1,5 +1,6 @@
 package industries.angelic.wawelauth.forge1201.client;
 
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
 import net.minecraft.client.multiplayer.ServerData;
@@ -13,24 +14,41 @@ public record ServerBinding(long id, String address, String profile, String issu
     }
 
     static ServerBinding of(ServerData server, AccountSelection choice) {
+        if (choice == null) return launcher(server.ip);
         return new ServerBinding(choice.id, server.ip, choice.profile.toString(), choice.provider.issuer(),
             choice.provider.auth());
     }
 
+    static ServerBinding launcher(String address) {
+        return new ServerBinding(AccountPicker.LAUNCHER, address, "", "", "");
+    }
+
+    boolean isLauncher(String currentAddress) {
+        return id == AccountPicker.LAUNCHER && address.equals(currentAddress);
+    }
+
     AccountSelection resolve(AccountStore store, ServerData server) {
+        if (id < 0) return null;
         return AccountSelection.restore(store, id, server.ip, address, profile, issuer, auth);
     }
 
     public void write(CompoundTag tag) {
-        tag.putLong("wawelAccountId", id);
         tag.putString("wawelOriginalServerIp", address);
+        if (id == AccountPicker.LAUNCHER) {
+            tag.putBoolean("wawelLauncher", true);
+            return;
+        }
+        tag.putLong("wawelAccountId", id);
         tag.putString("wawelProfile", profile);
         tag.putString("wawelIssuer", issuer);
         tag.putString("wawelAuthUrl", auth);
     }
 
     public static ServerBinding read(CompoundTag tag) {
-        if (!tag.contains("wawelAccountId")) return null;
+        if (!tag.contains("wawelAccountId")) {
+            return tag.getBoolean("wawelLauncher") ? launcher(tag.getString("wawelOriginalServerIp")) : null;
+        }
+        if (tag.getLong("wawelAccountId") < 0) return null;
         return new ServerBinding(tag.getLong("wawelAccountId"), tag.getString("wawelOriginalServerIp"),
             tag.getString("wawelProfile"), tag.getString("wawelIssuer"), tag.getString("wawelAuthUrl"));
     }

@@ -25,20 +25,16 @@ public final class ServerTooltipText {
 
     private ServerTooltipText() {}
 
-    public static String head(String name, UUID id, String automatic, boolean shift) {
+    public static String head(String name, UUID id, boolean shift) {
         List<String> lines = new ArrayList<>();
         lines.add(WHITE + clean(name));
-        if (automatic != null) {
-            lines.add(GRAY + automatic);
-            lines.add(GRAY + tr(PREFIX + "choose_account"));
-        }
         if (shift && id != null) lines.add(GRAY + id.toString());
-        if (shift && automatic == null) lines.add("§c" + tr(PREFIX + "unselect_account"));
+        if (shift) lines.add("§c" + tr(PREFIX + "unselect_account"));
         return String.join("\n", lines);
     }
 
-    public static String format(ServerTooltip server, String name, UUID profile, AccountStatus status, String automatic,
-        boolean checking, boolean localShortcut, boolean shift, Fit font, int width, int height) {
+    public static String format(ServerTooltip server, String name, UUID profile, AccountStatus status, boolean checking,
+        boolean localShortcut, boolean shift, Fit font, int width, int height) {
         List<String> lines = new ArrayList<>();
         String local = ITALIC + tr(PREFIX + "local");
         lines.add(WHITE + WawelCore.NAME);
@@ -54,7 +50,6 @@ public final class ServerTooltipText {
             }
             String square = status == null ? "" : statusColorCode(status) + "\u25a0 ";
             lines.add(square + WHITE + clean(name) + provider);
-            if (automatic != null) lines.add(GRAY + automatic);
             if (shift && profile != null) lines.add(GRAY + tr(PREFIX + "uuid", profile.toString()));
             if (shift && server.accountRoot != null) {
                 lines.add(GRAY + tr("wawelauth.gui.common.api_root_label") + WHITE + clean(server.accountRoot));

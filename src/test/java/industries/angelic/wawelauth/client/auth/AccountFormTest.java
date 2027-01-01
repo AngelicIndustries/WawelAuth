@@ -20,7 +20,6 @@ import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Effect;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Target;
-import industries.angelic.wawelauth.client.picker.PickerList;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
@@ -177,15 +176,19 @@ public class AccountFormTest implements LoginFlow.View, LoginFlow.Service {
     }
 
     @Test
-    public void promptBindsThenExplicitPickerConfirmationResumesExactlyOnce() {
+    public void promptResumesPendingJoinExactlyOnceAfterSave() {
         methods.add(LoginMethod.PASSWORD);
         Row account = new Row(34, "Alpha", "Alpha", new UUID(0, 34), "Player", AccountStatus.VALID);
         AccountPicker loginPicker = new AccountPicker(Target.JOIN, -1, Collections.emptyList());
-        List<AccountPicker> reopened = new ArrayList<>();
+        Runnable unexpected = () -> Assert.fail("Unexpected transition");
         LoginFlow flow = new LoginFlow("Alpha", this, ui::add, this, id -> {
             Assert.assertEquals(account.id, id.longValue());
-            Assert.assertEquals(Effect.SAVE_AND_SHOW_BOUND, loginPicker.select(account, account, -1, true));
-            reopened.add(new AccountPicker(loginPicker.target, id, Collections.singletonList(account)));
+            Assert.assertEquals(Effect.SAVE_AND_JOIN, loginPicker.select(account, account, -1, true));
+            loginPicker.cancel(); // Closing the old screen is part of the transition.
+            loginPicker.resumeJoin(account, id, unexpected, () -> {
+                signedIn.add(id);
+                loginPicker.resumeJoin(account, id, unexpected, unexpected);
+            });
         });
         LoginFlow.Input answer = requestInput(flow);
         answer.submit(" blue ");
@@ -193,26 +196,11 @@ public class AccountFormTest implements LoginFlow.View, LoginFlow.Service {
         attempt.checked.complete(LoginStep.ready(attempt::save));
         drain();
         Assert.assertNull(field);
-        Assert.assertTrue(reopened.isEmpty());
+        Assert.assertTrue(signedIn.isEmpty());
         attempt.saved.complete(account.id);
         drain();
         Assert.assertEquals(1, attempt.saves);
-        Assert.assertEquals(1, reopened.size());
-        AccountPicker picker = reopened.get(0);
-        Runnable unexpected = () -> Assert.fail("Unexpected transition");
         loginPicker.resumeJoin(account, account.id, unexpected, unexpected);
-        picker.resumeJoin(account, account.id, unexpected, unexpected);
-        PickerList list = new PickerList(picker);
-        Row selected = list.row(list.focus());
-        Assert.assertEquals(Effect.SAVE_AND_JOIN, picker.select(selected, account, account.id, false));
-        Assert.assertEquals(Effect.IGNORE, picker.select(selected, account, account.id, false));
-        Runnable transition = () -> picker.resumeJoin(account, account.id, unexpected, () -> {
-            signedIn.add(account.id);
-            picker.resumeJoin(account, account.id, unexpected, unexpected);
-        });
-        picker.cancel(); // Closing the old screen is part of the transition.
-        transition.run();
-        transition.run();
         Assert.assertEquals(Collections.singletonList(account.id), signedIn);
     }
 

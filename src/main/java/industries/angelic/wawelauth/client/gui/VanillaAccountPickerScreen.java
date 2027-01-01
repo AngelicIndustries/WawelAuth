@@ -38,6 +38,10 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
             row -> target.select(row, false, this::close, this::leave),
             row -> leave(() -> AccountNavigator.openForProvider(row.provider, row.id)));
         if (world) popup.automatic(target.automaticLabel(), target.picker.selectedId < 0);
+        else popup.launcher(
+            WawelClient.instance()
+                .getSessionBridge()
+                .launcherName());
         if (target.worldDirectory != null) popup
             .dialog(LanAccessPopup.KEY + "button", () -> AccountNavigator.openDialog(target, PickerTarget.Dialog.LAN));
         if (target.server != null) popup.dialog(

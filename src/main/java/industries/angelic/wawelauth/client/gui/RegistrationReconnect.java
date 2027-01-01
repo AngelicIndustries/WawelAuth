@@ -12,7 +12,7 @@ import net.minecraft.util.Session;
 import industries.angelic.wawelauth.client.auth.LoginPlugin;
 import industries.angelic.wawelauth.client.auth.PluginAction;
 import industries.angelic.wawelauth.client.auth.PluginPrompts;
-import industries.angelic.wawelauth.client.picker.AccountChoice;
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -50,17 +50,14 @@ final class RegistrationReconnect {
         ClientAccount active = client == null ? null
             : client.getSessionBridge()
                 .getActiveAccount();
-        return active == null ? -1 : active.getId();
+        return active == null ? AccountPicker.LAUNCHER : active.getId();
     }
 
     boolean canReconnect(Minecraft mc) {
         WawelClient client = WawelClient.instance();
         if (client == null || !(server instanceof IServerDataExt ext) || !sameIdentity(mc.getSession())) return false;
-        AccountChoice next = client.getSessionBridge()
-            .chooseAccount(ext.getWawelAccountId(), ext.getWawelCapabilities());
-        return next.source != AccountChoice.Source.ASK && account == next.accountId
-            && (account < 0 || client.getAccountManager()
-                .getAccount(account) != null);
+        return account == ext.getWawelAccountId() && (account < 0 || client.getAccountManager()
+            .getAccount(account) != null);
     }
 
     private boolean sameIdentity(Session session) {

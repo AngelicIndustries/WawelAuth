@@ -71,7 +71,7 @@ Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this 
 
 Open **Config** in the account manager menu or under **Mods → Wawel Auth**. Debug logging and provider rules apply on Save. Switching the shared account folder takes effect on restart and leaves existing accounts in place. Provider rules accept one case-insensitive regular expression per line, matched against provider names and API URLs.
 
-The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Browsing in the manager leaves the server choice alone.
+On the first join, choose an account or sign in. WA remembers your choice in that instance’s `servers.dat` and connects immediately. **Launcher** uses the current launcher session on each join. Cancel leaves the entry unchanged. Clearing a binding or losing access to a saved identity brings the picker back on the next join. Opening the picker from the castle lets you change the choice without connecting.
 
 In **Select World**, click the face at the right of a world to choose a saved account. **Create World** has the same control at the top right. Choose **Launcher** or Shift-click the face to clear the choice. The world keeps the provider, UUID and name in `wawelauth/world.json`. Inventories follow the player UUID. If the account is missing, the world opens with the launcher and keeps the saved choice.
 
@@ -200,7 +200,7 @@ Pass `--proxies` separately to test the two proxy editors, a game join and a ref
 
 Pass `--manager` to exercise the manager in a disposable instance. This checks both ways in from multiplayer, the signed skin and cape, cape visibility, offline account removal and cancellation, and the full custom provider lifecycle. Browsing must preserve the server selection without joining.
 
-Pass `--accounts` for a separate three-launch replay. It checks direct rejoin after expiry, clearing the binding with Launcher and choosing the existing account in a second game directory. Both directories share a disposable OS data directory.
+Pass `--accounts` for a separate three-launch replay. It checks direct rejoin after expiry, selecting Launcher explicitly and choosing the existing account in a second game directory. Both directories share a disposable OS data directory.
 
 Pass `--collisions` to launch two clients on separate private displays. Both providers issue `WaAlpha` with distinct UUIDs. The replay checks each player’s view of the other’s skin, cape, tab face and chat name, then reconnects `WaAlpha_2` alone. This mode uses optional secure profiles so both synthetic accounts can send chat.
 
@@ -234,7 +234,7 @@ Use `--restart` to check both identities across launches. Pick each account, joi
 
 Use the dedicated server command above with `tests/harness/forge1201_live.py` and add `--game` pointing to a **new, nonexistent** game directory in a Forge 47.4.29 instance. Start the game from the launcher once the server prints its address. The fixture exposes only loopback listeners and also contacts Microsoft's session server for launcher joins. It uses secure chat and vanilla's default IP forwarding setting.
 
-1. Join the saved server with a Microsoft launcher profile and send `wa-before`.
+1. Join the saved server with a Microsoft launcher profile, choose **Launcher** if prompted and send `wa-before`.
 2. Disconnect. In the WA picker, choose **Sign in to Second**. The disposable test identity is `WaBeta` with the fixture password `synthetic`. Join and check for an orange skin and blue cape.
 3. Disconnect, select **Launcher**, join again and send `wa-after`.
 

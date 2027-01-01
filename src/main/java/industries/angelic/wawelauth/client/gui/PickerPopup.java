@@ -89,6 +89,10 @@ public final class PickerPopup extends PopupView {
         this.manage = manage;
     }
 
+    public void launcher(String name) {
+        automatic(tr(SERVER + "launcher", name), picker.selectedId == AccountPicker.LAUNCHER);
+    }
+
     public void automatic(String label, boolean selected) {
         automatic = label;
         automaticSelected = selected;

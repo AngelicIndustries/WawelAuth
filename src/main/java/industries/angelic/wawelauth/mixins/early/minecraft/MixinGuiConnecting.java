@@ -50,17 +50,11 @@ public class MixinGuiConnecting {
             WawelAuth.LOG.warn("Cleared stale account binding {} for server '{}'", boundId, serverData.serverIP);
             return;
         }
-        long accountId = bridge.chooseAccount(boundId, capabilities).accountId;
-        if (accountId < 0) {
+        if (boundId < 0) {
             bridge.clearActiveAccount();
-            WawelAuth.debug("No bound/auto-selected WawelAuth account for server, restored original session");
             return;
         }
-        bridge.activateAccount(accountId);
+        bridge.activateAccount(boundId);
         bridge.applyServerCapabilities(capabilities);
-        if (boundId < 0) {
-            WawelAuth.debug(
-                "Auto-selected account " + accountId + " for server " + serverData.serverIP + " (non-persistent)");
-        }
     }
 }

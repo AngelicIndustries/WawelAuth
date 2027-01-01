@@ -17,7 +17,7 @@ public interface IServerDataExt {
     void setWawelServerLogin(ServerLoginBinding binding);
 
     /**
-     * Row ID of the selected WawelAuth account, or -1 if none.
+     * Stored account ID, AccountPicker.LAUNCHER for the game session, or AccountPicker.UNBOUND.
      */
     long getWawelAccountId();
 

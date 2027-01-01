@@ -29,11 +29,11 @@ import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
 import industries.angelic.wawelauth.client.gui.ServerBadge;
 import industries.angelic.wawelauth.client.gui.ServerTooltipText;
 import industries.angelic.wawelauth.client.gui.StatusColors;
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.ServerTooltip;
-import industries.angelic.wawelauth.wawelclient.SessionBridge;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -57,7 +57,6 @@ public class MixinServerListEntryNormal {
 
     @Unique
     private final ServerBadge wawelauth$badge = new ServerBadge();
-    private static final float AUTOMATIC_ACCOUNT_HEAD_ALPHA = 0.55F;
 
     private static final ResourceLocation ICON_AUTHED = new ResourceLocation("wawelauth", "textures/authed.png");
     private static final ResourceLocation ICON_UNAUTHED = new ResourceLocation("wawelauth", "textures/unauthed.png");
@@ -85,21 +84,11 @@ public class MixinServerListEntryNormal {
         boolean wawelAuthLoading = field_148301_e.field_78841_f
             && (ping == -2L || (ping == -1L && "Pinging...".equals(field_148301_e.serverMOTD)));
         boolean wawelAuthAdvertised = caps != null && caps.getUpdatedAtMs() > 0L && caps.isWawelAuthAdvertised();
-        // Without a bound account, show the one joining would pick, faded, so it's never a surprise.
-        SessionBridge.AutomaticAccount automaticAccount = null;
         if (accountId >= 0 && client != null) {
             selectedAccount = client.getAccountManager()
                 .getAccount(accountId);
             selectedStatus = client.getAccountManager()
                 .getAccountStatus(accountId);
-        } else if (client != null) {
-            automaticAccount = client.getSessionBridge()
-                .peekAccountForUnboundServer(caps);
-            if (automaticAccount != null) {
-                selectedAccount = automaticAccount.account;
-                selectedStatus = client.getAccountManager()
-                    .getAccountStatus(selectedAccount.getId());
-            }
         }
 
         int headX = wawelauth$badge.headX, headY = wawelauth$badge.headY;
@@ -151,9 +140,8 @@ public class MixinServerListEntryNormal {
                 headY,
                 selectedAccount,
                 normalizeTooltipValue(ext.getWawelProviderName()),
-                client,
-                automaticAccount != null ? AUTOMATIC_ACCOUNT_HEAD_ALPHA : 1.0F);
-            if (shiftDown && headHovering && automaticAccount == null) {
+                client);
+            if (shiftDown && headHovering) {
                 Gui.drawRect(headX, headY, headX + ServerBadge.HEAD, headY + ServerBadge.HEAD, 0x55FF0000);
             }
         }
@@ -163,7 +151,6 @@ public class MixinServerListEntryNormal {
                 ServerTooltipText.head(
                     resolveAccountDisplayName(selectedAccount, selectedAccount.getId()),
                     selectedAccount.getProfileUuid(),
-                    automaticAccount == null ? null : automaticReason(automaticAccount),
                     shiftDown));
             return;
         }
@@ -188,6 +175,10 @@ public class MixinServerListEntryNormal {
 
         String name = selectedAccount == null ? null
             : resolveAccountDisplayName(selectedAccount, selectedAccount.getId());
+        if (accountId == AccountPicker.LAUNCHER && client != null) name = GuiText.tr(
+            "wawelauth.gui.server_picker.launcher",
+            client.getSessionBridge()
+                .launcherName());
         java.util.UUID profile = selectedAccount == null ? null : selectedAccount.getProfileUuid();
         if (profile != null && field_148303_c instanceof IServerTooltipFaceHost) {
             ((IServerTooltipFaceHost) field_148303_c).wawelauth$setServerTooltipFace(name, profile, provider);
@@ -200,7 +191,6 @@ public class MixinServerListEntryNormal {
                 name,
                 profile,
                 selectedStatus,
-                automaticAccount == null ? null : automaticReason(automaticAccount),
                 wawelAuthLoading,
                 localShortcut,
                 shiftDown,
@@ -261,14 +251,8 @@ public class MixinServerListEntryNormal {
         return GuiText.tr("wawelauth.gui.server_tooltip.account_fallback", Long.valueOf(accountId));
     }
 
-    private static String automaticReason(SessionBridge.AutomaticAccount automatic) {
-        return GuiText.tr(
-            automatic.isDefault ? "wawelauth.gui.server_tooltip.automatic_default"
-                : "wawelauth.gui.server_tooltip.automatic_only");
-    }
-
     private static void drawSelectedAccountHead(int x, int y, ClientAccount account, String fallbackProviderName,
-        WawelClient client, float alpha) {
+        WawelClient client) {
         ResourceLocation skin = resolveSelectedAccountSkin(account, fallbackProviderName, client);
 
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -280,7 +264,7 @@ public class MixinServerListEntryNormal {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
-            WawelFaceRendererClient.drawFace(skin, x, y, ServerBadge.HEAD, ServerBadge.HEAD, alpha);
+            WawelFaceRendererClient.drawFace(skin, x, y, ServerBadge.HEAD, ServerBadge.HEAD, 1.0F);
         } finally {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             GL11.glPopAttrib();

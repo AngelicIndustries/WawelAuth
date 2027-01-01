@@ -74,16 +74,11 @@ public final class ClientAccounts {
         return unavailable() ? List.of() : TrustedProvider.configured(store.registry);
     }
 
-    static AccountPicker picker(long selected, List<TrustedProvider> accepted) {
-        return AccountSelection.picker(store, selected, accepted);
-    }
-
-    static AccountSelection choose(AccountPicker picker, AccountPicker.Row row, long current, boolean login) {
-        return AccountSelection.choose(store, picker, row, current, login);
-    }
-
-    static void select(ServerData server, AccountSelection choice) {
-        ((ServerBinding.Entry) server).wawelauth$setBinding(choice == null ? null : ServerBinding.of(server, choice));
+    static long bindingId(ServerData server) {
+        var binding = ((ServerBinding.Entry) server).wawelauth$getBinding();
+        if (binding == null) return AccountPicker.UNBOUND;
+        if (binding.isLauncher(server.ip)) return AccountPicker.LAUNCHER;
+        return binding.resolve(store, server) == null ? AccountPicker.UNBOUND : binding.id();
     }
 
     static AccountSelection selected(ServerData server) {
@@ -98,24 +93,23 @@ public final class ClientAccounts {
 
     static boolean missing(ServerData server) {
         return server != null && ((ServerBinding.Entry) server).wawelauth$getBinding() != null
-            && selected(server) == null;
+            && !AccountPicker.isBound(bindingId(server));
     }
 
-    public static boolean confirmLauncher(Screen parent, Minecraft game, ServerAddress address, ServerData server,
+    public static boolean promptForAccount(Screen parent, Minecraft game, ServerAddress address, ServerData server,
                                            boolean quickPlay) {
-        if (!missing(server)) return false;
-        game.setScreen(new LauncherWarning(parent, () -> {
-            select(server, null);
-            if (!server.isLan() && parent instanceof net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen list)
-                list.getServers().save();
-            ConnectScreen.startConnecting(parent, game, address, server, quickPlay);
-        }));
+        if (server == null || AccountPicker.isBound(bindingId(server))) return false;
+        game.setScreen(new PickerScreen(parent, server,
+            () -> ConnectScreen.startConnecting(parent, game, address, server, quickPlay)));
         return true;
     }
 
     public static ClientAccount attach(AccountConnection connection, ServerData server) {
         var choice = selected(server);
-        if (choice == null && server != null && ((ServerBinding.Entry) server).wawelauth$getBinding() != null) throw new IllegalStateException("Account no longer available");
+        if (server != null && choice == null) {
+            var binding = ((ServerBinding.Entry) server).wawelauth$getBinding();
+            if (binding != null && !binding.isLauncher(server.ip)) throw new IllegalStateException("Account no longer available");
+        }
         var account = choice == null ? null : new ClientAccount(choice);
         connection.wawelauth$bind(account);
         return account;

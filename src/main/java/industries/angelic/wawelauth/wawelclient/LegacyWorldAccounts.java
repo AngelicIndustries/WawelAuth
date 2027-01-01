@@ -47,9 +47,9 @@ public final class LegacyWorldAccounts {
         if (client == null) return null;
         ClientAccount account = oldDefaultAccount(worldDirectory, client.getAccountManager());
         if (account != null) return new WorldAccount(account, AccountSource.DEFAULT);
-        SessionBridge.AutomaticAccount automatic = client.getSessionBridge()
-            .peekAccountForUnboundServer(null);
-        return automatic != null ? new WorldAccount(automatic.account, AccountSource.AUTOMATIC) : null;
+        ClientAccount automatic = client.getSessionBridge()
+            .singleplayerDefault();
+        return automatic != null ? new WorldAccount(automatic, AccountSource.AUTOMATIC) : null;
     }
 
     public static File worldDirectory(String folderName) {

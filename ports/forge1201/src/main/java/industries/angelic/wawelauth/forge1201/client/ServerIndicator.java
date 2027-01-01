@@ -99,15 +99,18 @@ public final class ServerIndicator {
             if (hovered && badge.head(mx, my)) {
                 if (shift) g.fill(badge.headX, badge.headY, badge.headX + ServerBadge.HEAD,
                     badge.headY + ServerBadge.HEAD, 0x55FF0000);
-                hover = new Hover(screen, ServerTooltipText.head(selected.name, selected.profile, null, shift), null);
+                hover = new Hover(screen, ServerTooltipText.head(selected.name, selected.profile, shift), null);
             } else if (hovered && badge.status(mx, my)) hover = new Hover(screen, StatusColors.getLabel(status), null);
         }
         if (!castle) return;
         String provider = selected == null ? null : selected.provider.name();
         if (tooltip == null || !tooltip.matches(caps, provider))
             tooltip = new ServerTooltip(caps, provider, store.registry.listProviders());
-        String label = ServerTooltipText.format(tooltip, selected == null ? null : selected.name,
-            selected == null ? null : selected.profile, status, null, caps == null, caps != null && caps.isLocalAuthSupported(),
+        String name = selected == null ? null : selected.name;
+        if (binding != null && binding.isLauncher(server.ip))
+            name = Component.translatable("wawelauth.gui.server_picker.launcher", mc.getUser().getName()).getString();
+        String label = ServerTooltipText.format(tooltip, name,
+            selected == null ? null : selected.profile, status, caps == null, caps != null && caps.isLocalAuthSupported(),
             shift, (text, width) -> mc.font.width(text) <= width ? text
                 : mc.font.plainSubstrByWidth(text, width - mc.font.width("...")) + "...",
             Math.max(60, mx - 22), screen.height);
@@ -121,7 +124,7 @@ public final class ServerIndicator {
         if (!server.ip.equals(address)) return false;
         if (Screen.hasShiftDown() && badge.head(x, y) && selected != null
             && binding == ((ServerBinding.Entry) server).wawelauth$getBinding()) {
-            ClientAccounts.select(server, null);
+            ((ServerBinding.Entry) server).wawelauth$setBinding(null);
             screen.getServers().save();
             return true;
         }

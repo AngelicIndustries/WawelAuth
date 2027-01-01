@@ -73,7 +73,8 @@ public final class AccountSelection {
         return new AccountPicker(target, selected, rows);
     }
 
-    public static AccountPicker picker(AccountStore store, long selected, List<TrustedProvider> accepted) {
+    public static AccountPicker picker(AccountStore store, AccountPicker.Target target, long selected,
+        List<TrustedProvider> accepted) {
         List<AccountPicker.Row> rows = new ArrayList<>();
         if (store != null) for (ClientAccount account : store.manager.listAccounts()) {
             if (account.getProfileUuid() == null || account.getProfileName() == null) continue;
@@ -84,14 +85,14 @@ public final class AccountSelection {
                 continue;
             rows.add(row(account, store.manager.getAccountStatus(account.getId())));
         }
-        return new AccountPicker(AccountPicker.Target.SERVER, selected, rows);
+        return new AccountPicker(target, selected, rows);
     }
 
     public static AccountSelection choose(AccountStore store, AccountPicker picker, AccountPicker.Row selected,
         long current, boolean fromLogin) {
         ClientAccount account = store.manager.getAccount(selected.id);
         AccountPicker.Effect effect = picker.select(selected, row(account, null), current, fromLogin);
-        if (effect != AccountPicker.Effect.SAVE && effect != AccountPicker.Effect.SAVE_AND_SHOW_BOUND) return null;
+        if (!effect.saves()) return null;
         return resolve(store, account);
     }
 

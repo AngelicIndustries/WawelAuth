@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
@@ -192,7 +193,9 @@ public class MixinServerData implements IServerDataExt {
     private void wawelauth$saveNbt(CallbackInfoReturnable<NBTTagCompound> cir) {
         NBTTagCompound nbt = cir.getReturnValue();
         ServerLoginNbt.write(nbt, getWawelServerLogin());
-        if (wawelAccountId >= 0) {
+        if (wawelAccountId == AccountPicker.LAUNCHER) {
+            nbt.setBoolean("wawelLauncher", true);
+        } else if (wawelAccountId >= 0) {
             nbt.setLong("wawelAccountId", wawelAccountId);
         }
         if (wawelProviderName != null) {
@@ -235,7 +238,10 @@ public class MixinServerData implements IServerDataExt {
         IServerDataExt ext = (IServerDataExt) cir.getReturnValue();
         ext.setWawelServerLogin(ServerLoginNbt.read(nbt));
         if (nbt.hasKey("wawelAccountId")) {
-            ext.setWawelAccountId(nbt.getLong("wawelAccountId"));
+            long id = nbt.getLong("wawelAccountId");
+            if (id >= 0) ext.setWawelAccountId(id);
+        } else if (nbt.getBoolean("wawelLauncher")) {
+            ext.setWawelAccountId(AccountPicker.LAUNCHER);
         }
         if (nbt.hasKey("wawelProviderName")) {
             ext.setWawelProviderName(nbt.getString("wawelProviderName"));
