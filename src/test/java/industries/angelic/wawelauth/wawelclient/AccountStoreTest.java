@@ -48,30 +48,60 @@ public class AccountStoreTest {
             Assert.assertEquals(uuid, selection.profile);
             Assert.assertEquals(id, selection.id);
             Assert.assertNull(
-                AccountSelection.restore(
-                    other,
-                    id,
-                    "changed",
-                    "server",
-                    uuid.toString(),
-                    selection.provider.issuer(),
-                    selection.provider.auth()));
+                AccountSelection
+                    .restore(other, id, "changed", "server", uuid.toString(), selection.issuer(), selection.auth()));
             Assert.assertNull(
                 AccountSelection
-                    .restore(other, id, "server", "server", uuid.toString(), "different", selection.provider.auth()));
+                    .restore(other, id, "server", "server", uuid.toString(), "different", selection.auth()));
             Assert.assertNotNull(
-                AccountSelection.restore(
-                    other,
-                    id,
-                    "server",
-                    "server",
-                    uuid.toString(),
-                    selection.provider.issuer(),
-                    selection.provider.auth()));
+                AccountSelection
+                    .restore(other, id, "server", "server", uuid.toString(), selection.issuer(), selection.auth()));
             var next = AccountSelection.picker(other, Target.SERVER, id, providers);
             first.accounts.delete(id);
             Assert.assertNull(AccountSelection.choose(other, next, next.rows.get(0), id, false));
             Assert.assertNull(AccountSelection.resolve(other, id));
+        }
+    }
+
+    @Test
+    public void offlineChoiceBindsOnlyItsVanillaProfileAndHasNoOnlineDestination() throws Exception {
+        File home = temp.newFolder();
+        try (AccountStore store = new AccountStore(home, home, ignored -> {})) {
+            ClientAccount row = OfflineAccount.create("LocalPlayer");
+            long id = store.accounts.create(row);
+            var picker = AccountSelection.allAccounts(store.manager, Target.JOIN, -1);
+            var choice = AccountSelection.choose(store, picker, picker.rows.get(0), -1, false);
+            Assert.assertTrue(choice.offline());
+            Assert.assertEquals(BuiltinProviders.OFFLINE_PROVIDER_NAME, choice.providerName());
+            Assert.assertEquals("", choice.auth());
+            Assert.assertNotNull(
+                AccountSelection.restore(
+                    store,
+                    id,
+                    "local",
+                    "local",
+                    row.getProfileUuid()
+                        .toString(),
+                    choice.issuer(),
+                    choice.auth()));
+            Assert.assertNull(
+                AccountSelection.restore(
+                    store,
+                    id,
+                    "local",
+                    "local",
+                    row.getProfileUuid()
+                        .toString(),
+                    ProviderEndpoint.MOJANG_SESSION,
+                    choice.auth()));
+            Assert.assertTrue(
+                AccountSelection.picker(store, Target.JOIN, -1, TrustedProvider.configured(store.registry)).rows
+                    .isEmpty());
+            Assert.assertThrows(java.io.IOException.class, () -> choice.join(store, "test"));
+            row = store.manager.getAccount(id);
+            row.setProfileUuid(UUID.randomUUID());
+            store.accounts.update(row);
+            Assert.assertNull(AccountSelection.resolve(store, id));
         }
     }
 

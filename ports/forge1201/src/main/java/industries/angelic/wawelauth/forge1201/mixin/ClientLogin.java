@@ -42,6 +42,10 @@ abstract class ClientLogin {
     @Inject(method = {"authenticateServer", "m_104531_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$authenticate(String hash, CallbackInfoReturnable<Component> ci) {
         if (wawelauth$account == null) return;
+        if (wawelauth$account.offline()) {
+            ci.setReturnValue(Component.translatable("wawelauth.gui.server_picker.online_required"));
+            return;
+        }
         try {
             ClientAccounts.join(wawelauth$account, hash);
             wawelauth$joined = true;
@@ -58,7 +62,9 @@ abstract class ClientLogin {
         if (wawelauth$account == null && !renamed) return;
         var user = wawelauth$identity;
         String issuer = wawelauth$account == null ? null : wawelauth$account.issuer();
-        if ((wawelauth$account != null && !wawelauth$joined)
+        boolean offline = wawelauth$account != null && wawelauth$account.offline();
+        if ((wawelauth$account != null && !offline && !wawelauth$joined)
+            || (offline && (renamed || ServerProfile.issuer(profile) != null))
             || !ServerProfile.matches(profile, WawelForge.assignedNames(wawelauth$connection),
                 user.getProfileId(), user.getName(), issuer)) {
             wawelauth$connection.disconnect(Component.literal("Server did not confirm the selected Wawel Auth account."));

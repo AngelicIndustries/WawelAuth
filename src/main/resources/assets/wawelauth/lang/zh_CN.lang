@@ -315,6 +315,7 @@ wawelauth.gui.server_picker.proxy_socks_only=当前仅支持 SOCKS 类型的游�
 wawelauth.gui.server_picker.status.bound=已以 %s 绑定到该服务器
 wawelauth.gui.server_picker.join_title=以此身份加入 %s
 wawelauth.gui.server_picker.heading=选择账户
+wawelauth.gui.server_picker.online_required=此服务器需要在线账户。请在 Wawel Auth 中选择其他账户。
 wawelauth.gui.server_picker.launcher=%s   （启动器）
 wawelauth.gui.server_picker.join_heading=选择加入服务器的账户
 wawelauth.gui.server_picker.title=为 %s 选择账户

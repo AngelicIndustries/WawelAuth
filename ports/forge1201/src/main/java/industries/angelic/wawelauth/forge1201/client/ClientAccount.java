@@ -13,14 +13,18 @@ public final class ClientAccount {
     ClientAccount(AccountSelection selection) {
         this.selection = selection;
         identity = new User(selection.name, selection.profile.toString(), "", Optional.empty(),
-            Optional.empty(), User.Type.MOJANG);
+            Optional.empty(), selection.offline() ? User.Type.LEGACY : User.Type.MOJANG);
     }
 
     public User identity() {
         return identity;
     }
 
+    public boolean offline() {
+        return selection.offline();
+    }
+
     public String issuer() {
-        return selection.provider.issuer();
+        return selection.issuer();
     }
 }

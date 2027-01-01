@@ -15,8 +15,8 @@ public record ServerBinding(long id, String address, String profile, String issu
 
     static ServerBinding of(ServerData server, AccountSelection choice) {
         if (choice == null) return launcher(server.ip);
-        return new ServerBinding(choice.id, server.ip, choice.profile.toString(), choice.provider.issuer(),
-            choice.provider.auth());
+        return new ServerBinding(choice.id, server.ip, choice.profile.toString(), choice.issuer(),
+            choice.auth());
     }
 
     static ServerBinding launcher(String address) {

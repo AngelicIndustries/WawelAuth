@@ -11,6 +11,7 @@ import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilRequestException;
+import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 
 /** Credential-free identity captured by a connection. Always re-read the account before use. */
 public final class AccountSelection {
@@ -18,13 +19,36 @@ public final class AccountSelection {
     public final long id;
     public final UUID profile;
     public final String name;
-    public final TrustedProvider provider;
+    private final TrustedProvider provider;
 
     public AccountSelection(long id, UUID profile, String name, TrustedProvider provider) {
         this.id = id;
         this.profile = profile;
         this.name = name;
-        this.provider = provider;
+        this.provider = java.util.Objects.requireNonNull(provider);
+    }
+
+    private AccountSelection(ClientAccount offline) {
+        id = offline.getId();
+        profile = offline.getProfileUuid();
+        name = offline.getProfileName();
+        provider = null;
+    }
+
+    public boolean offline() {
+        return provider == null;
+    }
+
+    public String providerName() {
+        return offline() ? BuiltinProviders.OFFLINE_PROVIDER_NAME : provider.name();
+    }
+
+    public String issuer() {
+        return offline() ? "offline" : provider.issuer();
+    }
+
+    public String auth() {
+        return offline() ? "" : provider.auth();
     }
 
     private static AccountSelection resolve(AccountStore store, ClientAccount row) {
@@ -33,6 +57,10 @@ public final class AccountSelection {
             || !row.getProfileName()
                 .matches("[A-Za-z0-9_]{1,16}"))
             return null;
+        if (BuiltinProviders.isOfflineProvider(row.getProviderName())) {
+            return UuidUtil.offlinePlayerUuid(row.getProfileName())
+                .equals(row.getProfileUuid()) ? new AccountSelection(row) : null;
+        }
         TrustedProvider provider = TrustedProvider
             .from(store.registry.applyRuntimeOverrides(store.registry.getProvider(row.getProviderName())));
         return provider == null ? null
@@ -48,8 +76,8 @@ public final class AccountSelection {
         if (store == null || !originalAddress.equals(address)) return null;
         AccountSelection choice = resolve(store, id);
         return choice != null && profile.equals(choice.profile.toString())
-            && issuer.equals(choice.provider.issuer())
-            && auth.equals(choice.provider.auth()) ? choice : null;
+            && issuer.equals(choice.issuer())
+            && auth.equals(choice.auth()) ? choice : null;
     }
 
     public static AccountPicker.Row row(ClientAccount account, AccountStatus cached) {
@@ -97,6 +125,7 @@ public final class AccountSelection {
     }
 
     public void join(AccountStore store, String serverId) throws IOException {
+        if (offline()) throw new IOException("Offline profiles cannot sign in to an online server");
         for (int attempt = 0; attempt < 2; attempt++) {
             ClientAccount row = store.manager.getAccount(id);
             if (row == null || !profile.equals(row.getProfileUuid()) || !name.equals(row.getProfileName()))

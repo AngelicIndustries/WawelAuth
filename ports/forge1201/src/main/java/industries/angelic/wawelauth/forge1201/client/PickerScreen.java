@@ -43,7 +43,7 @@ public final class PickerScreen extends AccountPickerScreen {
     private List<TrustedProvider> providers = List.of();
     private LocalProviderTrust local;
     private String status = "Checking server providers...";
-    private boolean started, localShortcut;
+    private boolean started, localShortcut, unadvertised;
     private int queryId;
     private String storageError;
     private AccountPicker picker;
@@ -103,9 +103,9 @@ public final class PickerScreen extends AccountPickerScreen {
         }
     }
 
-    private record Result(List<TrustedProvider> providers, String message, ChatPolicy chat, LocalProviderTrust local) {
+    private record Result(List<TrustedProvider> providers, String message, ChatPolicy chat, LocalProviderTrust local, boolean unadvertised) {
         Result(String error) {
-            this(List.of(), error, ChatPolicy.UNKNOWN, null);
+            this(List.of(), error, ChatPolicy.UNKNOWN, null, false);
         }
     }
 
@@ -114,7 +114,7 @@ public final class PickerScreen extends AccountPickerScreen {
             var discovery = Discovery.query(address, route);
             var capabilities = discovery.providers();
             if (!capabilities.isWawelAuthAdvertised()) {
-                return new Result(List.of(), "No Wawel Auth announcement", discovery.chat(), null);
+                return new Result(List.of(), "No Wawel Auth announcement", discovery.chat(), null, true);
             }
             var local = LocalProviderTrust.inspect(ClientAccounts.store(), capabilities);
             var accepted = ClientAccounts.providers().stream().filter(p -> {
@@ -124,7 +124,7 @@ public final class PickerScreen extends AccountPickerScreen {
                 return p.acceptedBy(capabilities);
             }).toList();
             return new Result(accepted, accepted.isEmpty() && local == null ? "No matching trusted provider"
-                : "Choose an account or sign in.", discovery.chat(), local);
+                : "Choose an account or sign in.", discovery.chat(), local, false);
         } catch (IOException | RuntimeException e) {
             return new Result("Could not read server providers");
         }
@@ -136,6 +136,7 @@ public final class PickerScreen extends AccountPickerScreen {
             started = true;
             int request = ++queryId;
             providers = List.of();
+            unadvertised = false;
             chat = ChatPolicy.UNKNOWN;
             local = null;
             status = "Checking server providers...";
@@ -145,6 +146,7 @@ public final class PickerScreen extends AccountPickerScreen {
                 if (request != queryId || minecraft.screen != this || !address.equals(server.ip)) return;
                 local = result.local();
                 providers = result.providers();
+                unadvertised = result.unadvertised();
                 status = result.message();
                 chat = result.chat();
                 rebuildWidgets();
@@ -155,7 +157,11 @@ public final class PickerScreen extends AccountPickerScreen {
             }, minecraft);
         }
         var selected = ClientAccounts.selected(server);
-        picker = AccountSelection.picker(ClientAccounts.store(), target, ClientAccounts.bindingId(server), providers);
+        long id = ClientAccounts.bindingId(server);
+        // A plain server supplies no provider filter. Keep provider sign-in shortcuts announcement-only.
+        picker = unadvertised && !ClientAccounts.unavailable()
+            ? AccountSelection.allAccounts(ClientAccounts.store().manager, target, id)
+            : AccountSelection.picker(ClientAccounts.store(), target, id, providers);
         var popup = new PickerPopup(picker, server.name, this::back,
             ClientAccounts.unavailable() ? null : () -> {
                 started = false;

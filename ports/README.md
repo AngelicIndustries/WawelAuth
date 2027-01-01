@@ -63,6 +63,8 @@ The first admitted player keeps the name. Another player with that name gets `_2
 
 Install the same remapped jar on the client. In **Multiplayer**, hover over the castle to see the accepted providers. Hold Shift for details. Click the castle or select a saved server and open **Wawel Auth**. Shift-click the castle to review Local Auth, or Shift-click the face to clear the saved account. Pick an existing WA account or sign in. Click the icon beside an account or press Shift+Enter to manage it. The server announcement filters the online providers already configured in WA.
 
+On servers without a WA announcement the picker shows your saved accounts, including offline profiles. Choose an offline profile only on a server that uses vanilla offline identities. WA checks the returned name and UUID and refuses an online sign-in request for that choice.
+
 For AuthMe or LimboAuth, join with your usual Minecraft identity. **Plugin login forms** in the picker defaults to **Automatic**. A recognized server prompt opens the form. Pause to reopen it or use the plugin controls. The server can log commands, so use a unique password. WA saves the preference per server and sends commands only on confirmation.
 
 If the server advertises **Manage Local Auth**, check its HTTPS address and compare the SHA-256 fingerprint with the server owner. **Trust** verifies and adds the provider. Register or log in to bind an account to this server. Reopen **Manage Local Auth** to refresh registration availability.

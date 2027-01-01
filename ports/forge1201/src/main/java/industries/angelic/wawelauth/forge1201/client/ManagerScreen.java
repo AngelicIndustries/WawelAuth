@@ -99,7 +99,7 @@ public final class ManagerScreen extends Screen {
     }
 
     ManagerScreen(Screen parent, AccountSelection selected) {
-        this(parent, selected == null ? null : selected.provider.name(), selected == null ? -1 : selected.id);
+        this(parent, selected == null ? null : selected.providerName(), selected == null ? -1 : selected.id);
     }
 
     ManagerScreen(Screen parent, String provider, long id) {

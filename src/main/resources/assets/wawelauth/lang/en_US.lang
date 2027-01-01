@@ -301,6 +301,7 @@ wawelauth.gui.server_picker.proxy_socks_only=Game server proxy currently support
 wawelauth.gui.server_picker.status.bound=Bound to this server as %s
 wawelauth.gui.server_picker.join_title=Join %s as
 wawelauth.gui.server_picker.heading=Select Account
+wawelauth.gui.server_picker.online_required=This server requires an online account. Choose another account in Wawel Auth.
 wawelauth.gui.server_picker.launcher=%s   (Launcher)
 wawelauth.gui.server_picker.join_heading=Select Account to Join
 wawelauth.gui.server_picker.title=Select Account for %s

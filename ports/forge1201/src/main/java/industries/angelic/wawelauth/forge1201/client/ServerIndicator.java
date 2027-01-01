@@ -103,7 +103,7 @@ public final class ServerIndicator {
             } else if (hovered && badge.status(mx, my)) hover = new Hover(screen, StatusColors.getLabel(status), null);
         }
         if (!castle) return;
-        String provider = selected == null ? null : selected.provider.name();
+        String provider = selected == null ? null : selected.providerName();
         if (tooltip == null || !tooltip.matches(caps, provider))
             tooltip = new ServerTooltip(caps, provider, store.registry.listProviders());
         String name = selected == null ? null : selected.name;
