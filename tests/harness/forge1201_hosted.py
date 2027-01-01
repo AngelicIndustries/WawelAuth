@@ -178,11 +178,11 @@ def replay(ui, server):
 
     def credentials():
         ui.click(504, 482)
-        ui.popup(60)
+        ui.popup(72)
 
     def factors():
         credentials()
-        ui.click(360, 442)
+        ui.click(360, 430)
         event("status")
 
     ui.click(928, 30)
@@ -228,15 +228,23 @@ def replay(ui, server):
     signin()
 
     credentials()
+    ui.shot("hosted-credentials")
     for index, value in enumerate((PASSWORD, NEW_PASSWORD, NEW_PASSWORD)):
-        ui.click(350, 162 + index * 48)
+        ui.click(350, 170 + index * 48)
         ui.x("type", value)
-    ui.click(360, 394)
+    ui.click(360, 382)
     event("change-password")
-    ui.click(350, 162)
+    ui.click(350, 170)
     ui.x("type", NEW_PASSWORD)
-    ui.click(600, 394)
+    ui.click(600, 382)
+    ui.popup(178)
+    ui.shot("hosted-confirm-delete")
+    ui.click(360, 430)  # Covered two-step settings button
+    ui.x("key", "Escape")
+    ui.popup(72)
     require(server.password == NEW_PASSWORD, "deletion skipped confirmation")
+    ui.click(600, 382)  # Cancel kept the typed password
+    ui.popup(178)
     ui.click(600, 325)
     event("delete-account")
     state(None)
@@ -323,8 +331,8 @@ def dedicated_factors(ui):
 
     def factors():
         ui.click(544, 482)
-        ui.popup(60)
-        ui.click(360, 442)
+        ui.popup(72)
+        ui.click(360, 430)
         time.sleep(.7)
 
     def copied(x, offset):

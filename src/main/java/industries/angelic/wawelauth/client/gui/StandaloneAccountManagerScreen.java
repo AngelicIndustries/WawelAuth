@@ -495,8 +495,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
             copiedUntil = Minecraft.getSystemTime() + 1600;
         } else if (id == LOGIN || id == REAUTH) login(null, id == REAUTH);
         else if (id == REGISTER) register();
-        else if (id == CREDENTIALS)
-            StandaloneCredentials.open(selection.account, visibleActions, () -> reopen(selection.accountId()));
+        else if (id == CREDENTIALS) StandaloneCredentials.open(panel, visibleActions, currentProvider(), this::reopen);
         else if (id == MENU) {
             menu = new StandaloneManagerMenu(
                 width,

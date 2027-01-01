@@ -102,6 +102,13 @@ public abstract class PopupView extends PopupPalette {
 
     protected abstract void layout();
 
+    /** A confirmation paints these controls behind it without binding them to native input. */
+    protected final List<Control> detachControls() {
+        List<Control> previous = new ArrayList<>(items);
+        items.clear();
+        return previous;
+    }
+
     protected final void add(Control control) {
         items.add(control);
     }

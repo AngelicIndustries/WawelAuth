@@ -438,6 +438,7 @@ wawelauth.gui.credentials.current_password=Current password
 wawelauth.gui.credentials.delete_account=Delete Account
 wawelauth.gui.credentials.delete_title=Delete server account '%s'?
 wawelauth.gui.credentials.delete_warning=This permanently removes the account on the provider.
+wawelauth.gui.credentials.error.changed=The account or provider changed. Reopen the account manager.
 wawelauth.gui.credentials.error.current_required=Current password is required.
 wawelauth.gui.credentials.error.delete_requires_password=Enter current password to delete account.
 wawelauth.gui.credentials.error.mismatch=New passwords do not match.

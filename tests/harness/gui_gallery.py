@@ -28,6 +28,7 @@ SCENES = {
         ("invite", "Registration by invitation", "local invite register"),
         ("credentials", "Credentials", "local open credentials"),
         ("delete_account", "Delete server account", "local open credentials deleteAccount"),
+        ("delete_only", "Delete-only provider", None, "local deleteOnly credentials overlappingDelete"),
         ("import", "Import launcher profile", "import"),
     ],
     "Providers": [
@@ -117,7 +118,7 @@ STANDALONE = {
     "StandaloneAccountManagerScreen": "accounts local menu textures",
     "StandaloneCapeCreator": "creator", "StandaloneCapeColorPicker": "color", "VanillaLoginScreen": "offline_login login challenge after",
     "RemoveConfirmation": "remove", "VanillaRegistrationScreen": "register invite",
-    "StandaloneCredentials": "credentials delete_account", "StandaloneConfirmScreen": "import orphan",
+    "StandaloneCredentials": "credentials delete_account delete_only", "StandaloneConfirmScreen": "import orphan",
     "VanillaAddProviderScreen": "add review", "VanillaProviderSettingsScreen": "managed settings delete_provider",
     "StandaloneProxyScreen": "proxy provider_proxy", "VanillaAccountPickerScreen": "picker world",
     "StandaloneLanScreen": "lan", "StandaloneServerDropScreen": "hint confirm",

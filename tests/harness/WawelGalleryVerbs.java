@@ -171,11 +171,11 @@ public final class WawelGalleryVerbs implements Verbs {
         throw new IllegalStateException("missing button " + id);
     }
 
-    private void capabilities(boolean invite) throws Exception {
+    private void capabilities(boolean invite, boolean deleteOnly) throws Exception {
         Object query = get(classic ? get(owner(), "state") : owner(), "actions");
         Object policy = constant(WA + "wawelcore.config.RegistrationPolicy", invite ? "INVITE_ONLY" : "OPEN");
-        Object result = call(Class.forName(WA + "wawelcore.data.AccountActions"), "available", policy, true, true);
-        CompletableFuture<Object> done = CompletableFuture.completedFuture(call(result, "withFactors"));
+        Object result = call(Class.forName(WA + "wawelcore.data.AccountActions"), "available", policy, !deleteOnly, true);
+        CompletableFuture<Object> done = CompletableFuture.completedFuture(deleteOnly ? result : call(result, "withFactors"));
         call(query, "invalidate");
         call(query, "update", local, (Function<String, CompletableFuture<Object>>) name -> done);
         if (!classic) call(owner(), "rebuild");
@@ -196,7 +196,8 @@ public final class WawelGalleryVerbs implements Verbs {
             case "offline": manager(OFFLINE); break;
             case "custom": manager(DEMO); break;
             case "local": manager(LOCAL); break;
-            case "open": case "invite": capabilities(step.equals("invite")); break;
+            case "open": case "invite": case "deleteOnly":
+                capabilities(step.equals("invite"), step.equals("deleteOnly")); break;
             case "remove":
                 if (classic) call(o, "confirmAndRemoveSelectedAccount"); else click(5);
                 break;
@@ -209,11 +210,22 @@ public final class WawelGalleryVerbs implements Verbs {
             case "credentials":
                 if (classic) call(o, "openCredentialDialog"); else click(9);
                 break;
+            case "overlappingDelete":
+                Object deleteForm = get(o, "form");
+                check(((List<?>) get(deleteForm, "fields")).size() == 1, "expected a delete-only provider");
+                call(get(deleteForm, "current"), "set", "sample");
+                // In a 480x270 GUI the first action and the new confirmation overlap at this point.
+                call(o, "func_73864_a", 300, 158, 0);
+                check((Boolean) call(deleteForm, "confirming"), "a single click must stop at confirmation");
+                break;
             case "deleteAccount":
                 if (classic) {
                     set(get(o, "state"), "pendingCredentialDeleteAccountId", localId);
                     set(get(o, "state"), "pendingCredentialDeleteAccountName", "WaLocal");
                     call(o, "openCredentialDeleteDialog");
+                } else if (o.getClass().getSuperclass().getName().equals(GUI + "LegacyFormScreen")) {
+                    call(get(get(o, "form"), "current"), "set", "sample");
+                    click(1);
                 } else {
                     call(get(o, "current"), "func_146180_a", "sample");
                     click(2);

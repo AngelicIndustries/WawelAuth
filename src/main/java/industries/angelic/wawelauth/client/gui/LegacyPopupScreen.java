@@ -21,34 +21,46 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
     }
 
     private PopupView view;
+    private boolean dispatchingClick, pendingBind;
 
     protected abstract PopupView createView();
 
     @Override
     public void initGui() {
         if (view == null) view = createView();
-        view.init(width, height, () -> {
-            buttonList.clear();
-            bindFields();
-            for (PopupView.Control item : view.controls) {
-                GuiButton button = new GuiButton(
-                    buttonList.size(),
-                    item.x,
-                    item.y,
-                    item.width,
-                    item.height,
-                    item.label) {
+        view.init(width, height, this::bindControls);
+    }
 
-                    @Override
-                    public void drawButton(Minecraft game, int x, int y) {
-                        field_146123_n = mousePressed(game, x, y);
-                        item.draw(LegacyPopupScreen.this, field_146123_n);
-                    }
-                };
-                button.enabled = item.style != PopupView.Style.DISABLED;
-                buttonList.add(button);
-            }
-        });
+    // GuiScreen continues iterating buttonList after actionPerformed. A replacement button
+    // overlapping the original must never receive the click that opened its dialog.
+    @Override
+    protected void mouseClicked(int x, int y, int button) {
+        dispatchingClick = true;
+        try {
+            super.mouseClicked(x, y, button);
+        } finally {
+            dispatchingClick = false;
+            if (pendingBind) bindControls();
+        }
+    }
+
+    private void bindControls() {
+        pendingBind = dispatchingClick;
+        if (pendingBind) return;
+        buttonList.clear();
+        bindFields();
+        for (PopupView.Control item : view.controls) {
+            GuiButton button = new GuiButton(buttonList.size(), item.x, item.y, item.width, item.height, item.label) {
+
+                @Override
+                public void drawButton(Minecraft game, int x, int y) {
+                    field_146123_n = mousePressed(game, x, y);
+                    item.draw(LegacyPopupScreen.this, field_146123_n);
+                }
+            };
+            button.enabled = item.style != PopupView.Style.DISABLED;
+            buttonList.add(button);
+        }
     }
 
     protected void bindFields() {}

@@ -97,7 +97,9 @@ abstract class LegacyFormScreen extends LegacyPopupScreen implements FormPopup.H
 
     @Override
     protected void drawFields(int x, int y) {
+        if (form.confirming()) x = y = -1;
         for (Field field : form.fields) box(field).draw(x, y);
+        form.drawConfirmation(this);
     }
 
     @Override

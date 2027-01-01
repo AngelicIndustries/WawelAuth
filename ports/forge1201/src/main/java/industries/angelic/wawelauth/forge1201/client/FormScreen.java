@@ -8,6 +8,7 @@ import industries.angelic.wawelauth.client.gui.FormPopup;
 import industries.angelic.wawelauth.client.gui.FormPopup.Field;
 import industries.angelic.wawelauth.client.gui.FormPopup.Kind;
 import industries.angelic.wawelauth.client.gui.PopupView;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
@@ -29,12 +30,12 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
 
     private final class Editor extends Field {
         final EditBox box;
-        final boolean eye;
+        final Button eye;
 
         Editor(String key, int limit, Kind kind) {
-            eye = kind == Kind.PASSWORD;
             box = kind == Kind.TEXT ? new EditBox(font, 0, 0, 220, 12, Component.translatable(key))
                 : new SecretBox(font, 0, 0, 220, key);
+            eye = kind == Kind.PASSWORD ? ((SecretBox)box).eye(0, 0, FormScreen.this::focusEditor) : null;
             box.setBordered(false);
             box.setMaxLength(limit);
             box.setTextColor(TEXT_PRIMARY);
@@ -47,10 +48,14 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
 
         void attach() {
             box.setPosition(x + 4, y + 5);
-            box.setWidth(width - 8 - (eye ? CONTROL_HEIGHT : 0));
+            box.setWidth(width - 8 - (eye != null ? CONTROL_HEIGHT : 0));
             box.setEditable(form.editing());
             box.active = form.editing();
-            addWidget(box);
+            if (!form.confirming()) addWidget(box);
+            if (eye != null) {
+                eye.setPosition(x + width - CONTROL_HEIGHT, y);
+                eye.active = form.editing();
+            }
         }
     }
 
@@ -61,8 +66,7 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
         for (var field : form.fields) ((Editor)field).attach();
         for (var field : form.fields) {
             Editor editor = (Editor)field;
-            if (editor.eye) addRenderableWidget(((SecretBox)editor.box).eye(field.x + field.width - CONTROL_HEIGHT,
-                field.y, this::focusEditor)).active = form.editing();
+            if (editor.eye != null && !form.confirming()) addWidget(editor.eye);
         }
         refocus = selected == null ? null : ((Editor)selected).box;
         setFocused(refocus);
@@ -96,18 +100,22 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
     }
 
     @Override protected void drawFields(int mouseX, int mouseY, float partial) {
+        if (form.confirming()) mouseX = mouseY = -1;
         for (var field : form.fields) {
             int x = field.x, y = field.y, right = x + field.width, bottom = y + CONTROL_HEIGHT;
             boolean hover = mouseX >= x && mouseX < right && mouseY >= y && mouseY < bottom;
             graphics.fill(x, y, right, bottom, hover ? FIELD_HOVER : FIELD);
             graphics.fill(x, bottom - 1, right, bottom, accent());
-            EditBox box = ((Editor)field).box;
+            Editor editor = (Editor)field;
+            if (editor.eye != null) editor.eye.render(graphics, mouseX, mouseY, partial);
+            EditBox box = editor.box;
             if (box.getValue().isEmpty()) {
                 // A native empty EditBox blinks an underscore over the beginning of the hint.
                 if (box.isFocused()) graphics.fill(x + 3, y + 4, x + 4, y + 14, TEXT_PRIMARY);
                 text(box.getMessage().getString(), x + 4, y + 5, box.getWidth(), TEXT_SECONDARY, false);
             } else box.render(graphics, mouseX, mouseY, partial);
         }
+        form.drawConfirmation(this);
     }
 
     @Override public List<String> wrap(String text, int width) {

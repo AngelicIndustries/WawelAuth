@@ -67,6 +67,8 @@ public abstract class FormPopup extends PopupView implements AccountForm.View {
     private Tone tone = Tone.PROGRESS;
     private int captionY, instructionsY, feedbackY;
     private String description;
+    private int actionsY;
+    private Confirmation confirmation;
     int bodyY;
 
     FormPopup(String key, String provider, Host host, BooleanSupplier current, Runnable cancel) {
@@ -93,7 +95,7 @@ public abstract class FormPopup extends PopupView implements AccountForm.View {
     }
 
     @Override
-    public final void close() {
+    public void close() {
         if (disposed) return;
         dispose();
         cancel.run();
@@ -159,8 +161,13 @@ public abstract class FormPopup extends PopupView implements AccountForm.View {
 
     /** Preserve the classic 14px heading and fixed feedback row. A short single-line error never moves the buttons. */
     final void form(String subtitle, String prompt, int rows) {
+        form(subtitle, prompt, rows, 240, 1);
+    }
+
+    final void form(String subtitle, String prompt, int rows, int preferredWidth, int actionRows) {
         visible.clear();
-        int w = Math.min(240, width - 32);
+        confirmation = null;
+        int w = Math.min(preferredWidth, width - 32);
         heading = host.wrap(title, w);
         description = subtitle;
         caption = subtitle == null || subtitle.isEmpty() ? Collections.emptyList()
@@ -168,15 +175,17 @@ public abstract class FormPopup extends PopupView implements AccountForm.View {
         instructions = prompt == null ? Collections.emptyList() : host.wrap(prompt, w);
         feedback = status.isEmpty() ? Collections.emptyList() : host.wrap(status, w);
         int header = 14 + (heading.size() - 1) * LINE + FORM_GAP;
-        int sub = caption.isEmpty() ? 0 : Math.max(STEP, Math.min(2, caption.size()) * 10 + FORM_GAP);
+        int sub = Math.min(2, caption.size()) * 10;
+        if (sub > 0 && actionRows == 1) sub = Math.max(STEP, sub + FORM_GAP);
         int note = instructions.isEmpty() ? 0 : Math.max(rows == 0 ? 12 : STEP, instructions.size() * LINE + 2);
         int body = Math.max(0, rows * STEP - FORM_GAP);
         int footer = 16 + Math.max(0, Math.min(feedback.size(), MAX_LINES) - 1) * LINE;
-        frame(w, header + sub + note + body + footer + CONTROL_HEIGHT);
-        captionY = top + header;
-        instructionsY = captionY + sub;
+        frame(w, header + sub + note + body + footer + actionRows * STEP - FORM_GAP);
+        captionY = top + header - (actionRows > 1 ? 7 : 0);
+        instructionsY = top + header + sub;
         bodyY = instructionsY + note;
         feedbackY = bodyY + body + 4;
+        actionsY = feedbackY - 4 + footer;
     }
 
     final void place(Field field, int row, int w) {
@@ -187,9 +196,60 @@ public abstract class FormPopup extends PopupView implements AccountForm.View {
     }
 
     final void action(int column, int count, String key, Style style, Runnable run) {
+        actionAt(actionsY, column, count, key, style, run);
+    }
+
+    final void actionAt(int y, int column, int count, String key, Style style, Runnable run) {
         int x = (inner + FORM_GAP) * column / count;
         int end = (inner + FORM_GAP) * (column + 1) / count - FORM_GAP;
-        button(left + x, bottom - CONTROL_HEIGHT, end - x, tr(key), run == null ? Style.DISABLED : style, run);
+        button(left + x, y, end - x, tr(key), run == null ? Style.DISABLED : style, run);
+    }
+
+    /** Layout again on resize. The covered form keeps its fields and loses its input targets. */
+    final void confirmation(String question, String warning, Runnable accept) {
+        confirmation = new Confirmation(question, warning, accept);
+    }
+
+    public final boolean confirming() {
+        return confirmation != null;
+    }
+
+    public final void drawConfirmation(Canvas canvas) {
+        if (confirmation != null) confirmation.draw(canvas);
+    }
+
+    private final class Confirmation {
+
+        private final List<Control> covered = detachControls();
+        private final List<String> question, warning;
+        private final int y, detailY, base;
+
+        Confirmation(String title, String detail, Runnable accept) {
+            question = host.wrap(title, inner);
+            warning = host.wrap(detail, (int) (inner / .8f));
+            int header = 14 + (question.size() - 1) * LINE + FORM_GAP;
+            int height = header + 8 + warning.size() * 10 + 16 + CONTROL_HEIGHT;
+            y = (FormPopup.this.height - height) / 2;
+            detailY = y + header;
+            base = y + height;
+            actionAt(base - CONTROL_HEIGHT, 0, 2, COMMON + "cancel", Style.NORMAL, FormPopup.this::close);
+            actionAt(
+                base - CONTROL_HEIGHT,
+                1,
+                2,
+                COMMON + "delete",
+                Style.DANGER,
+                () -> { if (confirmation == this) accept.run(); });
+        }
+
+        void draw(Canvas canvas) {
+            for (Control control : covered) control.draw(canvas, false);
+            canvas.fill(0, 0, width, height, 0x7E121212);
+            panel(canvas, left - FORM_PADDING, y - FORM_PADDING, left + inner + FORM_PADDING, base + FORM_PADDING);
+            for (int i = 0; i < question.size(); i++)
+                canvas.text(question.get(i), left, y + 3 + i * LINE, inner, THEME_LIGHTER, false);
+            for (int i = 0; i < warning.size(); i++) host.small(warning.get(i), left, detailY + 1.5f + i * 10);
+        }
     }
 
     int progressColor() {
@@ -215,7 +275,7 @@ public abstract class FormPopup extends PopupView implements AccountForm.View {
 
     @Override
     public String tooltip(int x, int y) {
-        if (x < left || x >= left + inner) return null;
+        if (confirming() || x < left || x >= left + inner) return null;
         if (caption.size() > 2 && y >= captionY && y < instructionsY) return description;
         if (feedback.size() > MAX_LINES && y >= feedbackY && y < feedbackY + MAX_LINES * LINE) return status;
         return null;
