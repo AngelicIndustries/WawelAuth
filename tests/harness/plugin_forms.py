@@ -30,7 +30,7 @@ def leave(c, server, name):
 
 PLUGIN_BUTTON = "16 16"  # Center of the plugin button in the pause menu.
 FORM = "industries.angelic.wawelauth.client.gui.PluginLoginScreen"
-CONFIRM = "industries.angelic.wawelauth.client.gui.PluginLoginControls$Logout"
+CONFIRM = "industries.angelic.wawelauth.client.gui.PluginToolsScreen"
 
 
 def screen(c, expected="none"):

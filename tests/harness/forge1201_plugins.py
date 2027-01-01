@@ -164,7 +164,13 @@ def replay(ui):
     say(limbo + "Successfully enabled 2FA!")
     say(limbo + "Your 2FA token (Click to copy): " + "A" * 32)
     say(limbo + "Your recovery codes (Click to copy): aaaa-bbbb-cccc-dddd")
+    ui.shot("limbo-key")
+    ui.x("key", "Escape")
+    popup()
     accept()
+    ui.shot("limbo-codes")
+    ui.x("key", "Escape")
+    popup()
     accept()
     require("aaaa-bbbb" not in read(ui.client_log) and "A" * 32 not in read(ui.client_log),
             "setup data leaked to chat log")

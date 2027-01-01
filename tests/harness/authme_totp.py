@@ -122,7 +122,7 @@ def exercise(c, server):
     c.append("wait 4")
     c.append("click " + PLUGIN_BUTTON)
     screen(c, CONFIRM)
-    c.append("press 1")
+    c.append("press 0")
     screen(c)
     print("Completed two-step sign-in and cancelled logout")
     leave(c, server, "WaAlpha")

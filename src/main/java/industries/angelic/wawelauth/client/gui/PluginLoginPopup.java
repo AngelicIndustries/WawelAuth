@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.client.gui;
 
 import static industries.angelic.wawelauth.wawelclient.platform.ClientPlatform.tr;
 
-import java.util.Collections;
 import java.util.List;
 
 import industries.angelic.wawelauth.client.auth.LoginPlugin;
@@ -10,15 +9,9 @@ import industries.angelic.wawelauth.client.auth.PluginAction;
 import industries.angelic.wawelauth.client.auth.PluginPrompts;
 
 /** One foreground prompt. Only explicit submission can send a command or start a reconnect. */
-public final class PluginLoginPopup extends FormPopup {
+public final class PluginLoginPopup extends PluginPopup<PluginLoginPopup.Surface> {
 
-    public interface Surface extends Host {
-
-        boolean current();
-
-        long now();
-
-        boolean send(String command);
+    public interface Surface extends PluginPopup.Surface {
 
         void reconnect(String password);
     }
@@ -35,15 +28,12 @@ public final class PluginLoginPopup extends FormPopup {
     }
 
     private static final String KEY = "wawelauth.gui.plugin_login.";
-    private static final int HEADER = 30, ROW = 9;
-    private final Surface surface;
-    private final String subject;
     private final LoginPlugin plugin;
     private PluginPrompts prompts;
     private PluginAction action;
     private final Field password, confirmation, code;
     private boolean waiting, restored;
-    private String status = "", subtitle;
+    private String status = "";
     private List<String> warning, feedback;
     private int warningY;
 
@@ -63,9 +53,7 @@ public final class PluginLoginPopup extends FormPopup {
     }
 
     private PluginLoginPopup(Surface surface, String subject, LoginPlugin plugin, Runnable cancel) {
-        super(plugin.displayName, surface, cancel);
-        this.surface = surface;
-        this.subject = subject;
+        super(plugin.displayName, surface, subject, cancel);
         this.plugin = plugin;
         password = host.editor(COMMON + "password", 256, Kind.PASSWORD);
         confirmation = host.editor(KEY + "confirm", 256, Kind.PASSWORD);
@@ -97,20 +85,17 @@ public final class PluginLoginPopup extends FormPopup {
     }
 
     @Override
-    protected void layout() {
-        resetFields();
-        int w = Math.min(240, width - 32);
+    void layoutBody(int w) {
         boolean register = action == PluginAction.REGISTER;
         boolean factor = action == PluginAction.CODE;
-        subtitle = host.fit(subject, w);
         warning = host.wrap(
             prompts == null ? tr(KEY + "disconnected")
                 : tr(KEY + (factor ? "warning_code" : "warning"), action.command(plugin)),
             w);
-        feedback = status.isEmpty() ? Collections.emptyList() : host.wrap(status, w);
+        feedback = lines(status, w);
         int rows = 1 + (register ? 1 : 0) + (tabs() ? 1 : 0);
-        int messages = warning.size() * ROW + (feedback.isEmpty() ? 0 : FORM_GAP + feedback.size() * ROW);
-        frame(w, HEADER + rows * STEP + messages + STEP);
+        int messages = block(warning) + block(feedback);
+        frame(w, HEADER + rows * STEP + messages + CONTROL_HEIGHT);
         int y = top + HEADER;
         if (tabs()) {
             tab(y, 0, PluginAction.LOGIN);
@@ -138,24 +123,9 @@ public final class PluginLoginPopup extends FormPopup {
     @Override
     public void draw(Canvas canvas) {
         super.draw(canvas);
-        canvas.text(subtitle, left, top + 15, inner, TEXT_SECONDARY, false);
-        int y = warningY;
-        for (String line : warning) {
-            canvas.text(line, left, y, inner, WARNING, false);
-            y += ROW;
-        }
-        y += FORM_GAP;
+        drawLines(canvas, warning, left, warningY, inner, WARNING);
         int color = restored ? THEME_LIGHTER : waiting ? TEXT_SECONDARY : DANGER;
-        for (String line : feedback) {
-            canvas.text(line, left, y, inner, color, false);
-            y += ROW;
-        }
-    }
-
-    @Override
-    public String tooltip(int x, int y) {
-        return !subtitle.equals(subject) && x >= left && x < left + inner && y >= top + 15 && y < top + 25 ? subject
-            : null;
+        drawLines(canvas, feedback, left, warningY + block(warning), inner, color);
     }
 
     private void select(PluginAction next) {

@@ -74,7 +74,7 @@ def cooldown():
     time.sleep(5.4)
 
 
-TOOLS = "industries.angelic.wawelauth.client.gui.LimboAuthScreen"
+TOOLS = "industries.angelic.wawelauth.client.gui.PluginToolsScreen"
 
 
 def open_controls(c, logout=False):
@@ -96,11 +96,11 @@ def enroll(c, password):
     start = len(read(c.output))
     open_controls(c)
     c.append("shot limbo_tools")
-    c.append("press 1")
+    c.append("press 0")
     screen(c, TOOLS)
     c.append("shot limbo_enable")
     c.append("type " + password)
-    c.append("press 10")
+    c.append("press 1")
     c.append("wait 40")
     screen(c, TOOLS)
     c.append("shot limbo_enrollment")
@@ -117,9 +117,9 @@ def enroll(c, password):
         authenticator = TOTP(base64.b32decode(token), 6, SHA1(), 30)
     finally:
         shot.unlink(missing_ok=True)
-    c.append("press 12")
+    c.append("press 1")
     screen(c, TOOLS)
-    c.append("press 12")
+    c.append("press 1")
     screen(c)
     for path in (c.output, c.game / "logs/latest.log", c.game / "logs/fml-client-latest.log"):
         log = read(path)
@@ -132,14 +132,14 @@ def enroll(c, password):
 def disable_factor(c, authenticator):
     cooldown()
     open_controls(c)
-    c.append("press 2")
+    c.append("press 1")
     screen(c, TOOLS)
     c.append("type " + authenticator.generate(int(time.time())).decode())
-    c.append("press 10")
+    c.append("press 1")
     c.append("wait 40")
     screen(c, TOOLS)
     c.append("shot limbo_disabled")
-    c.append("press 4")
+    c.append("press 0")
     screen(c)
 
 
@@ -153,22 +153,22 @@ def logout(c, server, disconnect=True):
     screen(c, TOOLS)
     if not disconnect:
         c.append("shot limbo_stay")
-        c.append("press 10")
+        c.append("press 2")
         c.append("wait 40")
         screen(c, TOOLS)
         c.append("shot limbo_connected")
-        c.append("press 4")
+        c.append("press 0")
         screen(c)
         require(NAME + " left the game" not in read(server.log)[before:], "unchecked logout disconnected")
         c.expect(NAME, 0, server.identity(NAME))
         print("Cleared the remembered session and stayed connected")
         return
     # Cancel while unchecked. Reopening must restore the default before confirmation.
-    c.append("press 4")
+    c.append("press 1")
     screen(c)
     require(NAME + " left the game" not in read(server.log)[before:], "cancel disconnected the player")
     open_controls(c, logout=True)
-    c.append("press 10")
+    c.append("press 2")
     wait(lambda: NAME + " left the game" in read(server.log)[before:], "confirmed logout", server.process, 15)
     screen(c, "net.minecraft.client.gui.GuiMultiplayer")
     require(c.action("observe") == "absent", "still connected after logout")
@@ -191,7 +191,7 @@ def switch(c, network, source, target, dismiss=False):
     admitted(c, target, start)
     # The fresh menu may expose proxy management, never the old backend sign-in.
     open_controls(c)
-    c.append("press 4")
+    c.append("press 2")
     screen(c)
     print("Cleared", "dismissed" if dismiss else "open", "prompt on transfer")
 

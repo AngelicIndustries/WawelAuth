@@ -6,6 +6,7 @@ import industries.angelic.wawelauth.client.auth.LoginPlugin;
 import industries.angelic.wawelauth.client.auth.PluginAction;
 import industries.angelic.wawelauth.client.gui.AccountActionIcon;
 import industries.angelic.wawelauth.client.gui.PluginSession;
+import industries.angelic.wawelauth.client.gui.PluginToolsPopup.Tool;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 import net.minecraft.ChatFormatting;
@@ -168,7 +169,7 @@ public final class PluginControls {
         int slot = 0;
         if (prompts.canLogOut()) {
             icon(event, slot++, AccountActionIcon.REMOVE, get("wawelauth.gui.plugin_login.logout_button", LoginPlugin.AUTHME.displayName),
-                () -> { if (context.current() && prompts.canLogOut()) mc.setScreen(new PluginTools(context, PluginTools.Tool.AUTHME_LOGOUT)); });
+                () -> { if (context.current() && prompts.canLogOut()) mc.setScreen(new PluginTools(context, Tool.AUTHME_LOGOUT)); });
         } else if (context.hasForm()) {
             icon(event, slot++, AccountActionIcon.LOGIN, prompts.plugin().displayName, () -> {
                 if (!context.current() || !context.hasForm() || prompts.canLogOut()) return;
@@ -179,9 +180,9 @@ public final class PluginControls {
         }
         if (context.canManage()) {
             icon(event, slot++, AccountActionIcon.FINGERPRINT, get("wawelauth.gui.limbo.factor_title"),
-                () -> { if (context.current() && context.canManage()) mc.setScreen(new PluginTools(context, PluginTools.Tool.FACTOR)); });
+                () -> { if (context.current() && context.canManage()) mc.setScreen(new PluginTools(context, Tool.FACTOR)); });
             icon(event, slot, AccountActionIcon.REMOVE, get("wawelauth.gui.plugin_login.logout_button", LoginPlugin.LIMBOAUTH.displayName),
-                () -> { if (context.current() && context.canManage()) mc.setScreen(new PluginTools(context, PluginTools.Tool.LIMBO_LOGOUT)); });
+                () -> { if (context.current() && context.canManage()) mc.setScreen(new PluginTools(context, Tool.LIMBO_LOGOUT)); });
         }
     }
 

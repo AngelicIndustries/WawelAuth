@@ -397,7 +397,7 @@ public final class WawelGalleryVerbs implements Verbs {
             if (sharedForm(overlay)) {
                 Object flow = get(overlay, "flow");
                 set(flow, "stage", constant(GUI + "FactorFlow$Stage", step.substring(6)));
-                if (step.equals("factorVERIFY")) sampleKey(flow);
+                if (step.equals("factorVERIFY")) sampleKey(flow, flow);
                 if (step.equals("factorRECOVERY")) set(flow, "recovery", sampleCodes());
             } else {
                 // Seed the form before initGui so that opening a screenshot never schedules a status request.
@@ -406,7 +406,7 @@ public final class WawelGalleryVerbs implements Verbs {
                         call(Class.forName(GUI + "GuiText"), "tr", "wawelauth.gui.credentials.current_password", new Object[0])));
                 set(overlay, "code", make(GUI + "VanillaSecretField", font));
                 set(overlay, "stage", constant(GUI + "FactorScreen$Stage", step.substring(6)));
-                if (step.equals("factorVERIFY")) sampleKey(overlay);
+                if (step.equals("factorVERIFY")) sampleKey(overlay, overlay);
                 if (step.equals("factorRECOVERY")) set(overlay, "recovery", sampleCodes());
             }
         } else {
@@ -418,30 +418,31 @@ public final class WawelGalleryVerbs implements Verbs {
             try {
                 Object hints = make(GUI + "PluginLoginControls$Hints", mc, server,
                     constant(WA + "client.picker.ServerLoginBinding$Assistance", plugin), null);
-                if (page.equals("LOGOUT") && !limbo) {
-                    overlay = make(GUI + "PluginLoginControls$Logout", hints);
-                } else if (Arrays.asList("REGISTER", "LOGIN", "CODE", "RECONNECT").contains(page)) {
+                if (Arrays.asList("REGISTER", "LOGIN", "CODE", "RECONNECT").contains(page)) {
                     boolean reconnect = page.equals("RECONNECT");
                     Object action = constant(WA + "client.auth.PluginAction", reconnect ? "REGISTER" : page);
                     overlay = make(GUI + "PluginLoginScreen", mc, get(hints, "prompts"), action, false);
                     if (reconnect) set(overlay, "disconnect", make(MC + "gui.GuiDisconnected", menu,
                             "disconnect.lost", make("net.minecraft.util.ChatComponentText", "Timed out")));
                 } else {
-                    overlay = make(GUI + "LimboAuthScreen", mc, hints, page.equals("LOGOUT"));
-                    if (page.equals("ENABLE") || page.equals("DISABLE")) {
-                        set(overlay, "page", constant(GUI + "LimboAuthScreen$Page", "FORM"));
-                        set(overlay, "action", constant(WA + "client.auth.LimboAuthSetup$Action", page));
-                    } else if (!page.equals("LOGOUT")) {
-                        set(overlay, "page", constant(GUI + "LimboAuthScreen$Page", page));
-                        if (page.equals("DONE")) set(overlay, "description",
-                                call(Class.forName(GUI + "GuiText"), "tr", "wawelauth.gui.limbo.disabled"));
-                        if (page.equals("KEY")) sampleKey(get(overlay, "setup"));
-                        if (page.equals("CODES")) set(get(overlay, "setup"), "recovery", sampleCodes());
-                    }
+                    String tool = page.equals("LOGOUT") ? limbo ? "LIMBO_LOGOUT" : "AUTHME_LOGOUT" : "FACTOR";
+                    overlay = make(GUI + "PluginToolsScreen", hints, constant(GUI + "PluginToolsPopup$Tool", tool));
                 }
             } finally { call(mc, "func_71351_a", old); }
         }
         call(overlay, "func_146280_a", mc, get(menu, "field_146294_l"), get(menu, "field_146295_m"));
+        if (overlay.getClass().getName().equals(GUI + "PluginToolsScreen")) {
+            String page = step.split("_")[1];
+            Object form = get(overlay, "form"), setup = get(form, "setup");
+            if (page.equals("ENABLE") || page.equals("DISABLE")) {
+                set(form, "action", constant(WA + "client.auth.LimboAuthSetup$Action", page));
+                page = "FORM";
+            }
+            if (page.equals("DONE")) set(setup, "result", "disabled");
+            if (page.equals("KEY")) sampleKey(setup, form);
+            if (page.equals("CODES")) set(setup, "recovery", sampleCodes());
+            if (!page.equals("LOGOUT")) call(form, "show", constant(GUI + "PluginToolsPopup$Page", page));
+        }
         if (step.endsWith("_RECONNECT") && sharedForm(overlay)) {
             Object form = get(overlay, "form");
             set(form, "prompts", null);
@@ -450,10 +451,10 @@ public final class WawelGalleryVerbs implements Verbs {
         drawn = false;
     }
 
-    private void sampleKey(Object target) throws Exception {
+    private void sampleKey(Object target, Object qrTarget) throws Exception {
         String key = "DEMOSAMPLEDEMOSAMPLEDEMOSAMPLEAA";
         set(target, "key", key);
-        set(target.getClass().getName().equals(GUI + "FactorFlow") ? target : overlay, "qr", call(Class.forName(GUI + "AuthenticatorQr"), "forServer", "demo.invalid", "WaLocal", key));
+        set(qrTarget, "qr", call(Class.forName(GUI + "AuthenticatorQr"), "forServer", "demo.invalid", "WaLocal", key));
     }
 
     private String[] sampleCodes() {

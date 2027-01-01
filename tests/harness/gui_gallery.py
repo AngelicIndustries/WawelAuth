@@ -129,8 +129,7 @@ COMMON = {
     "FactorScreen": "factor_off factor_verify factor_recovery factor_on factor_removed",
     "PluginLoginScreen": "authme_login authme_register authme_code authme_reconnect "
                          "limboauth_login limboauth_register limboauth_code limboauth_reconnect",
-    "Logout": "authme_logout",
-    "LimboAuthScreen": "limboauth_logout limbo_menu limbo_enable limbo_key limbo_codes limbo_disable limbo_done",
+    "PluginToolsScreen": "authme_logout limboauth_logout limbo_menu limbo_enable limbo_key limbo_codes limbo_disable limbo_done",
     "StandaloneAccountManagerScreen": "toast", "GuiSkinCustomization": "skin_options", "ConfigGui": "config", "GuiConfig": "local_settings client_settings skin_settings", "GuiManageLan": "manage_lan",
 }
 

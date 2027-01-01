@@ -23,7 +23,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import industries.angelic.wawelauth.client.auth.LoginPlugin;
 import industries.angelic.wawelauth.client.auth.PluginAction;
 import industries.angelic.wawelauth.client.auth.PluginPrompts;
-import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
+import industries.angelic.wawelauth.client.gui.PluginToolsPopup.Tool;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 
 /** Keep the hint on the play handler so a reconnect cannot reuse a pending form. */
@@ -37,8 +37,8 @@ public final class PluginLoginControls {
     public static final class Hints extends PluginSession {
 
         private final ServerData server;
-        private final String address;
-        private final Session session;
+        final String address;
+        final Session session;
 
         public Hints(Minecraft mc, ServerData server, Assistance mode, Hints previous) {
             super(
@@ -55,7 +55,7 @@ public final class PluginLoginControls {
 
         public boolean receive(IChatComponent message) {
             Minecraft mc = Minecraft.getMinecraft();
-            if (mc.currentScreen instanceof LimboAuthScreen screen && screen.receive(this, message)) return true;
+            if (mc.currentScreen instanceof PluginToolsScreen screen && screen.receive(this, message)) return true;
             prompts.receive(promptText(message), Minecraft.getSystemTime());
             return false;
         }
@@ -153,17 +153,13 @@ public final class PluginLoginControls {
         }
     }
 
-    private static Hints current(Minecraft mc) {
+    static Hints current(Minecraft mc) {
         if (mc.thePlayer == null || mc.isSingleplayer() || !(mc.getNetHandler() instanceof Connection connection))
             return null;
         Hints hints = connection.wawelauth$pluginLoginHints();
         return hints != null && hints.server == mc.func_147104_D()
             && hints.session == mc.getSession()
             && hints.address.equals(hints.server.serverIP) ? hints : null;
-    }
-
-    static boolean canManage(Minecraft mc, Hints hints) {
-        return hints != null && current(mc) == hints && hints.canManage();
     }
 
     static boolean current(Minecraft mc, PluginPrompts prompts) {
@@ -226,7 +222,7 @@ public final class PluginLoginControls {
         Minecraft mc = Minecraft.getMinecraft();
         Hints hints = current(mc);
         boolean signIn = enabled(hints);
-        boolean limbo = canManage(mc, hints);
+        boolean limbo = hints != null && hints.canManage();
         int slot = signIn ? 1 : 0;
         int count = slot + (limbo ? 2 : 0);
         if (signIn) {
@@ -249,11 +245,13 @@ public final class PluginLoginControls {
         switch (button.control) {
             case LIMBO_FACTOR:
             case LIMBO_LOGOUT:
-                if (canManage(mc, hints))
-                    mc.displayGuiScreen(new LimboAuthScreen(mc, hints, button.control == Control.LIMBO_LOGOUT));
+                if (hints.canManage()) mc.displayGuiScreen(
+                    new PluginToolsScreen(
+                        hints,
+                        button.control == Control.LIMBO_LOGOUT ? Tool.LIMBO_LOGOUT : Tool.FACTOR));
                 return;
             case AUTHME_LOGOUT:
-                if (hints.prompts.canLogOut()) mc.displayGuiScreen(new Logout(hints));
+                if (hints.prompts.canLogOut()) mc.displayGuiScreen(new PluginToolsScreen(hints, Tool.AUTHME_LOGOUT));
                 return;
             case LOGIN:
                 if (!enabled(hints) || hints.prompts.canLogOut()) return;
@@ -263,32 +261,5 @@ public final class PluginLoginControls {
         PluginAction action = hints.prompts.suggestion();
         mc.displayGuiScreen(
             new PluginLoginScreen(mc, hints.prompts, action == null ? PluginAction.LOGIN : action, false));
-    }
-
-    private static final class Logout extends PluginPromptScreen {
-
-        private final Hints hints;
-
-        Logout(Hints hints) {
-            super(
-                GuiText.tr("wawelauth.gui.authme.logout_prompt"),
-                GuiText.tr("wawelauth.gui.plugin_login.destination", hints.session.getUsername(), hints.address));
-            this.hints = hints;
-        }
-
-        @Override
-        public void initGui() {
-            layout(0);
-            halfButton(1, false, buttonsY, "gui.cancel", ButtonStyle.NORMAL);
-            halfButton(0, true, buttonsY, "wawelauth.gui.plugin_login.logout", ButtonStyle.DANGER);
-        }
-
-        @Override
-        protected void actionPerformed(GuiButton button) {
-            if (mc.currentScreen != this) return;
-            mc.displayGuiScreen(null);
-            if (button.id == 0 && current(mc) == hints && hints.prompts.canLogOut())
-                mc.thePlayer.sendChatMessage("/logout");
-        }
     }
 }
