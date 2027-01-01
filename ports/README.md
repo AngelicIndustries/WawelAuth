@@ -129,6 +129,15 @@ Pass `--textures` to test drag and drop, native file selection, model choice, GI
 
 Pass `--plugin-forms` to test client-only plugin dialogs, an interrupted registration and the pause controls. The runner uses a loopback Forge server with a small test mod accepting only fixed synthetic commands. It requires a JDK 17 with `javac` beside `java`.
 
+To run stock plugins with WA only on the client, point `--runtime` at a directory of the pinned jars below. Keep `--java` on JDK 17 and supply an accepted EULA file via `--eula`. Each run starts fresh loopback servers and a disposable player. The client exercises registration, two-step login and logout. The Python environment needs `cryptography`.
+
+| Replay | Additional arguments | Runtime files |
+| --- | --- | --- |
+| Paper | `--live-plugin authme --server-java "$JAVA21_HOME/bin/java"` | Paper 1.21.11 build 133, AuthMe 6.1.0 Paper build 2795, ViaVersion and ViaBackwards 5.13.2 |
+| Velocity | `--live-plugin limboauth --server-java "$JAVA25_HOME/bin/java"` | Velocity 4.2.0 build 30, LimboAPI 1.2.0, LimboAuth 1.1.14 dev build, vanilla 1.20.1 server |
+
+See `tests/harness/{authme_totp,limboauth,proxy_fixture,forge1201_live_plugins}.py` for filenames and SHA-256 checks. Paper can use a cached `mojang_1.21.11.jar` and downloads plugin libraries at startup. The Velocity replay requires `zbarimg` for local QR decoding and runs two vanilla backends to check transfers.
+
 Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 
 Pass `--api-hosts` to launch with four custom authlib URLs, join through Launcher, sign in with a different WA provider and switch back. The replay checks both identities and their textures, and verifies that only the explicit WA account is saved.

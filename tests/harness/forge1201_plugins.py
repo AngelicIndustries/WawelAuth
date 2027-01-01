@@ -30,6 +30,38 @@ displayTest="IGNORE_ALL_VERSION"
             mod.write(path, path.relative_to(classes))
 
 
+class PluginWindow:
+    def __init__(self, ui):
+        self.ui = ui
+
+    def bounds(self):
+        strip = subprocess.check_output(["import", "-window", self.ui.window, "-crop", "1x540+230+0",
+                                         "-depth", "8", "rgb:-"], env=self.ui.env, timeout=6)
+        border = bytes.fromhex("666a6d") * 2
+        panel = bytes.fromhex("222426") * 3
+        start, end = strip.find(border + panel), strip.rfind(panel + border)
+        if 0 <= start < end:
+            return start // 3, end // 3 + 5
+
+    def popup(self):
+        return wait(self.bounds, "plugin popup", self.ui.runner, 6)
+
+    def enter(self, text, tabs=False):
+        top, _ = self.popup()
+        self.ui.click(334, top + (150 if tabs else 102))
+        self.ui.type_input(text)
+        self.ui.x("key", "Return")
+
+    def accept(self):
+        _, bottom = self.popup()
+        self.ui.click(600, bottom - 38)
+
+    def pause(self, slot):
+        self.ui.x("key", "Escape")
+        self.ui.click(32 + 48 * slot, 32)
+        self.popup()
+
+
 def replay(ui):
     game = ui.client_log.parents[1]
     events = []
@@ -55,37 +87,12 @@ def replay(ui):
         if action:
             print("Verified command", action, flush=True)
 
-    def bounds():
-        strip = subprocess.check_output(["import", "-window", ui.window, "-crop", "1x540+230+0",
-                                         "-depth", "8", "rgb:-"], env=ui.env, timeout=6)
-        border = bytes.fromhex("666a6d") * 2
-        panel = bytes.fromhex("222426") * 3
-        start, end = strip.find(border + panel), strip.rfind(panel + border)
-        if 0 <= start < end:
-            return start // 3, end // 3 + 5
-
-    def popup():
-        return wait(bounds, "plugin popup", ui.runner, 6)
-
-    def enter(text, tabs=False):
-        top, _ = popup()
-        ui.click(334, top + (150 if tabs else 102))
-        ui.x("type", text)
-        ui.x("key", "Return")
-
-    def accept():
-        _, bottom = popup()
-        ui.click(600, bottom - 38)
-
     def joined(n):
         wait(lambda: read(ui.log).count("WAStartup joined the game") == n, "join", ui.runner, 15)
         time.sleep(1.6)
 
-    def pause(slot):
-        ui.x("key", "Escape")
-        ui.click(32 + 48 * slot, 32)
-        popup()
-
+    form = PluginWindow(ui)
+    bounds, popup, enter, accept, pause = form.bounds, form.popup, form.enter, form.accept, form.pause
     ui.click(480, 100)
     ui.click(850, 30)
     ui.popup(134)
@@ -191,6 +198,6 @@ def replay(ui):
     require(not bounds(), "disabled plugin forms opened after reload")
     ui.disconnect("WAStartup", 4)
     print("Verified disabled setting on a fresh server list", flush=True)
-    require("synthetic" not in read(ui.client_log), "command input in client log")
+    require("synthetic" not in read(ui.client_log).replace(str(game), ""), "command input in client log")
     sent()
     ui.quit()

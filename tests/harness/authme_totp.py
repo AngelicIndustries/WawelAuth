@@ -24,7 +24,7 @@ PLUGINS = {
 }
 
 
-def prepare(root, args, dist):
+def prepare(root, args, dist, *, plugins=PLUGINS, eula=None):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
@@ -33,18 +33,21 @@ def prepare(root, args, dist):
     server.jvm_args = ("-Xmx1536m", "-XX:ActiveProcessorCount=4")
     root.mkdir()
     private_game(root, root)
-    for name in (dist.jar, "eula.txt"):
-        shutil.copyfile(args.runtime / name, root / name)
+    shutil.copyfile(args.runtime / dist.jar, root / dist.jar)
+    shutil.copyfile(eula or args.runtime / "eula.txt", root / "eula.txt")
     (root / "server.properties").write_text(
         f"server-ip={HOST}\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\n"
         "enable-query=false\nenable-rcon=false\nview-distance=3\nsimulation-distance=3\n"
-        "generate-structures=false\nlevel-type=minecraft:flat\nallow-nether=false\nlevel-seed=913\n")
+        "generate-structures=false\nlevel-type=minecraft:flat\nallow-nether=false\nlevel-seed=913\n"
+        'generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1}]}\n')
     (root / "spigot.yml").write_text("commands:\n  log: false\n")
     config = root / "plugins/AuthMe/config.yml"
     config.parent.mkdir(parents=True)
-    for name in PLUGINS:
-        shutil.copyfile(args.runtime / name, root / "plugins" / name)
-    # 1.7.10 understands chat prompts, not modern Paper dialog packets.
+    for name, digest in plugins.items():
+        source = args.runtime / name
+        require(hashlib.sha256(source.read_bytes()).hexdigest() == digest, "wrong " + name)
+        shutil.copyfile(source, root / "plugins" / name)
+    # Clients predating Paper dialogs use chat prompts.
     config.write_text("""settings:
     sessions:
         enabled: false
@@ -139,6 +142,4 @@ if __name__ == "__main__":
     parser.set_defaults(mode="stock")
     args = parser.parse_args()
     require("eula=true" in read(args.runtime / "eula.txt").splitlines(), "use an EULA-accepted installation")
-    for name, digest in PLUGINS.items():
-        require(hashlib.sha256((args.runtime / name).read_bytes()).hexdigest() == digest, "wrong " + name)
     run(args, scenario)

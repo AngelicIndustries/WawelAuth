@@ -269,6 +269,12 @@ class Window:
         subprocess.run(["xdotool", "windowfocus", self.window, *params], check=True, env=self.env, timeout=6)
         time.sleep(0.25)
 
+    def type_input(self, text):
+        # Keep fixture inputs out of process arguments and subprocess failure messages.
+        subprocess.run(["xdotool", "windowfocus", self.window, "type", "--file", "-"], input=text,
+                       text=True, check=True, env=self.env, timeout=6)
+        time.sleep(0.25)
+
     def click(self, left, top):
         self.x("mousemove", "--window", self.window, str(left), str(top), "click", "1")
 
@@ -1088,6 +1094,9 @@ def main():
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
     parser.add_argument("--api-hosts", action="store_true", help="switch between a custom authlib environment and WA")
     parser.add_argument("--proxies", action="store_true", help="check provider and game proxy forms against loopback")
+    parser.add_argument("--live-plugin", choices=("authme", "limboauth"), help="real Paper or Velocity plugin runtime")
+    parser.add_argument("--server-java", type=lambda value: Path(value).resolve(strict=True),
+                        help="Java executable for Paper or Velocity")
     parser.add_argument("--plugin-forms", action="store_true", help="client-side AuthMe and LimboAuth dialogs with synthetic commands")
     parser.add_argument("--local-auth", action="store_true", help="review a local provider from the server picker")
     parser.add_argument("--hosted", action="store_true", help="exercise hosted accounts and two-step verification over loopback HTTPS")
@@ -1099,14 +1108,16 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    forms = (args.textures, args.manager, args.proxies, args.hosted, args.local_auth, args.plugin_forms)
+    forms = (args.textures, args.manager, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
         parser.error("--api-hosts is a separate launcher check")
     if sum(forms) > 1:
         parser.error("choose one GUI replay")
     if any(forms) and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
-        parser.error("--manager, --proxies, --hosted, --local-auth, --plugin-forms and --textures run separately from the sign-in and join checks")
+        parser.error("form replays run separately from the sign-in and join checks")
+    if bool(args.live_plugin) != bool(args.server_java):
+        parser.error("use --live-plugin and --server-java together")
     if args.accounts and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
@@ -1123,10 +1134,16 @@ def main():
             browser_prompts(root, args)
             print("PASS: Forge 1.20.1 browser prompts")
             return
-        replay(root, issuer, args)
+        if args.live_plugin:
+            import forge1201_live_plugins
+            providers, _ = local_providers(issuer, False)
+            forge1201_live_plugins.run(root, args, lambda endpoint: client(
+                root, args, endpoint.port, providers, "first", endpoint.process, endpoint.log))
+        else:
+            replay(root, issuer, args)
     modes = {"plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
-    mode = next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
+    mode = args.live_plugin or next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")
 
 

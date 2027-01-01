@@ -25,7 +25,7 @@ PLUGINS = {
 }
 
 
-def proxy(root, args, first, second):
+def proxy(root, args, first, second, *, veto_plugin=True):
     server = velocity(root, args, first, second, "NONE",
                       ("Loaded plugin limboapi 1.2.0", "Loaded plugin limboauth 1.1.14"))
     config = root / "plugins/limboauth/config.yml"
@@ -46,7 +46,8 @@ def proxy(root, args, first, second):
         require(count == 1, "missing setting " + key)
     config.write_text(data.replace("  mod:\n    enabled: true", "  mod:\n    enabled: false"))
     dependencies = [root / "plugins" / name for name in PLUGINS]
-    velocity_plugin(root, args, "LimboVeto", [root / VELOCITY.jar, *dependencies], ("limboauth",))
+    if veto_plugin:
+        velocity_plugin(root, args, "LimboVeto", [root / VELOCITY.jar, *dependencies], ("limboauth",))
     return server
 
 

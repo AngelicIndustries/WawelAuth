@@ -229,7 +229,8 @@ def arguments(parser):
     for option in ("runtime", "eula", "wa", "java"):
         parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
     args = parser.parse_args()
-    require((args.runtime / ARGS).is_file(), "supply an installed Forge 47.4.29 runtime")
+    if not getattr(args, "live_plugin", None):
+        require((args.runtime / ARGS).is_file(), "supply an installed Forge 47.4.29 runtime")
     require("eula=true" in read(args.eula).splitlines(), "supply an accepted EULA file")
     return args
 
