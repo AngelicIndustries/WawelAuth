@@ -120,13 +120,8 @@ public class AuthService {
         profile.setUploadableTextures(uploadable);
         profile.setCreatedAt(now);
 
-        WawelServer server = WawelServer.instance();
-        if (server == null) {
-            throw NetException.serviceUnavailable("Server registration module is not available.");
-        }
-
         try {
-            server.runInTransaction(() -> {
+            factors.transaction(() -> {
                 if (userDAO.findByUsername(username) != null) {
                     throw new RegistrationFailedException("Username is already taken.");
                 }
@@ -144,6 +139,7 @@ public class AuthService {
 
                 userDAO.create(user);
                 profileDAO.create(profile);
+                return null;
             });
         } catch (RegistrationFailedException e) {
             throw NetException.forbidden(e.getMessage());

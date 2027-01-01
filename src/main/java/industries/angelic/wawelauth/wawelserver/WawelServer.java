@@ -10,24 +10,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import industries.angelic.wawelauth.Config;
+import industries.angelic.wawelauth.Tags;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.packet.PacketHandler;
+import industries.angelic.wawelauth.packet.SkinInvalidatePacket;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.crypto.KeyManager;
-import industries.angelic.wawelauth.wawelcore.crypto.PropertySigner;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import industries.angelic.wawelauth.wawelcore.storage.InviteDAO;
 import industries.angelic.wawelauth.wawelcore.storage.ProfileDAO;
-import industries.angelic.wawelauth.wawelcore.storage.SessionDAO;
 import industries.angelic.wawelauth.wawelcore.storage.TokenDAO;
 import industries.angelic.wawelauth.wawelcore.storage.UserDAO;
 import industries.angelic.wawelauth.wawelcore.storage.UserListProviderBindingDAO;
-import industries.angelic.wawelauth.wawelcore.storage.memory.InMemorySessionDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
-import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteInviteDAO;
-import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteProfileDAO;
-import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteTokenDAO;
-import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserDAO;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserListProviderBindingDAO;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
@@ -48,17 +44,10 @@ public class WawelServer {
     private final ServerConfig serverConfig;
     private final SqliteDatabase database;
     private final ServerNames names;
-    private final KeyManager keyManager;
-    private final HttpRouter router;
-    private final UserDAO userDAO;
-    private final ProfileDAO profileDAO;
-    private final TokenDAO tokenDAO;
-    private final InviteDAO inviteDAO;
+    private final LocalAuthService local;
     private final UserListProviderBindingDAO userListProviderBindingDAO;
     private final PublicPageService publicPageService;
     private final ExecutorService httpWorkerPool;
-    private final SessionService sessionService;
-    private final FactorStore factorStore;
     private final AtomicBoolean rotatingFactorKey = new AtomicBoolean();
 
     private WawelServer(File stateDir, File world, File root) {
@@ -101,89 +90,33 @@ public class WawelServer {
         // Discover fallback providers' public signing keys
         FallbackKeyDiscovery.discoverKeys(config, WawelAuth::debug);
 
-        // Crypto
-        keyManager = new KeyManager(stateDir);
-        keyManager.loadOrGenerate();
-        PropertySigner signer = new PropertySigner(keyManager);
-
-        // DAOs
-        userDAO = new SqliteUserDAO(database);
-        tokenDAO = new SqliteTokenDAO(database);
-        profileDAO = new SqliteProfileDAO(database);
-        inviteDAO = new SqliteInviteDAO(database);
         userListProviderBindingDAO = new SqliteUserListProviderBindingDAO(database);
-        SessionDAO sessionDAO = new InMemorySessionDAO(
-            config.getTokens()
-                .getSessionTimeoutMs(),
-            10_000);
-
-        // File stores
-        TextureFileStore textureFileStore = new TextureFileStore(stateDir);
-        sweepOrphanedTextures(textureFileStore);
-
-        // Services
-        ProfileService profileService = new ProfileService(signer);
-        RequestRateLimiter rateLimiter = new RequestRateLimiter();
-        factorStore = new FactorStore(database, stateDir.toPath());
-        AuthService authService = new AuthService(
-            userDAO,
-            tokenDAO,
-            profileDAO,
-            inviteDAO,
-            profileService,
-            rateLimiter,
-            new FactorService(database, factorStore, config, userDAO, tokenDAO, java.time.Clock.systemUTC()),
-            config);
-        FallbackProxyService fallbackProxyService = new FallbackProxyService(config);
-        sessionService = new SessionService(tokenDAO, profileDAO, sessionDAO, profileService, fallbackProxyService);
-        TextureService textureService = new TextureService(tokenDAO, profileDAO, textureFileStore);
+        local = new LocalAuthService(
+            stateDir,
+            database,
+            config,
+            Tags.VERSION,
+            id -> PacketHandler.sendToAll(new SkinInvalidatePacket(id)),
+            WawelAuth::debug);
         AdminWebService adminWebService = new AdminWebService(
             config,
-            userDAO,
-            profileDAO,
-            tokenDAO,
-            inviteDAO,
-            rateLimiter,
-            textureFileStore);
+            local.userDAO,
+            local.profileDAO,
+            local.tokenDAO,
+            local.inviteDAO,
+            local.rateLimiter,
+            local.textureFileStore);
         publicPageService = new PublicPageService(config);
 
-        // Router
-        router = new HttpRouter();
-        YggdrasilRoutes.register(
-            router,
-            config,
-            keyManager,
-            authService,
-            sessionService,
-            fallbackProxyService,
-            textureService,
-            profileService,
-            profileDAO,
-            textureFileStore);
-        adminWebService.registerRoutes(router);
-        publicPageService.registerRoutes(router);
+        adminWebService.registerRoutes(local.getRouter());
+        publicPageService.registerRoutes(local.getRouter());
 
+        String publicKey = local.getKeyManager()
+            .getPublicKeyBase64();
         WawelAuth.LOG.info(
             "WawelAuth server module started. Public key: {}...{}",
-            keyManager.getPublicKeyBase64()
-                .substring(0, 16),
-            keyManager.getPublicKeyBase64()
-                .substring(
-                    keyManager.getPublicKeyBase64()
-                        .length() - 8));
-    }
-
-    private void sweepOrphanedTextures(TextureFileStore textureFileStore) {
-        int deleted = 0;
-        for (String hash : textureFileStore.listStoredHashes()) {
-            if (!profileDAO.isTextureHashReferenced(hash)) {
-                textureFileStore.delete(hash);
-                deleted++;
-            }
-        }
-        if (deleted > 0) {
-            WawelAuth.LOG.info("Deleted {} orphaned texture file(s).", deleted);
-        }
+            publicKey.substring(0, 16),
+            publicKey.substring(publicKey.length() - 8));
     }
 
     public static synchronized void start(File stateDir, File world, File root) {
@@ -216,7 +149,7 @@ public class WawelServer {
     }
 
     String factorKeyName() {
-        return factorStore.activeKey()
+        return local.factorStore.activeKey()
             .getFileName()
             .toString();
     }
@@ -227,7 +160,7 @@ public class WawelServer {
         try {
             httpWorkerPool.execute(() -> {
                 try {
-                    factorStore.rotateKey();
+                    local.factorStore.rotateKey();
                     WawelAuth.LOG.info(
                         "Rotated factor key to {}. Back up the new key and database. Previous key retained.",
                         factorKeyName());
@@ -248,7 +181,7 @@ public class WawelServer {
     }
 
     public HttpRouter getRouter() {
-        return router;
+        return local.getRouter();
     }
 
     public ExecutorService getHttpWorkerPool() {
@@ -256,7 +189,7 @@ public class WawelServer {
     }
 
     public Map<String, Object> consumeLocalHasJoinedProfile(String username, String serverId, String ip) {
-        return sessionService.consumeLocalHasJoinedProfile(username, serverId, ip);
+        return local.consumeLocalHasJoinedProfile(username, serverId, ip);
     }
 
     public ServerConfig getServerConfig() {
@@ -273,23 +206,23 @@ public class WawelServer {
     }
 
     public KeyManager getKeyManager() {
-        return keyManager;
+        return local.getKeyManager();
     }
 
     public UserDAO getUserDAO() {
-        return userDAO;
+        return local.userDAO;
     }
 
     public ProfileDAO getProfileDAO() {
-        return profileDAO;
+        return local.profileDAO;
     }
 
     public TokenDAO getTokenDAO() {
-        return tokenDAO;
+        return local.tokenDAO;
     }
 
     public InviteDAO getInviteDAO() {
-        return inviteDAO;
+        return local.inviteDAO;
     }
 
     public UserListProviderBindingDAO getUserListProviderBindingDAO() {

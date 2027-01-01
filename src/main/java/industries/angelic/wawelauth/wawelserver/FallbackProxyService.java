@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
@@ -23,7 +24,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
@@ -65,11 +65,19 @@ public class FallbackProxyService {
     private final Cache<String, CachedJson> profileCache;
     private final Cache<String, CachedTexture> textureCache;
 
-    public FallbackProxyService(ServerConfig serverConfig) {
-        this(serverConfig, PROFILE_CACHE_MAX_BYTES, TEXTURE_CACHE_MAX_BYTES);
+    private final Consumer<String> debug;
+
+    public FallbackProxyService(ServerConfig serverConfig, Consumer<String> debug) {
+        this(serverConfig, PROFILE_CACHE_MAX_BYTES, TEXTURE_CACHE_MAX_BYTES, debug);
     }
 
-    FallbackProxyService(ServerConfig serverConfig, long profileCacheMaxBytes, long textureCacheMaxBytes) {
+    FallbackProxyService(ServerConfig config, long profileCacheMaxBytes, long textureCacheMaxBytes) {
+        this(config, profileCacheMaxBytes, textureCacheMaxBytes, ignored -> {});
+    }
+
+    private FallbackProxyService(ServerConfig serverConfig, long profileCacheMaxBytes, long textureCacheMaxBytes,
+        Consumer<String> debug) {
+        this.debug = debug;
         this.serverConfig = serverConfig;
         this.gson = new GsonBuilder().disableHtmlEscaping()
             .create();
@@ -117,15 +125,15 @@ public class FallbackProxyService {
             try {
                 JsonResponse response = getJson(url.toString());
                 if (response.status == 200 && response.body != null) {
-                    WawelAuth.debug("Fallback hasJoined hit: " + entry.displayName);
+                    debug.accept("Fallback hasJoined hit: " + entry.displayName);
                     return normalizeProfile(response.body, true);
                 }
                 if (response.status != 204 && response.status != 404) {
-                    WawelAuth.debug(
+                    debug.accept(
                         "Fallback hasJoined non-terminal status from " + entry.displayName + ": " + response.status);
                 }
             } catch (IOException e) {
-                WawelAuth.debug("Fallback hasJoined failed for " + entry.displayName + ": " + e.getMessage());
+                debug.accept("Fallback hasJoined failed for " + entry.displayName + ": " + e.getMessage());
             }
         }
 
@@ -143,7 +151,7 @@ public class FallbackProxyService {
             String cacheKey = entry.key + "|" + uuidUnsigned + "|unsigned=" + normalizeUnsignedParam(unsignedParam);
             JsonObject cached = getCachedProfile(cacheKey);
             if (cached != null) {
-                WawelAuth.debug("Fallback profile cache hit: " + entry.displayName + " " + uuidUnsigned);
+                debug.accept("Fallback profile cache hit: " + entry.displayName + " " + uuidUnsigned);
                 return cached;
             }
 
@@ -159,15 +167,15 @@ public class FallbackProxyService {
                 if (response.status == 200 && response.body != null) {
                     JsonObject transformed = normalizeProfile(response.body, signed);
                     cacheProfile(cacheKey, transformed, entry.ttlMs);
-                    WawelAuth.debug("Fallback profile hit: " + entry.displayName + " " + uuidUnsigned);
+                    debug.accept("Fallback profile hit: " + entry.displayName + " " + uuidUnsigned);
                     return transformed;
                 }
                 if (response.status != 204 && response.status != 404) {
-                    WawelAuth.debug(
+                    debug.accept(
                         "Fallback profile non-terminal status from " + entry.displayName + ": " + response.status);
                 }
             } catch (IOException e) {
-                WawelAuth.debug("Fallback profile failed for " + entry.displayName + ": " + e.getMessage());
+                debug.accept("Fallback profile failed for " + entry.displayName + ": " + e.getMessage());
             }
         }
 

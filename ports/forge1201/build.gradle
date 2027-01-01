@@ -35,6 +35,9 @@ dependencies {
     implementation files(configurations.embedded)
     implementation minecraft.dependency('net.minecraftforge:forge:1.20.1-47.4.29')
     testImplementation 'junit:junit:4.13.2'
+    testImplementation('io.netty:netty-codec-http:4.1.82.Final') { transitive = false }
+    testImplementation 'com.eatthepath:java-otp:0.4.0'
+    testImplementation "org.bouncycastle:bcprov-jdk15to18:${versions.bouncyCastleVersion}"
 }
 
 // Keep all platform types out of the shared session and name-allocation code.
@@ -62,6 +65,26 @@ sourceSets.main.java {
 
 sourceSets.test.java {
     srcDir '../../src/test/java'
+
+    // Exercise the host on modern Netty before enabling the dedicated server adapter.
+    srcDir '../../src/main/java'
+    def wa = 'industries/angelic/wawelauth'
+    file('../host-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
+    include "$wa/wawelnet/BinaryResponse.java", "$wa/wawelserver/TextureFileStore.java"
+    for (def name : [
+        'config/ServerConfig', 'crypto/KeyManager', 'crypto/PropertySigner', 'crypto/PasswordHasher',
+        'util/OwnerOnlyFileIO', 'data/PendingSession', 'data/StoredTexture', 'data/TextureData',
+        'data/TokenState', 'data/Wawel*', 'storage/memory/InMemorySessionDAO', 'storage/SessionDAO'
+    ]) {
+        include "$wa/wawelcore/${name}.java"
+    }
+    for (def name : ['Invite', 'Profile', 'User', 'Token']) {
+        include "$wa/wawelcore/storage/${name}DAO.java", "$wa/wawelcore/storage/sqlite/Sqlite${name}DAO.java"
+    }
+    for (def name : ['LocalAuthService', 'FactorService', 'YggdrasilMetadataTextureLimits', 'FallbackProxyServiceCache']) {
+        include "$wa/wawelserver/${name}Test.java"
+    }
+
     include 'industries/angelic/wawelauth/forge1201/**'
     include 'industries/angelic/wawelauth/wawelclient/oauth/DeviceAuthorizationTest.java'
     include 'industries/angelic/wawelauth/client/gui/StandaloneManagerSelectionTest.java'

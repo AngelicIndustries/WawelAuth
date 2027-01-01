@@ -15,7 +15,7 @@ public class YggdrasilMetadataTextureLimitsTest {
     private static final String PUBLIC_KEY = "AQID";
 
     private static JsonObject metadata(ServerConfig config) {
-        return new Gson().toJsonTree(YggdrasilRoutes.buildMetadata(config, PUBLIC_KEY))
+        return new Gson().toJsonTree(YggdrasilRoutes.buildMetadata(config, PUBLIC_KEY, "test"))
             .getAsJsonObject()
             .getAsJsonObject("meta")
             .getAsJsonObject("wawelauth");

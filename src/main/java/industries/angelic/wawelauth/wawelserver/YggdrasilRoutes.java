@@ -27,13 +27,13 @@ public final class YggdrasilRoutes {
 
     public static void register(HttpRouter router, ServerConfig config, KeyManager keyManager, AuthService authService,
         SessionService sessionService, FallbackProxyService fallbackProxyService, TextureService textureService,
-        ProfileService profileService, ProfileDAO profileDAO, TextureFileStore textureFileStore) {
+        ProfileService profileService, ProfileDAO profileDAO, TextureFileStore textureFileStore, String version) {
         String prefix = config.getApiRoutePrefix();
 
         // GET apiRoot path: API metadata
-        router.get(route(prefix, "/"), ctx -> buildMetadata(config, keyManager.getPublicKeyBase64()));
+        router.get(route(prefix, "/"), ctx -> buildMetadata(config, keyManager.getPublicKeyBase64(), version));
         if (!prefix.isEmpty()) {
-            router.get(prefix + "/", ctx -> buildMetadata(config, keyManager.getPublicKeyBase64()));
+            router.get(prefix + "/", ctx -> buildMetadata(config, keyManager.getPublicKeyBase64(), version));
         }
 
         // Auth endpoints
@@ -145,7 +145,7 @@ public final class YggdrasilRoutes {
         return prefix + path;
     }
 
-    static Map<String, Object> buildMetadata(ServerConfig config, String publicKeyBase64) {
+    static Map<String, Object> buildMetadata(ServerConfig config, String publicKeyBase64, String version) {
         Map<String, Object> root = new LinkedHashMap<>();
 
         // Meta section
@@ -154,10 +154,7 @@ public final class YggdrasilRoutes {
             "implementationName",
             config.getMeta()
                 .getImplementationName());
-        meta.put(
-            "implementationVersion",
-            config.getMeta()
-                .getImplementationVersion());
+        meta.put("implementationVersion", version);
         meta.put("serverName", config.getServerName());
 
         // Links

@@ -24,9 +24,8 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-import org.bouncycastle.util.encoders.Base32;
-
 import com.eatthepath.otp.TimeBasedOneTimePasswordGenerator;
+import com.google.common.io.BaseEncoding;
 
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
 import industries.angelic.wawelauth.wawelcore.util.HexUtil;
@@ -57,8 +56,8 @@ final class FactorStore {
     }
 
     static String setupKey(byte[] secret) {
-        return Base32.toBase32String(secret)
-            .toUpperCase(Locale.ROOT);
+        return BaseEncoding.base32()
+            .encode(secret);
     }
 
     String generation(UUID user) {

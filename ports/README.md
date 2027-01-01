@@ -13,6 +13,8 @@ The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for
 
 The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects use the same account store, provider registry, picker model, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
 
+The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-sources.txt) without Minecraft or Forge. The legacy server uses this service. Forge 1.20.1 runs it in tests with its matching Netty HTTP codec. The modern jar does not host Local Auth yet.
+
 Keep loader events, mixin targets, Minecraft types and rendering in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
 ## Forge 1.20.1 server prototype

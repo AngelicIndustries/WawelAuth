@@ -715,10 +715,27 @@ val compilePortableServer = tasks.register<JavaCompile>("compilePortableServer")
         compilePortableProtocol,
         portableGson,
         portableServerLibraries,
-        sourceSets.named("injectedTags").get().output.classesDirs,
     )
     options.annotationProcessorPath = files()
     destinationDirectory.set(layout.buildDirectory.dir("portableServer"))
+}
+
+// The local Yggdrasil service must compile without either game adapter.
+val hostSources = providers.fileContents(layout.projectDirectory.file("ports/host-sources.txt")).asText
+val portableHttp = configurations.detachedConfiguration(
+    dependencies.create("io.netty:netty-all:4.0.10.Final"),
+    dependencies.create("com.eatthepath:java-otp:0.4.0"),
+)
+val compilePortableLocalAuth = tasks.register<JavaCompile>("compilePortableLocalAuth") {
+    source(mainSourceSet.java.matching {
+        val root = "industries/angelic/wawelauth"
+        hostSources.get().lineSequence().filter { it.isNotBlank() }.forEach { include("$root/$it") }
+        include("$root/api/SkinImageUtil.java", "$root/wawelcore/image/**")
+    })
+    classpath = files(compilePortableIdentity, compilePortableProtocol, compilePortableServer,
+        portableGson, portableServerLibraries, portableHttp)
+    options.annotationProcessorPath = files()
+    destinationDirectory.set(layout.buildDirectory.dir("portableLocalAuth"))
 }
 
 // Use the same client sources as the modern port, without any Minecraft, Forge or UI libraries.
@@ -743,7 +760,7 @@ val compilePortableAccounts = tasks.register<JavaCompile>("compilePortableAccoun
 }
 
 tasks.named("check").configure {
-    dependsOn(compilePortablePicker, compilePortableForms, compilePortableServer, compilePortableAccounts)
+    dependsOn(compilePortablePicker, compilePortableForms, compilePortableServer, compilePortableLocalAuth, compilePortableAccounts)
     dependsOn(verifyLegacyBytecode, verifyCurseForgeJars, verifyDistributionJars)
 }
 

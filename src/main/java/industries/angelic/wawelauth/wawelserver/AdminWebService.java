@@ -46,6 +46,7 @@ import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 
 import industries.angelic.wawelauth.Config;
+import industries.angelic.wawelauth.Tags;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelFaceRendererServer;
 import industries.angelic.wawelauth.packet.PacketHandler;
@@ -285,10 +286,7 @@ public class AdminWebService {
             "implementationName",
             serverConfig.getMeta()
                 .getImplementationName());
-        out.put(
-            "modVersion",
-            serverConfig.getMeta()
-                .getImplementationVersion());
+        out.put("modVersion", Tags.VERSION);
         out.put(
             "registrationPolicy",
             serverConfig.getRegistration()

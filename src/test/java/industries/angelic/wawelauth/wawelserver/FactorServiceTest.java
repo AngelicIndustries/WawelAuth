@@ -110,7 +110,7 @@ public class FactorServiceTest {
             tokens,
             new SqliteProfileDAO(db),
             null,
-            new ProfileService(null),
+            new ProfileService(null, config),
             new RequestRateLimiter(),
             factors,
             config);

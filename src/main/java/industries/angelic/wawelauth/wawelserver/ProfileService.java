@@ -13,7 +13,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import industries.angelic.wawelauth.Config;
+import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.crypto.PropertySigner;
 import industries.angelic.wawelauth.wawelcore.data.ProfileProperty;
 import industries.angelic.wawelauth.wawelcore.data.TextureData;
@@ -31,7 +31,10 @@ public class ProfileService {
     private final PropertySigner signer;
     private final Gson gson;
 
-    public ProfileService(PropertySigner signer) {
+    private final ServerConfig config;
+
+    public ProfileService(PropertySigner signer, ServerConfig config) {
+        this.config = config;
         this.signer = signer;
         this.gson = new GsonBuilder().create();
     }
@@ -134,8 +137,7 @@ public class ProfileService {
     }
 
     private ProfileProperty buildTexturesProperty(WawelProfile profile, boolean signed) {
-        String apiRoot = Config.server()
-            .getEffectiveApiRoot();
+        String apiRoot = config.getEffectiveApiRoot();
 
         TextureData textureData = new TextureData(System.currentTimeMillis(), profile.getUuid(), profile.getName());
 
@@ -162,8 +164,7 @@ public class ProfileService {
         // Add ELYTRA if present and allowed
         String elytraHash = profile.getElytraHash();
         if (elytraHash != null && !elytraHash.isEmpty()
-            && Config.server()
-                .getTextures()
+            && config.getTextures()
                 .isAllowElytra()) {
             String url = buildTextureUrl(apiRoot, elytraHash);
             textureData.putTexture(TextureType.ELYTRA, new TextureData.TextureRef(url));

@@ -7,7 +7,6 @@ import java.util.List;
 
 import com.google.gson.annotations.SerializedName;
 
-import industries.angelic.wawelauth.Tags;
 import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.ping.ProviderAdvertisement;
 
@@ -589,13 +588,6 @@ public class ServerConfig implements ProviderAdvertisement {
 
         public String getImplementationName() {
             return WawelCore.NAME;
-        }
-
-        /**
-         * Returns the mod version from Tags. Not configurable.
-         */
-        public String getImplementationVersion() {
-            return Tags.VERSION;
         }
 
         public String getServerHomepage() {

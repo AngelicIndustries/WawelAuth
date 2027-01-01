@@ -29,6 +29,7 @@ import com.mojang.authlib.GameProfile;
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.ModContainer;
 import industries.angelic.wawelauth.Config;
+import industries.angelic.wawelauth.Tags;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelFaceRendererServer;
 import industries.angelic.wawelauth.compat.dynmap.DynmapSkinUrlResolver;
@@ -270,9 +271,7 @@ public final class PublicPageService {
             StringUtil.trimToNull(
                 serverConfig.getMeta()
                     .getImplementationName()),
-            StringUtil.trimToNull(
-                serverConfig.getMeta()
-                    .getImplementationVersion()),
+            StringUtil.trimToNull(Tags.VERSION),
             StringUtil.trimToNull(
                 serverConfig.getMeta()
                     .getPublicDescription()),

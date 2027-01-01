@@ -2,11 +2,11 @@ package industries.angelic.wawelauth.wawelserver;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.google.gson.JsonObject;
 
-import industries.angelic.wawelauth.Config;
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.PendingSession;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
@@ -31,8 +31,14 @@ public class SessionService {
     private final ProfileService profileService;
     private final FallbackProxyService fallbackProxyService;
 
+    private final ServerConfig config;
+    private final Consumer<String> debug;
+
     public SessionService(TokenDAO tokenDAO, ProfileDAO profileDAO, SessionDAO sessionDAO,
-        ProfileService profileService, FallbackProxyService fallbackProxyService) {
+        ProfileService profileService, FallbackProxyService fallbackProxyService, ServerConfig config,
+        Consumer<String> debug) {
+        this.config = config;
+        this.debug = debug;
         this.tokenDAO = tokenDAO;
         this.profileDAO = profileDAO;
         this.sessionDAO = sessionDAO;
@@ -140,8 +146,7 @@ public class SessionService {
             return null;
         }
 
-        long timeoutMs = Config.server()
-            .getTokens()
+        long timeoutMs = config.getTokens()
             .getSessionTimeoutMs();
 
         PendingSession session = sessionDAO.consume(serverId, username, ip, timeoutMs);
@@ -186,7 +191,7 @@ public class SessionService {
             if (fallback != null) {
                 boolean signed = "false".equalsIgnoreCase(unsignedParam);
                 if (signed && isWawelAuthClientProfileRequest(ctx)) {
-                    WawelAuth.debug("Re-signing fallback profile " + uuidStr + " for WawelAuth client request");
+                    debug.accept("Re-signing fallback profile " + uuidStr + " for WawelAuth client request");
                     return profileService.resignTexturesProperty(fallback);
                 }
                 return fallback;

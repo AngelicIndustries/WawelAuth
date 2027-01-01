@@ -8,6 +8,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Iterator;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -17,11 +18,8 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 
 import org.w3c.dom.Node;
 
-import industries.angelic.wawelauth.Config;
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.SkinImageUtil;
-import industries.angelic.wawelauth.packet.PacketHandler;
-import industries.angelic.wawelauth.packet.SkinInvalidatePacket;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
@@ -51,7 +49,15 @@ public class TextureService {
     private final ProfileDAO profileDAO;
     private final TextureFileStore textureFileStore;
 
-    public TextureService(TokenDAO tokenDAO, ProfileDAO profileDAO, TextureFileStore textureFileStore) {
+    private final ServerConfig config;
+    private final Consumer<UUID> invalidate;
+    private final Consumer<String> debug;
+
+    public TextureService(TokenDAO tokenDAO, ProfileDAO profileDAO, TextureFileStore textureFileStore,
+        ServerConfig config, Consumer<UUID> invalidate, Consumer<String> debug) {
+        this.config = config;
+        this.invalidate = invalidate;
+        this.debug = debug;
         this.tokenDAO = tokenDAO;
         this.profileDAO = profileDAO;
         this.textureFileStore = textureFileStore;
@@ -93,7 +99,7 @@ public class TextureService {
             }
         }
 
-        WawelAuth.debug(
+        debug.accept(
             "Upload content-type: " + request.headers()
                 .get(HttpHeaders.Names.CONTENT_TYPE)
                 + ", body length: "
@@ -107,7 +113,7 @@ public class TextureService {
             String model = null;
 
             for (InterfaceHttpData data : decoder.getBodyHttpDatas()) {
-                WawelAuth.debug("Multipart part: type=" + data.getHttpDataType() + " name=" + data.getName());
+                debug.accept("Multipart part: type=" + data.getHttpDataType() + " name=" + data.getName());
                 if (data.getHttpDataType() == InterfaceHttpData.HttpDataType.FileUpload) {
                     FileUpload upload = (FileUpload) data;
                     fileData = upload.get();
@@ -122,8 +128,7 @@ public class TextureService {
                 throw NetException.illegalArgument("No file uploaded.");
             }
 
-            ServerConfig.Textures texConfig = Config.server()
-                .getTextures();
+            ServerConfig.Textures texConfig = config.getTextures();
 
             if (isGif(fileData)) {
                 // ---- GIF path (animated capes only) ----
@@ -164,16 +169,16 @@ public class TextureService {
                 try {
                     textureFileStore.writeGif(hash, fileData);
                 } catch (IOException e) {
-                    WawelAuth.LOG.warn("Failed to write GIF texture file {}: {}", hash, e.getMessage());
+                    WawelCore.LOG.warn("Failed to write GIF texture file {}: {}", hash, e.getMessage());
                     throw new RuntimeException("Failed to store texture file");
                 }
 
                 profile.setTextureHash(textureType, hash);
                 profile.setCapeAnimated(true);
                 profileDAO.update(profile);
-                broadcastSkinInvalidate(profile);
+                invalidate.accept(profile.getUuid());
 
-                WawelAuth.debug(
+                debug.accept(
                     "Animated cape uploaded for profile " + profile
                         .getName() + " (hash: " + hash + ", frames: " + gifInfo[2] + ")");
             } else if (isPng(fileData) && textureType == TextureType.CAPE && ApngUtil.isAnimated(fileData)) {
@@ -207,16 +212,16 @@ public class TextureService {
                 try {
                     textureFileStore.write(hash, fileData);
                 } catch (IOException e) {
-                    WawelAuth.LOG.warn("Failed to write APNG texture file {}: {}", hash, e.getMessage());
+                    WawelCore.LOG.warn("Failed to write APNG texture file {}: {}", hash, e.getMessage());
                     throw new RuntimeException("Failed to store texture file");
                 }
 
                 profile.setTextureHash(textureType, hash);
                 profile.setCapeAnimated(true);
                 profileDAO.update(profile);
-                broadcastSkinInvalidate(profile);
+                invalidate.accept(profile.getUuid());
 
-                WawelAuth.debug(
+                debug.accept(
                     "Animated APNG cape uploaded for profile " + profile
                         .getName() + " (hash: " + hash + ", frames: " + apngInfo[2] + ")");
             } else if (isPng(fileData)) {
@@ -267,7 +272,7 @@ public class TextureService {
                 try {
                     textureFileStore.write(hash, cleanData);
                 } catch (IOException e) {
-                    WawelAuth.LOG.warn("Failed to write texture file {}: {}", hash, e.getMessage());
+                    WawelCore.LOG.warn("Failed to write texture file {}: {}", hash, e.getMessage());
                     throw new RuntimeException("Failed to store texture file");
                 }
 
@@ -279,9 +284,9 @@ public class TextureService {
                     profile.setCapeAnimated(false);
                 }
                 profileDAO.update(profile);
-                broadcastSkinInvalidate(profile);
+                invalidate.accept(profile.getUuid());
 
-                WawelAuth.debug(
+                debug.accept(
                     "Texture " + textureType
                         .getApiName() + " uploaded for profile " + profile.getName() + " (hash: " + hash + ")");
             } else {
@@ -318,14 +323,14 @@ public class TextureService {
             profile.setSkinModel(SkinModel.CLASSIC);
         }
         profileDAO.update(profile);
-        broadcastSkinInvalidate(profile);
+        invalidate.accept(profile.getUuid());
 
         // Clean up the file if no other profile references this hash.
         if (oldHash != null && !profileDAO.isTextureHashReferenced(oldHash)) {
             textureFileStore.delete(oldHash);
         }
 
-        WawelAuth.debug("Texture " + textureType.getApiName() + " deleted for profile " + profile.getName());
+        debug.accept("Texture " + textureType.getApiName() + " deleted for profile " + profile.getName());
 
         return null; // 204
     }
@@ -373,8 +378,7 @@ public class TextureService {
         if (type == null) {
             throw NetException.notFound("Unknown texture type: " + typeStr);
         }
-        if (type == TextureType.ELYTRA && !Config.server()
-            .getTextures()
+        if (type == TextureType.ELYTRA && !config.getTextures()
             .isAllowElytra()) {
             throw NetException.forbidden("Elytra textures are not enabled on this server.");
         }
@@ -785,10 +789,6 @@ public class TextureService {
             return SkinModel.SLIM;
         }
         throw NetException.illegalArgument("Invalid skin model '" + model + "'. Expected 'default' or 'slim'.");
-    }
-
-    private static void broadcastSkinInvalidate(WawelProfile profile) {
-        PacketHandler.sendToAll(new SkinInvalidatePacket(profile.getUuid()));
     }
 
     private static final char[] HEX_CHARS = "0123456789abcdef".toCharArray();
