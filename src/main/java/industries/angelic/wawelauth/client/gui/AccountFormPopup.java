@@ -13,7 +13,8 @@ import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 abstract class AccountFormPopup extends FormPopup implements AccountForm.View {
 
     private final BooleanSupplier current;
-    private List<String> heading, caption, instructions, feedback;
+    private List<String> heading, feedback;
+    private List<String> caption = Collections.emptyList(), instructions = Collections.emptyList();
     private String status = "";
     private Tone tone = Tone.PROGRESS;
     private int captionY, instructionsY, feedbackY;
@@ -27,14 +28,8 @@ abstract class AccountFormPopup extends FormPopup implements AccountForm.View {
         this.current = current;
     }
 
-    abstract void clearSecrets();
-
-    abstract AccountForm<?, ?> flow();
-
-    @Override
-    final void detach() {
-        flow().close();
-        clearSecrets();
+    AccountFormPopup(String key, Host host, Runnable cancel) {
+        this(key, null, host, () -> true, cancel);
     }
 
     final boolean check(String error) {
@@ -65,27 +60,36 @@ abstract class AccountFormPopup extends FormPopup implements AccountForm.View {
     }
 
     final void form(String subtitle, String prompt, int rows, int preferredWidth, int actionRows) {
-        resetFields();
-        confirmation = null;
         int w = Math.min(preferredWidth, width - 32);
-        heading = host.wrap(title, w);
         description = subtitle;
         caption = subtitle == null || subtitle.isEmpty() ? Collections.emptyList()
             : host.wrap(subtitle, (int) (w / .8f));
         instructions = prompt == null ? Collections.emptyList() : host.wrap(prompt, w);
-        feedback = status.isEmpty() ? Collections.emptyList() : host.wrap(status, w);
-        int header = 14 + (heading.size() - 1) * LINE + FORM_GAP;
         int sub = Math.min(2, caption.size()) * 10;
         if (sub > 0 && actionRows == 1) sub = Math.max(STEP, sub + FORM_GAP);
         int note = instructions.isEmpty() ? 0 : Math.max(rows == 0 ? 12 : STEP, instructions.size() * LINE + 2);
         int body = Math.max(0, rows * STEP - FORM_GAP);
-        int footer = 16 + Math.max(0, Math.min(feedback.size(), MAX_LINES) - 1) * LINE;
-        frame(w, header + sub + note + body + footer + actionRows * STEP - FORM_GAP);
-        captionY = top + header - (actionRows > 1 ? 7 : 0);
-        instructionsY = top + header + sub;
+        panelLayout(title, w, sub + note + body, actionRows, true);
+        captionY = bodyY - (actionRows > 1 ? 7 : 0);
+        instructionsY = bodyY + sub;
         bodyY = instructionsY + note;
-        feedbackY = bodyY + body + 4;
-        actionsY = feedbackY - 4 + footer;
+    }
+
+    /** Keep the classic title, feedback and button spacing for forms with custom content. */
+    final void panelLayout(String headingText, int preferredWidth, int bodyHeight, int actionRows,
+        boolean reserveStatus) {
+        resetFields();
+        confirmation = null;
+        int w = Math.min(preferredWidth, width - 32);
+        heading = host.wrap(headingText, w);
+        feedback = status.isEmpty() ? Collections.emptyList() : host.wrap(status, w);
+        int header = 14 + (heading.size() - 1) * LINE + FORM_GAP;
+        int footer = !reserveStatus && feedback.isEmpty() ? FORM_GAP
+            : 16 + Math.max(0, Math.min(feedback.size(), MAX_LINES) - 1) * LINE;
+        frame(w, header + bodyHeight + footer + actionRows * STEP - FORM_GAP);
+        bodyY = top + header;
+        feedbackY = bodyY + bodyHeight + 4;
+        actionsY = bodyY + bodyHeight + footer;
     }
 
     final void place(Field field, int row, int w) {
@@ -98,7 +102,11 @@ abstract class AccountFormPopup extends FormPopup implements AccountForm.View {
 
     /** Layout again on resize. The covered form keeps its fields and loses its input targets. */
     final void confirmation(String question, String warning, Runnable accept) {
-        confirmation = new Confirmation(question, warning, accept);
+        confirmation(question, warning, inner, accept);
+    }
+
+    final void confirmation(String question, String warning, int preferredWidth, Runnable accept) {
+        confirmation = new Confirmation(question, warning, Math.min(inner, preferredWidth), accept);
     }
 
     @Override
@@ -115,33 +123,36 @@ abstract class AccountFormPopup extends FormPopup implements AccountForm.View {
 
         private final List<Control> covered = detachControls();
         private final List<String> question, warning;
-        private final int y, detailY, base;
+        private final int x, y, w, detailY, base;
 
-        Confirmation(String title, String detail, Runnable accept) {
-            question = host.wrap(title, inner);
-            warning = host.wrap(detail, (int) (inner / .8f));
+        Confirmation(String title, String detail, int width, Runnable accept) {
+            w = width;
+            x = (AccountFormPopup.this.width - w) / 2;
+            question = host.wrap(title, w);
+            warning = host.wrap(detail, (int) (w / .8f));
             int header = 14 + (question.size() - 1) * LINE + FORM_GAP;
             int height = header + 8 + warning.size() * 10 + 16 + CONTROL_HEIGHT;
             y = (AccountFormPopup.this.height - height) / 2;
             detailY = y + header;
             base = y + height;
-            actionAt(base - CONTROL_HEIGHT, 0, 2, COMMON + "cancel", Style.NORMAL, AccountFormPopup.this::close);
-            actionAt(
+            int half = (w - FORM_GAP) / 2;
+            button(x, base - CONTROL_HEIGHT, half, tr(COMMON + "cancel"), Style.NORMAL, AccountFormPopup.this::close);
+            button(
+                x + half + FORM_GAP,
                 base - CONTROL_HEIGHT,
-                1,
-                2,
-                COMMON + "delete",
+                w - half - FORM_GAP,
+                tr(COMMON + "delete"),
                 Style.DANGER,
-                () -> { if (confirmation == this) accept.run(); });
+                () -> { if (!disposed && confirmation == this) accept.run(); });
         }
 
         void draw(Canvas canvas) {
             for (Control control : covered) control.draw(canvas, false);
             canvas.fill(0, 0, width, height, 0x7E121212);
-            panel(canvas, left - FORM_PADDING, y - FORM_PADDING, left + inner + FORM_PADDING, base + FORM_PADDING);
+            panel(canvas, x - FORM_PADDING, y - FORM_PADDING, x + w + FORM_PADDING, base + FORM_PADDING);
             for (int i = 0; i < question.size(); i++)
-                canvas.text(question.get(i), left, y + 3 + i * LINE, inner, THEME_LIGHTER, false);
-            for (int i = 0; i < warning.size(); i++) host.small(warning.get(i), left, detailY + 1.5f + i * 10);
+                canvas.text(question.get(i), x, y + 3 + i * LINE, w, THEME_LIGHTER, false);
+            for (int i = 0; i < warning.size(); i++) host.small(warning.get(i), x, detailY + 1.5f + i * 10);
         }
     }
 
@@ -154,16 +165,20 @@ abstract class AccountFormPopup extends FormPopup implements AccountForm.View {
         panel(canvas, left - FORM_PADDING, top - FORM_PADDING, left + inner + FORM_PADDING, bottom + FORM_PADDING);
         for (int i = 0; i < heading.size(); i++)
             canvas.text(heading.get(i), left, top + 3 + i * LINE, inner, THEME_LIGHTER, false);
-        for (int i = 0; i < Math.min(2, caption.size()); i++)
-            host.small(caption.get(i) + (i == 1 && caption.size() > 2 ? "..." : ""), left, captionY + 3 + i * 10);
-        for (int i = 0; i < instructions.size(); i++)
-            canvas.text(instructions.get(i), left, instructionsY + 2 + i * LINE, inner, TEXT_SECONDARY, false);
+        drawBody(canvas);
         int color = tone == Tone.ERROR ? DANGER : tone == Tone.SUCCESS ? 0xFF55FF55 : progressColor();
         for (int i = 0; i < Math.min(MAX_LINES, feedback.size()); i++) {
             String line = feedback.get(i);
             if (i == MAX_LINES - 1 && feedback.size() > MAX_LINES) line += "...";
             canvas.text(line, left, feedbackY + i * LINE, inner, color, false);
         }
+    }
+
+    void drawBody(Canvas canvas) {
+        for (int i = 0; i < Math.min(2, caption.size()); i++)
+            host.small(caption.get(i) + (i == 1 && caption.size() > 2 ? "..." : ""), left, captionY + 3 + i * 10);
+        for (int i = 0; i < instructions.size(); i++)
+            canvas.text(instructions.get(i), left, instructionsY + 2 + i * LINE, inner, TEXT_SECONDARY, false);
     }
 
     @Override

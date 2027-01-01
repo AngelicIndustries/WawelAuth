@@ -35,8 +35,9 @@ public final class RegistrationPopup extends AccountFormPopup {
     }
 
     @Override
-    RegistrationFlow flow() {
-        return flow;
+    void detach() {
+        flow.close();
+        clearSecrets();
     }
 
     @Override
@@ -91,8 +92,7 @@ public final class RegistrationPopup extends AccountFormPopup {
         flow.submit(username.value(), password.value(), confirm.value(), invite.value());
     }
 
-    @Override
-    void clearSecrets() {
+    private void clearSecrets() {
         password.clear();
         confirm.clear();
         invite.clear();

@@ -62,6 +62,7 @@ public class ProviderFormTest implements AccountForm.View, ProviderEditor.Servic
             .run();
         Assert.assertNull(shown);
         Assert.assertEquals(0, writes);
+        Assert.assertThrows(IllegalStateException.class, offer::trust);
     }
 
     @Test
@@ -111,6 +112,11 @@ public class ProviderFormTest implements AccountForm.View, ProviderEditor.Servic
         Assert.assertEquals("Next", editor.name());
         editor.remove();
         Assert.assertNull(stored);
+    }
+
+    @Override
+    public void check(String name) {
+        Assert.assertEquals(stored, name);
     }
 
     @Override

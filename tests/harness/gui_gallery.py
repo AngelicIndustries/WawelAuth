@@ -34,11 +34,12 @@ SCENES = {
     "Providers": [
         ("add", "Add provider", "offline add"),
         ("review", "Review provider fingerprint", "offline review", "offline add review"),
+        ("long_review", "Scrollable provider address", None, "offline add longReview"),
         ("managed", "Built-in provider", "offline managed"),
         ("settings", "Custom provider", "custom edit"),
         ("delete_provider", "Delete provider", "custom edit deleteProvider"),
         ("orphan", "Unused local provider", "orphan"),
-        ("provider_proxy", "Provider proxy", "offline providerProxy", "offline managed click4"),
+        ("provider_proxy", "Provider proxy", "offline providerProxy", "offline managed settingsProxy"),
     ],
     "Servers and worlds": [
         ("picker", "Server account picker", "picker"),
@@ -119,7 +120,7 @@ STANDALONE = {
     "StandaloneCapeCreator": "creator", "StandaloneCapeColorPicker": "color", "VanillaLoginScreen": "offline_login login challenge after",
     "RemoveConfirmation": "remove", "VanillaRegistrationScreen": "register invite",
     "StandaloneCredentials": "credentials delete_account delete_only", "StandaloneConfirmScreen": "import orphan",
-    "VanillaAddProviderScreen": "add review", "VanillaProviderSettingsScreen": "managed settings delete_provider",
+    "VanillaAddProviderScreen": "add review long_review", "VanillaProviderSettingsScreen": "managed settings delete_provider",
     "StandaloneProxyScreen": "proxy provider_proxy", "VanillaAccountPickerScreen": "picker world",
     "StandaloneLanScreen": "lan", "StandaloneServerDropScreen": "hint confirm",
     "StandaloneTextureScreen": "drop cape preview reset remove_cape",

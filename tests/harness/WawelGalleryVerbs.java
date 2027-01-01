@@ -50,6 +50,10 @@ public final class WawelGalleryVerbs implements Verbs {
         field(obj, name).set(obj, value);
     }
 
+    private static boolean sharedForm(Object screen) {
+        return screen.getClass().getSuperclass().getName().equals(GUI + "LegacyFormScreen");
+    }
+
     private static boolean matches(Executable method, Object[] values) {
         Class<?>[] types = method.getParameterTypes();
         if (types.length != values.length) return false;
@@ -58,6 +62,7 @@ public final class WawelGalleryVerbs implements Verbs {
             if (values[i] == null ? t.isPrimitive()
                     : !t.isInstance(values[i]) && !(t == int.class && values[i] instanceof Integer)
                     && !(t == long.class && values[i] instanceof Long) && !(t == boolean.class && values[i] instanceof Boolean)
+                    && !(t == char.class && values[i] instanceof Character)
                     && !(t == float.class && values[i] instanceof Float)) return false;
         }
         return true;
@@ -223,7 +228,7 @@ public final class WawelGalleryVerbs implements Verbs {
                     set(get(o, "state"), "pendingCredentialDeleteAccountId", localId);
                     set(get(o, "state"), "pendingCredentialDeleteAccountName", "WaLocal");
                     call(o, "openCredentialDeleteDialog");
-                } else if (o.getClass().getSuperclass().getName().equals(GUI + "LegacyFormScreen")) {
+                } else if (sharedForm(o)) {
                     call(get(get(o, "form"), "current"), "set", "sample");
                     click(1);
                 } else {
@@ -271,7 +276,7 @@ public final class WawelGalleryVerbs implements Verbs {
                     }
                     check(flow != null, "missing login form");
                 } else {
-                    Object form = o.getClass().getSuperclass().getName().equals(GUI + "LegacyFormScreen") ? get(o, "form") : o;
+                    Object form = sharedForm(o) ? get(o, "form") : o;
                     flow = get(form, "flow");
                 }
                 call(get(flow, "view"), "prompt", "Enter an authenticator or recovery code.",
@@ -299,13 +304,24 @@ public final class WawelGalleryVerbs implements Verbs {
                 if (classic) call(o, "attemptTextureReset", constant(WA + "wawelcore.data.TextureType", step.equals("reset") ? "SKIN" : "CAPE"));
                 else click(step.equals("reset") ? 18 : 19);
                 break;
-            case "review":
+            case "review": case "longReview":
+                String root = "https://auth.example.invalid";
+                if (step.equals("longReview"))
+                    root += String.join("", Collections.nCopies(64, "/example")) + "/end";
                 Object review = make(WA + "client.auth.ProviderDiscovery$Review", "Example realm",
-                        "https://auth.example.invalid", FINGERPRINT, (Runnable) () -> {});
+                        root, FINGERPRINT, (Runnable) () -> {});
                 if (classic) {
                     Object dialog = get(o, "addProviderDialog");
                     set(dialog, "pendingProvider", review);
                     call(get(dialog, "confirmHandler"), "openPanel");
+                } else if (sharedForm(o)) {
+                    Object providerForm = get(o, "form");
+                    call(providerForm, "review", review);
+                    if (step.equals("longReview")) {
+                        call(o, "func_73869_a", (char) 0, 208); // Down
+                        check((Integer) get(providerForm, "offset") == 1, "address did not scroll");
+                        call(providerForm, "scroll", 100);
+                    }
                 } else {
                     set(o, "review", review);
                     call(o, "func_73866_w_");
@@ -327,7 +343,10 @@ public final class WawelGalleryVerbs implements Verbs {
                     Object editor = call(make(CLIENT + "ProviderForms", registry), "edit", call(registry, "getProvider", DEMO));
                     set(get(o, "state"), "pendingProviderDelete", editor);
                     call(o, "openProviderDeleteDialog");
-                } else click(3);
+                } else click(sharedForm(o) ? 1 : 3);
+                break;
+            case "settingsProxy":
+                click(sharedForm(o) ? 0 : 4);
                 break;
             case "picker": nav("openPicker", server); break;
             case "world": nav("openForWorld", "Gallery", "Demo world"); break;
@@ -375,7 +394,7 @@ public final class WawelGalleryVerbs implements Verbs {
         } else if (step.startsWith("factor")) {
             Object service = make(CLIENT + "FactorClient", accounts, local, row, null);
             overlay = make(GUI + "FactorScreen", row, service, (Runnable) () -> {});
-            if (overlay.getClass().getSuperclass().getName().equals(GUI + "LegacyFormScreen")) {
+            if (sharedForm(overlay)) {
                 Object flow = get(overlay, "flow");
                 set(flow, "stage", constant(GUI + "FactorFlow$Stage", step.substring(6)));
                 if (step.equals("factorVERIFY")) sampleKey(flow);

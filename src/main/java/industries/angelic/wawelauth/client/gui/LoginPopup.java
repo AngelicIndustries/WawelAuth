@@ -45,8 +45,9 @@ public final class LoginPopup extends AccountFormPopup implements LoginFlow.View
     }
 
     @Override
-    LoginFlow flow() {
-        return flow;
+    void detach() {
+        flow.close();
+        clearSecrets();
     }
 
     @Override
@@ -150,8 +151,7 @@ public final class LoginPopup extends AccountFormPopup implements LoginFlow.View
         return super.tooltip(x, y);
     }
 
-    @Override
-    void clearSecrets() {
+    private void clearSecrets() {
         input = null;
         prompt = null;
         code = null;

@@ -61,13 +61,17 @@ public final class AccountNavigator {
         } else {
             boolean editingSelected = subject.getName()
                 .equals(selected);
-            mc.displayGuiScreen(new VanillaProviderSettingsScreen(forms.edit(subject), (name, proxy) -> {
-                String next = editingSelected ? name : selected;
-                long id = editingSelected && name == null ? -1L : accountId;
-                Runnable back = returnToManager(parent, next, id);
-                if (proxy && name != null) mc.displayGuiScreen(StandaloneProxyScreen.provider(name, back));
-                else back.run();
-            }));
+            mc.displayGuiScreen(
+                new VanillaProviderSettingsScreen(
+                    forms.edit(subject),
+                    ProviderForms.address(subject),
+                    (name, proxy) -> {
+                        String next = editingSelected ? name : selected;
+                        long id = editingSelected && name == null ? -1L : accountId;
+                        Runnable back = returnToManager(parent, next, id);
+                        if (proxy && name != null) mc.displayGuiScreen(StandaloneProxyScreen.provider(name, back));
+                        else back.run();
+                    }));
         }
     }
 

@@ -290,7 +290,7 @@ def replay(actor, args, registered=False):
     escape(MANAGER)
     click("settings")
     expect("VanillaProviderSettingsScreen", "provider_settings")
-    click(4)
+    click(0)
     expect(PROXY, "provider_proxy")
     escape(MANAGER)
     escape("menu")

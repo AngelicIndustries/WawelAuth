@@ -45,7 +45,7 @@ public class FakeFormHost implements FormPopup.Host {
     }
 
     @Override
-    public void small(String text, int x, float y) {}
+    public void scaled(String text, int x, float y, float scale, int color) {}
 
     @Override
     public void pasteIcon(int x, int y, boolean hover) {}

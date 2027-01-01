@@ -45,6 +45,11 @@ public final class ProviderDiscovery extends AccountForm<ProviderDiscovery.Revie
         this.service = service;
     }
 
+    @Override
+    void discard(Object result) {
+        if (result instanceof Review) ((Review) result).reject();
+    }
+
     public void submit(String displayName, String address) {
         if (!ready()) return;
         String name = displayName.trim();

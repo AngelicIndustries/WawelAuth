@@ -111,6 +111,7 @@ abstract class LegacyFormScreen extends LegacyPopupScreen implements FormPopup.H
     @Override
     protected void keyTyped(char character, int key) {
         if (key == Keyboard.KEY_ESCAPE) form.close();
+        else if (key == Keyboard.KEY_UP && form.scroll(-1) || key == Keyboard.KEY_DOWN && form.scroll(1)) return;
         else if (form.editing()) {
             if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) form.submit();
             else if (key == Keyboard.KEY_TAB) {
@@ -131,8 +132,8 @@ abstract class LegacyFormScreen extends LegacyPopupScreen implements FormPopup.H
     }
 
     @Override
-    public void small(String text, int x, float y) {
-        PopupFrame.text(text, x, y, .8f, PopupFrame.TEXT_SECONDARY);
+    public void scaled(String text, int x, float y, float scale, int color) {
+        PopupFrame.text(text, x, y, scale, color);
     }
 
     @Override

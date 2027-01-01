@@ -45,8 +45,9 @@ public final class CredentialsPopup extends AccountFormPopup {
     }
 
     @Override
-    CredentialFlow flow() {
-        return flow;
+    void detach() {
+        flow.close();
+        clearSecrets();
     }
 
     @Override
@@ -54,8 +55,7 @@ public final class CredentialsPopup extends AccountFormPopup {
         return flow.ready() && !deleting;
     }
 
-    @Override
-    void clearSecrets() {
+    private void clearSecrets() {
         editors.forEach(Field::clear);
     }
 

@@ -79,10 +79,14 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
         graphics = g;
         view.draw(this);
         drawFields(mx, my, partial);
-        super.render(g, mx, my, partial);
+        drawControls(g, mx, my, partial);
         graphics = null;
         String hint = view.tooltip(mx, my);
         if (hint != null) g.renderTooltip(font, font.split(Component.literal(hint), Math.min(width / 2 - 24, 200)), mx, my);
+    }
+
+    protected void drawControls(GuiGraphics g, int mx, int my, float partial) {
+        super.render(g, mx, my, partial);
     }
 
     @Override public void fill(int x, int y, int right, int bottom, int color) {

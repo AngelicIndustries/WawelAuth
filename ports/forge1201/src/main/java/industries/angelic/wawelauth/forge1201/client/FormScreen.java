@@ -8,6 +8,7 @@ import industries.angelic.wawelauth.client.gui.FormPopup;
 import industries.angelic.wawelauth.client.gui.FormPopup.Field;
 import industries.angelic.wawelauth.client.gui.FormPopup.Kind;
 import industries.angelic.wawelauth.client.gui.PopupView;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
@@ -115,18 +116,33 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
                 text(box.getMessage().getString(), x + 4, y + 5, box.getWidth(), TEXT_SECONDARY, false);
             } else box.render(graphics, mouseX, mouseY, partial);
         }
-        form.drawConfirmation(this);
+    }
+
+    @Override protected void drawControls(GuiGraphics g, int x, int y, float partial) {
+        if (!form.confirming()) {
+            super.drawControls(g, x, y, partial);
+            return;
+        }
+        // Native editor glyphs and shadows sit above a flat fill at the same depth.
+        g.pose().pushPose();
+        try {
+            g.pose().translate(0, 0, 50);
+            form.drawConfirmation(this);
+            super.drawControls(g, x, y, partial);
+        } finally {
+            g.pose().popPose();
+        }
     }
 
     @Override public List<String> wrap(String text, int width) {
         return font.getSplitter().splitLines(text, width, Style.EMPTY).stream().map(FormattedText::getString).toList();
     }
 
-    @Override public void small(String text, int x, float y) {
+    @Override public void scaled(String text, int x, float y, float scale, int color) {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y, 0);
-        graphics.pose().scale(.8f, .8f, 1);
-        graphics.drawString(font, text, 0, 0, TEXT_SECONDARY, false);
+        graphics.pose().scale(scale, scale, 1);
+        graphics.drawString(font, text, 0, 0, color, false);
         graphics.pose().popPose();
     }
 

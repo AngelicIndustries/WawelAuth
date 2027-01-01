@@ -5,6 +5,8 @@ public final class ProviderEditor {
 
     public interface Service {
 
+        void check(String name);
+
         void rename(String previous, String next);
 
         void remove(String name);
@@ -38,6 +40,10 @@ public final class ProviderEditor {
             name = next;
         }
         return null;
+    }
+
+    public void checkCurrent() {
+        service.check(name);
     }
 
     public void remove() {

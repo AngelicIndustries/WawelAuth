@@ -46,18 +46,26 @@ public final class ProviderForms implements ProviderDiscovery.Service {
         }
     }
 
+    public static String address(ClientProvider provider) {
+        return provider.getApiRoot() == null ? provider.getAuthServerUrl() : provider.getApiRoot();
+    }
+
     public ProviderEditor edit(ClientProvider original) {
         return new ProviderEditor(
             original.getName(),
             original.getType() == ProviderType.CUSTOM,
             new ProviderEditor.Service() {
 
-                private void check(String name) {
+                @Override
+                public void check(String name) {
                     checkRegistry();
                     ClientProvider current = registry.getProvider(name);
                     if (current == null || current.getType() != original.getType()
                         || current.getCreatedAt() != original.getCreatedAt()
                         || !Objects.equals(current.getApiRoot(), original.getApiRoot())
+                        || !Objects.equals(current.getAuthServerUrl(), original.getAuthServerUrl())
+                        || !Objects.equals(current.getSessionServerUrl(), original.getSessionServerUrl())
+                        || !Objects.equals(current.getServicesUrl(), original.getServicesUrl())
                         || !Objects.equals(current.getPublicKeyFingerprint(), original.getPublicKeyFingerprint())) {
                         throw new IllegalStateException("Provider changed. Reopen provider settings.");
                     }

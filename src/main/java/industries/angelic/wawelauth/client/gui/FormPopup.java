@@ -39,7 +39,11 @@ public abstract class FormPopup extends PopupView {
 
         List<String> wrap(String text, int width);
 
-        void small(String text, int x, float y);
+        void scaled(String text, int x, float y, float scale, int color);
+
+        default void small(String text, int x, float y) {
+            scaled(text, x, y, .8f, TEXT_SECONDARY);
+        }
 
         void pasteIcon(int x, int y, boolean hover);
 

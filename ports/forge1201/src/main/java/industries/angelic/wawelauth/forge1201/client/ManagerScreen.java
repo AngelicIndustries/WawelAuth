@@ -112,6 +112,12 @@ public final class ManagerScreen extends Screen {
         notice = null;
     }
 
+    void providerClosed(String original, String name, Screen next) {
+        boolean selected = original.equals(panel.providerName());
+        refresh(selected ? name : panel.providerName(), selected && name == null ? -1 : panel.accountId());
+        minecraft.setScreen(next);
+    }
+
     void reopen(String provider, long id) {
         refresh(provider, id);
         if (minecraft.screen != this) minecraft.setScreen(this);
