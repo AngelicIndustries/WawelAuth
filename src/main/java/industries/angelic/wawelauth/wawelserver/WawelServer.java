@@ -82,6 +82,7 @@ public class WawelServer implements HttpRequestHandler.Host {
             id -> PacketHandler.sendToAll(new SkinInvalidatePacket(id)),
             WawelAuth::debug);
         AdminWebService adminWebService = new AdminWebService(
+            new LegacyAdminHost(),
             config,
             local.userDAO,
             local.profileDAO,

@@ -125,8 +125,7 @@ tasks.processResources {
     def assets = file('../../src/main/resources/assets/wawelauth')
     from('../../src/main/resources') {
         include 'assets/wawelauth/default-providers/**'
-        include 'assets/wawelauth/web/public/**', 'assets/wawelauth/web/admin/pack-fallback.png'
-        include 'assets/wawelauth/web/admin/fonts/nerd-fonts/SymbolsNerdFont-Subset.woff2'
+        include 'assets/wawelauth/web/public/**', 'assets/wawelauth/web/admin/**'
         include 'assets/wawelauth/textures/gui/account-action-icons.png', 'assets/wawelauth/textures/gui/gears-sodium.png'
         include 'assets/wawelauth/textures/player_model_*.png', 'assets/wawelauth/textures/unauthed.png'
         include 'assets/wawelauth/textures/authed.png', 'assets/wawelauth/textures/outline.png'

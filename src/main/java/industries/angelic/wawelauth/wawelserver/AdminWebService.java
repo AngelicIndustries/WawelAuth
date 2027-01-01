@@ -24,33 +24,19 @@ import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
-
-import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.gui.IUpdatePlayerListBox;
-import net.minecraft.server.management.ServerConfigurationManager;
-import net.minecraft.server.management.UserListOps;
-import net.minecraft.server.management.UserListWhitelist;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.mojang.authlib.GameProfile;
 
-import industries.angelic.wawelauth.Config;
-import industries.angelic.wawelauth.Tags;
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelFaceRendererServer;
-import industries.angelic.wawelauth.packet.PacketHandler;
-import industries.angelic.wawelauth.packet.SkinInvalidatePacket;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.JsonConfigIO;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
@@ -61,6 +47,7 @@ import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.data.WawelInvite;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.data.WawelUser;
+import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
 import industries.angelic.wawelauth.wawelcore.storage.InviteDAO;
 import industries.angelic.wawelauth.wawelcore.storage.ProfileDAO;
 import industries.angelic.wawelauth.wawelcore.storage.TokenDAO;
@@ -71,6 +58,7 @@ import industries.angelic.wawelauth.wawelnet.HttpRouter;
 import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
 import industries.angelic.wawelauth.wawelnet.NetException;
 import industries.angelic.wawelauth.wawelnet.RequestContext;
+import industries.angelic.wawelauth.wawelserver.AdminHost.Profile;
 
 /**
  * Admin web UI and API endpoints.
@@ -106,8 +94,7 @@ public class AdminWebService {
     private final TextureFileStore textureFileStore;
     private final ConcurrentMap<String, AdminSession> sessions = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, CachedAvatar> avatarCache = new ConcurrentHashMap<>();
-    private final ConcurrentLinkedQueue<MainThreadTask<?>> mainThreadQueue = new ConcurrentLinkedQueue<>();
-    private final AtomicBoolean mainThreadPumpInstalled = new AtomicBoolean(false);
+    private final AdminHost host;
 
     private final byte[] indexHtml;
     private final byte[] appJs;
@@ -121,8 +108,9 @@ public class AdminWebService {
     private final byte[] curseforgeSvg;
     private final byte[] mcmodcnPng;
 
-    public AdminWebService(ServerConfig serverConfig, UserDAO userDAO, ProfileDAO profileDAO, TokenDAO tokenDAO,
-        InviteDAO inviteDAO, RequestRateLimiter rateLimiter, TextureFileStore textureFileStore) {
+    public AdminWebService(AdminHost host, ServerConfig serverConfig, UserDAO userDAO, ProfileDAO profileDAO,
+        TokenDAO tokenDAO, InviteDAO inviteDAO, RequestRateLimiter rateLimiter, TextureFileStore textureFileStore) {
+        this.host = host;
         this.serverConfig = serverConfig;
         this.userDAO = userDAO;
         this.profileDAO = profileDAO;
@@ -145,8 +133,8 @@ public class AdminWebService {
 
         if (serverConfig.getAdmin()
             .isEnabled() && resolveConfiguredAdminToken() == null) {
-            WawelAuth.LOG.warn("Admin web UI enabled but no admin token configured.");
-            WawelAuth.LOG.warn(
+            WawelCore.LOG.warn("Admin web UI enabled but no admin token configured.");
+            WawelCore.LOG.warn(
                 "Set server.admin.token or export {} to enable admin login.",
                 serverConfig.getAdmin()
                     .getTokenEnvVar());
@@ -155,7 +143,7 @@ public class AdminWebService {
 
     public void registerRoutes(HttpRouter router) {
         if (!isAdminEnabled()) {
-            WawelAuth.LOG.info("Admin web UI is disabled; not mounting /admin routes.");
+            WawelCore.LOG.info("Admin web UI is disabled; not mounting /admin routes.");
             return;
         }
 
@@ -188,13 +176,14 @@ public class AdminWebService {
         router.get("/api/wawelauth/admin/providers", this::providers);
         router.post("/api/wawelauth/admin/resolve-profile", this::resolveProfileForProvider);
         router.get("/api/wawelauth/admin/avatar", this::avatar);
-        router.get("/api/wawelauth/admin/whitelist", this::whitelistState);
-        router.post("/api/wawelauth/admin/whitelist/add", this::whitelistAdd);
-        router.post("/api/wawelauth/admin/whitelist/remove", this::whitelistRemove);
+        router.get("/api/wawelauth/admin/whitelist", ctx -> listState(ctx, ProviderAwareUserListType.WHITELIST));
+        router.post("/api/wawelauth/admin/whitelist/add", ctx -> listAdd(ctx, ProviderAwareUserListType.WHITELIST));
+        router
+            .post("/api/wawelauth/admin/whitelist/remove", ctx -> listRemove(ctx, ProviderAwareUserListType.WHITELIST));
         router.post("/api/wawelauth/admin/whitelist/enabled", this::whitelistEnabled);
-        router.get("/api/wawelauth/admin/ops", this::opsState);
-        router.post("/api/wawelauth/admin/ops/add", this::opsAdd);
-        router.post("/api/wawelauth/admin/ops/remove", this::opsRemove);
+        router.get("/api/wawelauth/admin/ops", ctx -> listState(ctx, ProviderAwareUserListType.OPS));
+        router.post("/api/wawelauth/admin/ops/add", ctx -> listAdd(ctx, ProviderAwareUserListType.OPS));
+        router.post("/api/wawelauth/admin/ops/remove", ctx -> listRemove(ctx, ProviderAwareUserListType.OPS));
         router.get("/api/wawelauth/admin/invites", this::invites);
         router.post("/api/wawelauth/admin/invites", this::createInvite);
         router.delete("/api/wawelauth/admin/invites/{code}", this::deleteInvite);
@@ -222,12 +211,12 @@ public class AdminWebService {
     }
 
     private Object serveServerIconPng(RequestContext ctx) {
-        byte[] iconBytes = readExistingFileBytes(resolveServerDirectoryFile("server-icon.png"));
+        byte[] iconBytes = readExistingFileBytes(host.serverFile("server-icon.png"));
         return staticResponse(iconBytes != null ? iconBytes : packFallbackPng, "image/png");
     }
 
     private Object serveServerIconGif(RequestContext ctx) {
-        byte[] iconBytes = readExistingFileBytes(resolveServerDirectoryFile("server-icon.gif"));
+        byte[] iconBytes = readExistingFileBytes(host.serverFile("server-icon.gif"));
         if (iconBytes == null) {
             throw NetException.notFound("Animated server icon not found.");
         }
@@ -285,7 +274,7 @@ public class AdminWebService {
             "implementationName",
             serverConfig.getMeta()
                 .getImplementationName());
-        out.put("modVersion", Tags.VERSION);
+        out.put("modVersion", host.version());
         out.put(
             "registrationPolicy",
             serverConfig.getRegistration()
@@ -389,7 +378,7 @@ public class AdminWebService {
                 .size());
         out.put("activeAdminSessions", sessions.size());
 
-        File stateDir = new File(Config.getConfigDir(), "data");
+        File stateDir = new File(host.configDir(), "data");
         out.put("databaseSizeBytes", computeDatabaseSize(stateDir));
         out.put("textureStorageSizeBytes", computeTextureStorageSize(stateDir));
         out.put("textureFileCount", countTextureFiles(stateDir));
@@ -466,7 +455,7 @@ public class AdminWebService {
         requireSession(ctx);
         WawelUser user = requireUserByPathParam(ctx, "uuid");
 
-        runInServerTransaction(() -> {
+        host.transaction(() -> {
             tokenDAO.deleteByUser(user.getUuid());
             List<WawelProfile> profiles = profileDAO.findByOwner(user.getUuid());
             for (WawelProfile profile : profiles) {
@@ -494,7 +483,7 @@ public class AdminWebService {
         user.setPasswordHash(hash.getHash());
         user.setPasswordSalt(hash.getSalt());
 
-        runInServerTransaction(() -> {
+        host.transaction(() -> {
             userDAO.update(user);
             tokenDAO.deleteByUser(user.getUuid());
         });
@@ -523,7 +512,7 @@ public class AdminWebService {
             }
             if (modified) {
                 profileDAO.update(profile);
-                PacketHandler.sendToAll(new SkinInvalidatePacket(profile.getUuid()));
+                host.invalidate(profile.getUuid());
                 changed++;
             }
         }
@@ -584,6 +573,7 @@ public class AdminWebService {
                 0);
         }
 
+        host.checkNewUuid(newUuid);
         final List<WawelProfile> ownerProfiles = new ArrayList<>(profileDAO.findByOwner(owner.getUuid()));
         final int invalidatedTokens = tokenDAO.findByUser(owner.getUuid())
             .size();
@@ -601,7 +591,7 @@ public class AdminWebService {
         kickUuids.add(oldUuid);
         kickUuids.add(newUuid);
 
-        runInServerTransaction(() -> {
+        host.transaction(() -> {
             tokenDAO.deleteByUser(owner.getUuid());
             profileDAO.delete(oldUuid);
             profile.setUuid(newUuid);
@@ -610,7 +600,7 @@ public class AdminWebService {
         });
 
         int kickedPlayers = callOnServerThread(
-            () -> kickOnlineProfiles(
+            () -> host.kick(
                 kickUuids,
                 kickNames,
                 "Your Wawel Auth account was changed by an administrator. Please sign in again."));
@@ -693,27 +683,16 @@ public class AdminWebService {
         return buildAvatarResponse(avatarPng);
     }
 
-    private Object whitelistState(RequestContext ctx) {
+    private Object listState(RequestContext ctx, ProviderAwareUserListType type) {
         requireSession(ctx);
         return callOnServerThread(() -> {
-            ServerConfigurationManager scm = requireServerConfigManager();
-            UserListWhitelist whitelist = scm.func_152599_k() /* getWhiteListedPlayers */;
             List<Map<String, Object>> entries = new ArrayList<>();
-            List<GameProfile> profiles = ProviderAwareUserListManager.getSavedProfiles(whitelist);
-            for (GameProfile profile : profiles) {
-                if (profile == null || profile.getId() == null) continue;
-                String providerKey = ProviderAwareUserListManager
-                    .resolveProviderKey(ProviderAwareUserListType.WHITELIST, profile, true);
-                entries.add(toListEntryJson(profile, providerKey));
-            }
-
-            Collections.sort(
-                entries,
+            for (Profile profile : host.entries(type)) entries.add(toListEntryJson(profile, profile.provider));
+            entries.sort(
                 (a, b) -> String.valueOf(a.get("name"))
                     .compareToIgnoreCase(String.valueOf(b.get("name"))));
-
             Map<String, Object> out = new LinkedHashMap<>();
-            out.put("enabled", scm.isWhiteListEnabled());
+            if (type == ProviderAwareUserListType.WHITELIST) out.put("enabled", host.whitelistEnabled());
             out.put("entries", entries);
             return out;
         });
@@ -722,131 +701,50 @@ public class AdminWebService {
     private Object whitelistEnabled(RequestContext ctx) {
         requireSession(ctx);
         Boolean enabled = readOptionalBoolean(ctx.getJsonBody(), "enabled");
-        if (enabled == null) {
-            throw NetException.illegalArgument("enabled is required.");
-        }
-
+        if (enabled == null) throw NetException.illegalArgument("enabled is required.");
         return callOnServerThread(() -> {
-            ServerConfigurationManager scm = requireServerConfigManager();
-            scm.setWhiteListEnabled(enabled.booleanValue());
-
-            Map<String, Object> out = new LinkedHashMap<>();
-            out.put("enabled", scm.isWhiteListEnabled());
-            return out;
+            host.whitelistEnabled(enabled);
+            return Collections.singletonMap("enabled", host.whitelistEnabled());
         });
     }
 
-    private Object whitelistAdd(RequestContext ctx) {
+    private Object listAdd(RequestContext ctx, ProviderAwareUserListType type) {
         requireSession(ctx);
         String username = StringUtil.trimToNull(ctx.optJsonString("username"));
         String providerKey = StringUtil.trimToNull(ctx.optJsonString("provider"));
-        if (username == null) {
-            throw NetException.illegalArgument("username is required.");
-        }
-        if (providerKey == null) {
-            throw NetException.illegalArgument("provider is required.");
-        }
-
-        ProviderChoice provider = requireProviderChoice(providerKey);
-        ResolvedProfile resolved = resolveProfileForProvider(username, provider);
-
+        if (username == null) throw NetException.illegalArgument("username is required.");
+        if (providerKey == null) throw NetException.illegalArgument("provider is required.");
+        ResolvedProfile resolved = resolveProfileForProvider(username, requireProviderChoice(providerKey));
         callOnServerThread(() -> {
-            ServerConfigurationManager scm = requireServerConfigManager();
-            scm.func_152601_d(/* addWhitelistedPlayer */resolved.profile);
+            host.add(type, resolved.profile);
             return null;
         });
-        ProviderAwareUserListManager
-            .storeProviderBinding(ProviderAwareUserListType.WHITELIST, resolved.profile, resolved.providerKey);
-
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("added", true);
         out.put("entry", toListEntryJson(resolved.profile, resolved.providerKey));
         return out;
     }
 
-    private Object whitelistRemove(RequestContext ctx) {
+    private Object listRemove(RequestContext ctx, ProviderAwareUserListType type) {
         requireSession(ctx);
-        GameProfile target = callOnServerThread(() -> {
-            GameProfile found = requireExistingWhitelistEntry(ctx);
-            ServerConfigurationManager scm = requireServerConfigManager();
-            scm.func_152597_c(/* removePlayerFromWhitelist */found);
-            return found;
-        });
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("removed", true);
-        out.put("name", target.getName());
-        ProviderAwareUserListManager.deleteProviderBinding(ProviderAwareUserListType.WHITELIST, target);
-        return out;
-    }
-
-    private Object opsState(RequestContext ctx) {
-        requireSession(ctx);
+        String uuid = StringUtil.trimToNull(ctx.optJsonString("uuid"));
+        UUID id = uuid == null ? null : parseUuidFlexible(uuid);
+        String name = StringUtil.trimToNull(ctx.optJsonString("name"));
         return callOnServerThread(() -> {
-            ServerConfigurationManager scm = requireServerConfigManager();
-            UserListOps ops = scm.func_152603_m() /* getOppedPlayers */;
-            List<Map<String, Object>> entries = new ArrayList<>();
-            List<GameProfile> profiles = ProviderAwareUserListManager.getSavedProfiles(ops);
-            for (GameProfile profile : profiles) {
-                if (profile == null || profile.getId() == null) continue;
-                String providerKey = ProviderAwareUserListManager
-                    .resolveProviderKey(ProviderAwareUserListType.OPS, profile, true);
-                entries.add(toListEntryJson(profile, providerKey));
+            Profile target = null;
+            for (Profile row : host.entries(type)) {
+                if (uuid != null ? row.id.equals(id) : name != null && name.equalsIgnoreCase(row.name)) {
+                    if (target != null) throw NetException.illegalArgument("Select the entry by UUID.");
+                    target = row;
+                }
             }
-
-            Collections.sort(
-                entries,
-                (a, b) -> String.valueOf(a.get("name"))
-                    .compareToIgnoreCase(String.valueOf(b.get("name"))));
-
+            if (target == null) throw NetException.notFound("List entry not found.");
+            host.remove(type, target);
             Map<String, Object> out = new LinkedHashMap<>();
-            out.put("entries", entries);
+            out.put("removed", true);
+            out.put("name", target.name);
             return out;
         });
-    }
-
-    private Object opsAdd(RequestContext ctx) {
-        requireSession(ctx);
-        String username = StringUtil.trimToNull(ctx.optJsonString("username"));
-        String providerKey = StringUtil.trimToNull(ctx.optJsonString("provider"));
-        if (username == null) {
-            throw NetException.illegalArgument("username is required.");
-        }
-        if (providerKey == null) {
-            throw NetException.illegalArgument("provider is required.");
-        }
-
-        ProviderChoice provider = requireProviderChoice(providerKey);
-        ResolvedProfile resolved = resolveProfileForProvider(username, provider);
-
-        callOnServerThread(() -> {
-            ServerConfigurationManager scm = requireServerConfigManager();
-            scm.func_152605_a(/* addOp */resolved.profile);
-            return null;
-        });
-        ProviderAwareUserListManager
-            .storeProviderBinding(ProviderAwareUserListType.OPS, resolved.profile, resolved.providerKey);
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("added", true);
-        out.put("entry", toListEntryJson(resolved.profile, resolved.providerKey));
-        return out;
-    }
-
-    private Object opsRemove(RequestContext ctx) {
-        requireSession(ctx);
-        GameProfile target = callOnServerThread(() -> {
-            GameProfile found = requireExistingOpEntry(ctx);
-            ServerConfigurationManager scm = requireServerConfigManager();
-            scm.func_152610_b(/* removeOp */found);
-            return found;
-        });
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("removed", true);
-        out.put("name", target.getName());
-        ProviderAwareUserListManager.deleteProviderBinding(ProviderAwareUserListType.OPS, target);
-        return out;
     }
 
     private Object invites(RequestContext ctx) {
@@ -1352,23 +1250,13 @@ public class AdminWebService {
     }
 
     private File resolveServerPropertiesFile() {
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server == null) {
-            throw NetException.serviceUnavailable("Minecraft server is not running.");
-        }
-        return server.getFile("server.properties");
-    }
-
-    private File resolveServerDirectoryFile(String name) {
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server == null) {
-            return null;
-        }
-        return server.getFile(name);
+        File file = host.serverFile("server.properties");
+        if (file == null) throw NetException.serviceUnavailable("Minecraft server is not running.");
+        return file;
     }
 
     private boolean hasServerDirectoryFile(String name) {
-        File file = resolveServerDirectoryFile(name);
+        File file = host.serverFile(name);
         return file != null && file.isFile();
     }
 
@@ -1588,25 +1476,10 @@ public class AdminWebService {
         }
     }
 
-    private void runInServerTransaction(Runnable action) {
-        WawelServer server = WawelServer.instance();
-        if (server != null) {
-            server.runInTransaction(action);
-        } else {
-            action.run();
-        }
-    }
-
     private <T> T callOnServerThread(Callable<T> callable) {
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server == null || isServerThread()) {
-            return callUnchecked(callable);
-        }
-
-        ensureMainThreadPumpInstalled(server);
-
+        if (host.onServerThread()) return callUnchecked(callable);
         MainThreadTask<T> task = new MainThreadTask<>(callable);
-        mainThreadQueue.add(task);
+        host.schedule(task::run);
         try {
             boolean ok = task.latch.await(MAIN_THREAD_WAIT_MS, TimeUnit.MILLISECONDS);
             if (!ok) {
@@ -1648,30 +1521,8 @@ public class AdminWebService {
         }
     }
 
-    private static boolean isServerThread() {
-        return "Server thread".equals(
-            Thread.currentThread()
-                .getName());
-    }
-
-    private void ensureMainThreadPumpInstalled(MinecraftServer server) {
-        if (!mainThreadPumpInstalled.compareAndSet(false, true)) {
-            return;
-        }
-        server.func_82010_a(/* addTickable */new IUpdatePlayerListBox() {
-
-            @Override
-            public void update() {
-                MainThreadTask<?> task;
-                while ((task = mainThreadQueue.poll()) != null) {
-                    task.run();
-                }
-            }
-        });
-    }
-
     private void persistServerConfig() {
-        File configDir = Config.getConfigDir();
+        File configDir = host.configDir();
         if (configDir == null) {
             throw NetException.serviceUnavailable("Config directory is not initialized.");
         }
@@ -1897,55 +1748,6 @@ public class AdminWebService {
         return out;
     }
 
-    private static int kickOnlineProfiles(LinkedHashSet<UUID> profileUuids, LinkedHashSet<String> profileNames,
-        String reason) {
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server == null) {
-            return 0;
-        }
-
-        ServerConfigurationManager scm = server.getConfigurationManager();
-        if (scm == null) {
-            return 0;
-        }
-
-        LinkedHashSet<String> normalizedNames = new LinkedHashSet<>();
-        for (String profileName : profileNames) {
-            String normalized = StringUtil.trimToNull(profileName);
-            if (normalized != null) {
-                normalizedNames.add(normalized.toLowerCase(Locale.ROOT));
-            }
-        }
-
-        LinkedHashSet<EntityPlayerMP> toKick = new LinkedHashSet<>();
-        for (Object rawPlayer : scm.playerEntityList) {
-            if (!(rawPlayer instanceof EntityPlayerMP)) {
-                continue;
-            }
-
-            EntityPlayerMP player = (EntityPlayerMP) rawPlayer;
-            GameProfile gameProfile = player.getGameProfile();
-            UUID onlineUuid = gameProfile == null ? null : gameProfile.getId();
-            String onlineName = gameProfile == null ? StringUtil.trimToNull(player.getCommandSenderName())
-                : StringUtil.trimToNull(gameProfile.getName());
-            boolean uuidMatch = onlineUuid != null && profileUuids.contains(onlineUuid);
-            boolean nameMatch = onlineName != null && normalizedNames.contains(onlineName.toLowerCase(Locale.ROOT));
-            if (uuidMatch || nameMatch) {
-                toKick.add(player);
-            }
-        }
-
-        int kicked = 0;
-        for (EntityPlayerMP player : toKick) {
-            if (player.playerNetServerHandler == null) {
-                continue;
-            }
-            player.playerNetServerHandler.kickPlayerFromServer(reason);
-            kicked++;
-        }
-        return kicked;
-    }
-
     private List<ProviderChoice> getProviderChoices() {
         List<ProviderChoice> providers = new ArrayList<>();
         LinkedHashSet<String> seen = new LinkedHashSet<>();
@@ -1991,36 +1793,36 @@ public class AdminWebService {
 
     private ResolvedProfile resolveProfileForProvider(String username, ProviderChoice provider) {
         String qualified = username + "@" + provider.key;
-        GameProfile profile = FallbackWhitelistLookup.resolveQualifiedProfile(qualified);
-        if (profile == null || profile.getId() == null) {
+        Profile profile = host.resolve(username, provider.key, provider.fallback);
+        if (profile == null || profile.id == null) {
             throw NetException.notFound("Profile not found for " + qualified);
         }
 
-        String avatarUrl = buildAvatarUrl(provider.key, profile.getId());
+        String avatarUrl = buildAvatarUrl(provider.key, profile.id);
         return new ResolvedProfile(profile, provider.key, provider.label, avatarUrl);
     }
 
     private Map<String, Object> toProfileJson(ResolvedProfile resolved) {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("uuid", UuidUtil.toUnsigned(resolved.profile.getId()));
-        out.put("name", resolved.profile.getName());
+        out.put("uuid", UuidUtil.toUnsigned(resolved.profile.id));
+        out.put("name", resolved.profile.name);
         out.put("provider", resolved.providerKey);
         out.put("providerLabel", resolved.providerLabel);
         out.put("avatarUrl", resolved.avatarUrl);
         return out;
     }
 
-    private Map<String, Object> toListEntryJson(GameProfile profile, String storedProviderKey) {
+    private Map<String, Object> toListEntryJson(Profile profile, String storedProviderKey) {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("uuid", UuidUtil.toUnsigned(profile.getId()));
-        out.put("name", profile.getName());
+        out.put("uuid", UuidUtil.toUnsigned(profile.id));
+        out.put("name", profile.name);
 
         ProviderChoice boundProvider = findProviderChoice(storedProviderKey);
         if (boundProvider != null) {
             out.put("provider", boundProvider.key);
             out.put("providerLabel", boundProvider.label);
             out.put("providerKnown", true);
-            out.put("avatarUrl", buildAvatarUrl(boundProvider.key, profile.getId()));
+            out.put("avatarUrl", buildAvatarUrl(boundProvider.key, profile.id));
             return out;
         }
 
@@ -2046,72 +1848,6 @@ public class AdminWebService {
             + urlEncode(UuidUtil.toUnsigned(uuid));
     }
 
-    private ServerConfigurationManager requireServerConfigManager() {
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server == null) {
-            throw NetException.serviceUnavailable("Minecraft server is not running.");
-        }
-        ServerConfigurationManager scm = server.getConfigurationManager();
-        if (scm == null) {
-            throw NetException.serviceUnavailable("Server configuration manager is not available.");
-        }
-        return scm;
-    }
-
-    private GameProfile requireExistingWhitelistEntry(RequestContext ctx) {
-        ServerConfigurationManager scm = requireServerConfigManager();
-        UserListWhitelist whitelist = scm.func_152599_k() /* getWhiteListedPlayers */;
-        List<GameProfile> profiles = ProviderAwareUserListManager.getSavedProfiles(whitelist);
-
-        String uuidRaw = StringUtil.trimToNull(ctx.optJsonString("uuid"));
-        if (uuidRaw != null) {
-            UUID uuid = parseUuidFlexible(uuidRaw);
-            for (GameProfile profile : profiles) {
-                if (profile != null && uuid.equals(profile.getId())) {
-                    return profile;
-                }
-            }
-        }
-
-        String name = StringUtil.trimToNull(ctx.optJsonString("name"));
-        if (name != null) {
-            for (GameProfile profile : profiles) {
-                if (profile != null && name.equalsIgnoreCase(profile.getName())) {
-                    return profile;
-                }
-            }
-        }
-
-        throw NetException.notFound("Whitelist entry not found.");
-    }
-
-    private GameProfile requireExistingOpEntry(RequestContext ctx) {
-        ServerConfigurationManager scm = requireServerConfigManager();
-        UserListOps ops = scm.func_152603_m() /* getOppedPlayers */;
-        List<GameProfile> profiles = ProviderAwareUserListManager.getSavedProfiles(ops);
-
-        String uuidRaw = StringUtil.trimToNull(ctx.optJsonString("uuid"));
-        if (uuidRaw != null) {
-            UUID uuid = parseUuidFlexible(uuidRaw);
-            for (GameProfile profile : profiles) {
-                if (profile != null && uuid.equals(profile.getId())) {
-                    return profile;
-                }
-            }
-        }
-
-        String name = StringUtil.trimToNull(ctx.optJsonString("name"));
-        if (name != null) {
-            for (GameProfile profile : profiles) {
-                if (profile != null && name.equalsIgnoreCase(profile.getName())) {
-                    return profile;
-                }
-            }
-        }
-
-        throw NetException.notFound("Op entry not found.");
-    }
-
     private byte[] resolveSkinBytes(ProviderChoice provider, UUID uuid, String uuidUnsigned) {
         if ("local".equals(provider.type)) {
             WawelProfile profile = profileDAO.findByUuid(uuid);
@@ -2133,7 +1869,7 @@ public class AdminWebService {
     }
 
     private String fetchFallbackSkinUrl(FallbackServer fallback, String uuidUnsigned) {
-        String base = ApiUrlUtil.resolveSessionMinecraftBase(fallback.getSessionServerUrl());
+        String base = SessionVerifier.minecraftBase(fallback.getSessionServerUrl());
         if (base == null) {
             return null;
         }
@@ -2366,6 +2102,8 @@ public class AdminWebService {
 
     private static byte[] loadResourceBytes(String path) {
         InputStream in = AdminWebService.class.getResourceAsStream(path);
+        if (in == null && path.equals("/assets/wawelauth/Logo_Dragon_Outline.png"))
+            in = AdminWebService.class.getResourceAsStream(path.toLowerCase(Locale.ROOT));
         if (in == null) {
             throw new RuntimeException("Missing classpath resource: " + path);
         }
@@ -2395,7 +2133,7 @@ public class AdminWebService {
             }
             return out.toByteArray();
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to read admin asset {}: {}", file, e.getMessage());
+            WawelCore.LOG.warn("Failed to read admin asset {}: {}", file, e.getMessage());
             return null;
         }
     }
@@ -2417,12 +2155,12 @@ public class AdminWebService {
 
     private static final class ResolvedProfile {
 
-        final GameProfile profile;
+        final Profile profile;
         final String providerKey;
         final String providerLabel;
         final String avatarUrl;
 
-        ResolvedProfile(GameProfile profile, String providerKey, String providerLabel, String avatarUrl) {
+        ResolvedProfile(Profile profile, String providerKey, String providerLabel, String avatarUrl) {
             this.profile = profile;
             this.providerKey = providerKey;
             this.providerLabel = providerLabel;
