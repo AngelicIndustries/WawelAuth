@@ -127,9 +127,13 @@ public final class LoginDirectory implements AutoCloseable {
         else host.admin(reply, sender, console, args);
     }
 
-    boolean localOwner(LocalHost source, UUID id) {
+    String issuer(UUID id) {
         var entry = names.find(id);
-        return host == source && entry != null && "local".equals(entry.issuer);
+        return entry == null ? null : entry.issuer;
+    }
+
+    boolean localOwner(LocalHost source, UUID id) {
+        return host == source && "local".equals(issuer(id));
     }
 
     String previewNames() {

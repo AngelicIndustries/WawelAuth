@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.wawelserver;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -15,29 +14,16 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.management.ServerConfigurationManager;
-
-import com.mojang.authlib.GameProfile;
-
-import cpw.mods.fml.common.Loader;
-import cpw.mods.fml.common.ModContainer;
-import industries.angelic.wawelauth.Config;
-import industries.angelic.wawelauth.Tags;
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.api.WawelFaceRendererServer;
-import industries.angelic.wawelauth.compat.dynmap.DynmapSkinUrlResolver;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
-import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelnet.BinaryResponse;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
@@ -51,7 +37,30 @@ import industries.angelic.wawelauth.wawelnet.HttpRouter;
  */
 public final class PublicPageService {
 
-    private static final String MINECRAFT_VERSION = "1.7.10";
+    public interface Host {
+
+        String minecraftVersion();
+
+        String version();
+
+        File configDir();
+
+        String resolveMotd();
+
+        Integer resolveMaxPlayers();
+
+        boolean isDynmapInstalled();
+
+        File resolveServerDirectoryFile(String name);
+
+        List<Map<String, Object>> resolveInstalledMods();
+
+        Map<UUID, String> players();
+
+        byte[] skin(UUID id);
+    }
+
+    private final Host host;
     private static final String SITE_DIR_NAME = "public-page";
     private static final String ICON_PNG_NAME = "__server-icon.png";
     private static final String ICON_GIF_NAME = "__server-icon.gif";
@@ -60,7 +69,6 @@ public final class PublicPageService {
     private static final int PUBLIC_INFO_API_VERSION = 1;
     private static final int LIVE_STATUS_CACHE_TTL_SECONDS = 5;
     private static final long LIVE_STATUS_CACHE_TTL_MS = LIVE_STATUS_CACHE_TTL_SECONDS * 1000L;
-    private static final int MAX_HTTP_BYTES = 4_194_304;
     private static final long PLAYER_AVATAR_CACHE_TTL_MS = 30_000L;
 
     private static final List<ManagedSeedResource> MANAGED_TEMPLATE_RESOURCES;
@@ -97,15 +105,16 @@ public final class PublicPageService {
     private final ConcurrentMap<String, CachedAvatar> playerAvatarCache = new ConcurrentHashMap<>();
     private volatile CachedLiveStatus cachedLiveStatus;
 
-    public PublicPageService(ServerConfig serverConfig) {
+    public PublicPageService(ServerConfig serverConfig, Host host) {
+        this.host = host;
         this.serverConfig = serverConfig;
         this.publicPath = serverConfig.getPublicPagePath();
         this.apiPrefix = serverConfig.getApiRoutePrefix();
         this.publicInfoApiPath = serverConfig.getPublicInfoApiPath();
-        this.siteDir = ensureDirectory(new File(Config.getConfigDir(), SITE_DIR_NAME));
+        this.siteDir = ensureDirectory(new File(host.configDir(), SITE_DIR_NAME));
         refreshAllCaches();
 
-        WawelAuth.LOG.info(
+        WawelCore.LOG.info(
             "Public page mount: {} (files: {}, info API: {}, directory: {})",
             publicPath,
             Integer.valueOf(frozenAssets.size()),
@@ -143,11 +152,11 @@ public final class PublicPageService {
 
     private void warnOnOverlaps() {
         if ((apiPrefix == null || apiPrefix.isEmpty()) && "/".equals(publicPath)) {
-            WawelAuth.LOG.warn(
+            WawelCore.LOG.warn(
                 "Public page path '/' conflicts with the auth API root. Set apiRoot to a prefixed path like 'auth' to free '/'.");
         } else if (publicPath.equals(apiPrefix) || (!"/".equals(publicPath)
             && (publicPath.startsWith("/admin") || publicPath.startsWith("/api/wawelauth/admin")))) {
-                WawelAuth.LOG.warn(
+                WawelCore.LOG.warn(
                     "Public page path '{}' overlaps an important route prefix. Earlier routes will take priority.",
                     publicPath);
             }
@@ -155,12 +164,12 @@ public final class PublicPageService {
         if (!publicInfoApiPath.isEmpty()) {
             if (publicInfoApiPath.equals(apiPrefix) || publicInfoApiPath.startsWith("/admin")
                 || publicInfoApiPath.startsWith("/api/wawelauth/admin")) {
-                WawelAuth.LOG.warn(
+                WawelCore.LOG.warn(
                     "Public info API path '{}' overlaps an important route prefix. Earlier routes will take priority.",
                     publicInfoApiPath);
             }
             if (frozenAssets.containsKey(publicInfoApiPath)) {
-                WawelAuth.LOG.warn(
+                WawelCore.LOG.warn(
                     "Public info API path '{}' conflicts with a frozen public-page file. The API route will take priority.",
                     publicInfoApiPath);
             }
@@ -271,12 +280,12 @@ public final class PublicPageService {
             StringUtil.trimToNull(
                 serverConfig.getMeta()
                     .getImplementationName()),
-            StringUtil.trimToNull(Tags.VERSION),
+            StringUtil.trimToNull(host.version()),
             StringUtil.trimToNull(
                 serverConfig.getMeta()
                     .getPublicDescription()),
-            resolveMotd(),
-            resolveMaxPlayers(),
+            stripFormattingCodes(host.resolveMotd()),
+            host.resolveMaxPlayers(),
             registrationPolicy == null ? null : registrationPolicy.name(),
             formatRegistrationPolicy(registrationPolicy),
             registrationDescription(registrationPolicy),
@@ -292,16 +301,12 @@ public final class PublicPageService {
                     .getServerRegister()),
             serverConfig.getAdmin()
                 .isEnabled(),
-            isDynmapInstalled(),
+            host.isDynmapInstalled(),
             serverConfig.isPublicModListEnabled()
-                ? Collections.unmodifiableList(new ArrayList<>(resolveInstalledMods()))
+                ? Collections.unmodifiableList(new ArrayList<>(host.resolveInstalledMods()))
                 : null,
-            readExistingFileBytes(resolveServerDirectoryFile("server-icon.png")),
-            readExistingFileBytes(resolveServerDirectoryFile("server-icon.gif")));
-    }
-
-    private static boolean isDynmapInstalled() {
-        return Loader.isModLoaded("dynmap") || Loader.isModLoaded("Dynmap") || Loader.isModLoaded("gtnh-web-map");
+            readExistingFileBytes(host.resolveServerDirectoryFile("server-icon.png")),
+            readExistingFileBytes(host.resolveServerDirectoryFile("server-icon.gif")));
     }
 
     private Map<String, Object> buildPublicInfoPayload(long now, StaticPublicInfo staticInfo,
@@ -314,7 +319,7 @@ public final class PublicPageService {
         Map<String, Object> branding = new LinkedHashMap<>();
         branding.put("implementationName", staticInfo.implementationName);
         branding.put("implementationVersion", staticInfo.implementationVersion);
-        branding.put("minecraftVersion", MINECRAFT_VERSION);
+        branding.put("minecraftVersion", host.minecraftVersion());
         out.put("branding", branding);
 
         Map<String, Object> server = new LinkedHashMap<>();
@@ -382,13 +387,13 @@ public final class PublicPageService {
         File destination = new File(siteDir, resource.targetName);
         File parent = destination.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            WawelAuth.LOG.warn("Failed to create public-page directory '{}'.", parent.getAbsolutePath());
+            WawelCore.LOG.warn("Failed to create public-page directory '{}'.", parent.getAbsolutePath());
             return;
         }
 
         String text = loadClasspathText(resource.resourcePath);
         if (text == null) {
-            WawelAuth.LOG.warn("Missing bundled public-page text resource '{}'.", resource.resourcePath);
+            WawelCore.LOG.warn("Missing bundled public-page text resource '{}'.", resource.resourcePath);
             return;
         }
         for (Map.Entry<String, String> entry : replacements.entrySet()) {
@@ -398,7 +403,7 @@ public final class PublicPageService {
         try {
             Files.write(destination.toPath(), text.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to seed public-page file {}: {}", destination.getAbsolutePath(), e.getMessage());
+            WawelCore.LOG.warn("Failed to seed public-page file {}: {}", destination.getAbsolutePath(), e.getMessage());
         }
     }
 
@@ -413,19 +418,19 @@ public final class PublicPageService {
     private static void copyBundledFile(String resourcePath, File destination) {
         File parent = destination.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            WawelAuth.LOG.warn("Failed to create public-page directory '{}'.", parent.getAbsolutePath());
+            WawelCore.LOG.warn("Failed to create public-page directory '{}'.", parent.getAbsolutePath());
             return;
         }
 
         byte[] bytes = loadClasspathBytes(resourcePath);
         if (bytes == null) {
-            WawelAuth.LOG.warn("Missing bundled public-page resource '{}'.", resourcePath);
+            WawelCore.LOG.warn("Missing bundled public-page resource '{}'.", resourcePath);
             return;
         }
         try {
             Files.write(destination.toPath(), bytes);
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to seed public-page file {}: {}", destination.getAbsolutePath(), e.getMessage());
+            WawelCore.LOG.warn("Failed to seed public-page file {}: {}", destination.getAbsolutePath(), e.getMessage());
         }
     }
 
@@ -442,7 +447,7 @@ public final class PublicPageService {
                 .sorted()
                 .forEach(path -> freezePath(rootPath, path, out));
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to snapshot public-site directory '{}': {}", rootDir, e.getMessage());
+            WawelCore.LOG.warn("Failed to snapshot public-site directory '{}': {}", rootDir, e.getMessage());
         }
 
         return out;
@@ -556,36 +561,6 @@ public final class PublicPageService {
         return !(lower.endsWith(".htm") || lower.endsWith(".html"));
     }
 
-    private static String resolveMotd() {
-        String live = StringUtil.trimToNull(invokeString(MinecraftServer.getServer(), "getMOTD", "getServerMOTD"));
-        if (live != null) {
-            return stripFormattingCodes(live);
-        }
-        return stripFormattingCodes(readServerProperty("motd", "Minecraft Server"));
-    }
-
-    private static Integer resolveMaxPlayers() {
-        Object configManager = null;
-        MinecraftServer server = MinecraftServer.getServer();
-        if (server != null) {
-            configManager = server.getConfigurationManager();
-        }
-        Integer live = invokeInteger(configManager, "getMaxPlayers", "func_72352_l");
-        if (live != null && live.intValue() > 0) {
-            return live;
-        }
-        String property = StringUtil.trimToNull(readServerProperty("max-players", null));
-        if (property == null) {
-            return null;
-        }
-        try {
-            int parsed = Integer.parseInt(property);
-            return parsed > 0 ? Integer.valueOf(parsed) : null;
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-    }
-
     private String resolveAdvertisedServerAddressWarning() {
         return StringUtil.trimToNull(serverConfig.getServerAddress()) == null
             ? "Admin: set server-address in Wawel Auth server.json to advertise a join address on this page."
@@ -594,33 +569,14 @@ public final class PublicPageService {
 
     private List<Map<String, Object>> resolveConnectedPlayers() {
         List<Map<String, Object>> rows = new ArrayList<>();
-        MinecraftServer server = MinecraftServer.getServer();
-        ServerConfigurationManager configManager = server == null ? null : server.getConfigurationManager();
-        if (configManager == null) {
-            return rows;
-        }
-
-        for (Object rawPlayer : configManager.playerEntityList) {
-            if (!(rawPlayer instanceof EntityPlayerMP)) {
-                continue;
-            }
-            EntityPlayerMP player = (EntityPlayerMP) rawPlayer;
-            GameProfile profile = player.getGameProfile();
-            if (profile == null || profile.getId() == null) {
-                continue;
-            }
-
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put(
-                "uuid",
-                profile.getId()
-                    .toString());
-            row.put("name", StringUtil.trimToNull(profile.getName()));
-            row.put(
-                "avatarUrl",
-                joinRoute(publicPath, PLAYER_AVATAR_NAME) + "?uuid=" + UuidUtil.toUnsigned(profile.getId()));
-            rows.add(row);
-        }
+        host.players()
+            .forEach((uuid, name) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("uuid", uuid.toString());
+                row.put("name", StringUtil.trimToNull(name));
+                row.put("avatarUrl", joinRoute(publicPath, PLAYER_AVATAR_NAME) + "?uuid=" + UuidUtil.toUnsigned(uuid));
+                rows.add(row);
+            });
         rows.sort(
             (a, b) -> String.valueOf(a.get("name"))
                 .compareToIgnoreCase(String.valueOf(b.get("name"))));
@@ -628,72 +584,8 @@ public final class PublicPageService {
     }
 
     private byte[] renderConnectedPlayerAvatar(UUID uuid) {
-        GameProfile profile = findConnectedPlayerProfile(uuid);
-        if (profile == null) {
-            return null;
-        }
-
-        String skinUrl = DynmapSkinUrlResolver.resolveFromProfile(profile);
-        if (skinUrl == null) {
-            skinUrl = resolveLocalSkinUrl(uuid);
-        }
-        if (skinUrl == null) {
-            return null;
-        }
-
-        byte[] skinBytes = fetchBinary(skinUrl, MAX_HTTP_BYTES);
+        byte[] skinBytes = host.skin(uuid);
         return skinBytes == null ? null : renderFacePng(skinBytes);
-    }
-
-    private static GameProfile findConnectedPlayerProfile(UUID uuid) {
-        MinecraftServer server = MinecraftServer.getServer();
-        ServerConfigurationManager configManager = server == null ? null : server.getConfigurationManager();
-        if (configManager == null) {
-            return null;
-        }
-
-        for (Object rawPlayer : configManager.playerEntityList) {
-            if (!(rawPlayer instanceof EntityPlayerMP)) {
-                continue;
-            }
-            GameProfile profile = ((EntityPlayerMP) rawPlayer).getGameProfile();
-            if (profile != null && uuid.equals(profile.getId())) {
-                return profile;
-            }
-        }
-        return null;
-    }
-
-    private static String resolveLocalSkinUrl(UUID uuid) {
-        WawelServer server = WawelServer.instance();
-        if (server == null || server.getProfileDAO() == null) {
-            return null;
-        }
-        WawelProfile profile = server.getProfileDAO()
-            .findByUuid(uuid);
-        if (profile == null || StringUtil.trimToNull(profile.getSkinHash()) == null) {
-            return null;
-        }
-        String apiRoot = StringUtil.trimToNull(
-            server.getServerConfig()
-                .getEffectiveApiRoot());
-        return apiRoot == null ? null : apiRoot + "/textures/" + profile.getSkinHash();
-    }
-
-    private static String readServerProperty(String key, String fallback) {
-        File file = resolveServerPropertiesFile();
-        if (file == null || !file.isFile()) {
-            return fallback;
-        }
-        Properties properties = new Properties();
-        try (FileInputStream in = new FileInputStream(file)) {
-            properties.load(in);
-        } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to read server.properties for public page: {}", e.getMessage());
-            return fallback;
-        }
-        String value = StringUtil.trimToNull(properties.getProperty(key));
-        return value != null ? value : fallback;
     }
 
     private List<Map<String, Object>> resolveFallbacks() {
@@ -723,44 +615,6 @@ public final class PublicPageService {
                 rows.add(row);
             }
         }
-        return rows;
-    }
-
-    private static List<Map<String, Object>> resolveInstalledMods() {
-        List<Map<String, Object>> rows = new ArrayList<>();
-        List<ModContainer> mods = Loader.instance()
-            .getActiveModList();
-        if (mods == null) {
-            return rows;
-        }
-
-        for (ModContainer mod : mods) {
-            if (mod == null) {
-                continue;
-            }
-
-            String name = StringUtil.trimToNull(mod.getName());
-            String version = StringUtil.trimToNull(mod.getVersion());
-            File source = mod.getSource();
-            String filename = source == null ? null : StringUtil.trimToNull(source.getName());
-
-            if (name == null) {
-                name = StringUtil.trimToNull(mod.getModId());
-            }
-            if (name == null) {
-                continue;
-            }
-
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("name", name);
-            row.put("version", version);
-            row.put("filename", filename);
-            rows.add(row);
-        }
-
-        rows.sort(
-            (a, b) -> String.valueOf(a.get("name"))
-                .compareToIgnoreCase(String.valueOf(b.get("name"))));
         return rows;
     }
 
@@ -808,19 +662,9 @@ public final class PublicPageService {
         }
     }
 
-    private static File resolveServerPropertiesFile() {
-        MinecraftServer server = MinecraftServer.getServer();
-        return server != null ? server.getFile("server.properties") : null;
-    }
-
-    private static File resolveServerDirectoryFile(String name) {
-        MinecraftServer server = MinecraftServer.getServer();
-        return server != null ? server.getFile(name) : null;
-    }
-
     private static File ensureDirectory(File dir) {
         if (dir != null && !dir.exists() && !dir.mkdirs()) {
-            WawelAuth.LOG.warn("Failed to create public-page directory: {}", dir.getAbsolutePath());
+            WawelCore.LOG.warn("Failed to create public-page directory: {}", dir.getAbsolutePath());
         }
         return dir;
     }
@@ -846,23 +690,6 @@ public final class PublicPageService {
         return out.toString();
     }
 
-    private static String invokeString(Object target, String... methodNames) {
-        if (target == null) {
-            return null;
-        }
-        for (String methodName : methodNames) {
-            try {
-                Object value = target.getClass()
-                    .getMethod(methodName)
-                    .invoke(target);
-                if (value instanceof String) {
-                    return (String) value;
-                }
-            } catch (Exception ignored) {}
-        }
-        return null;
-    }
-
     private static UUID parseUuidFlexible(String raw) {
         String value = StringUtil.trimToNull(raw);
         if (value == null) {
@@ -881,45 +708,6 @@ public final class PublicPageService {
         }
     }
 
-    private static byte[] fetchBinary(String url, int maxBytes) {
-        java.net.HttpURLConnection conn = null;
-        try {
-            conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            conn.setConnectTimeout(10_000);
-            conn.setReadTimeout(15_000);
-            conn.setRequestMethod("GET");
-            conn.setRequestProperty("Accept", "*/*");
-            int status = conn.getResponseCode();
-            if (status != 200) {
-                return null;
-            }
-            InputStream stream = conn.getInputStream();
-            return readAll(stream, maxBytes);
-        } catch (Exception e) {
-            return null;
-        } finally {
-            if (conn != null) {
-                conn.disconnect();
-            }
-        }
-    }
-
-    private static byte[] readAll(InputStream in, int maxBytes) throws IOException {
-        try (InputStream input = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            int total = 0;
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                total += read;
-                if (total > maxBytes) {
-                    throw new IOException("Response too large");
-                }
-                out.write(buffer, 0, read);
-            }
-            return out.toByteArray();
-        }
-    }
-
     private static byte[] renderFacePng(byte[] skinBytes) {
         return WawelFaceRendererServer.renderFacePng(skinBytes, 64);
     }
@@ -928,23 +716,6 @@ public final class PublicPageService {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Cache-Control", "public, max-age=30");
         return new BinaryResponse(pngBytes, "image/png", headers);
-    }
-
-    private static Integer invokeInteger(Object target, String... methodNames) {
-        if (target == null) {
-            return null;
-        }
-        for (String methodName : methodNames) {
-            try {
-                Object value = target.getClass()
-                    .getMethod(methodName)
-                    .invoke(target);
-                if (value instanceof Number) {
-                    return Integer.valueOf(((Number) value).intValue());
-                }
-            } catch (Exception ignored) {}
-        }
-        return null;
     }
 
     private static String loadClasspathText(String path) {
@@ -962,6 +733,9 @@ public final class PublicPageService {
 
     private static byte[] loadClasspathBytes(String path) {
         InputStream in = PublicPageService.class.getResourceAsStream(path);
+        if (in == null && path.equals("/assets/wawelauth/Logo_Dragon_Outline.png")) {
+            in = PublicPageService.class.getResourceAsStream(path.toLowerCase(Locale.ROOT));
+        }
         if (in == null) {
             return null;
         }
@@ -973,7 +747,7 @@ public final class PublicPageService {
             }
             return out.toByteArray();
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to read bundled public-page resource {}: {}", path, e.getMessage());
+            WawelCore.LOG.warn("Failed to read bundled public-page resource {}: {}", path, e.getMessage());
             return null;
         }
     }
@@ -985,7 +759,7 @@ public final class PublicPageService {
         try {
             return Files.readAllBytes(file.toPath());
         } catch (IOException e) {
-            WawelAuth.LOG.warn("Failed to read public-page asset {}: {}", file.getAbsolutePath(), e.getMessage());
+            WawelCore.LOG.warn("Failed to read public-page asset {}: {}", file.getAbsolutePath(), e.getMessage());
             return null;
         }
     }

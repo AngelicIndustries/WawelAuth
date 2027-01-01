@@ -1,6 +1,6 @@
 """Replay online-mode joins against a disposable, loopback-only Forge 1.20.1 server."""
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import http.client
 import secrets
@@ -299,6 +299,13 @@ def replay_local(root, args, issuer):
         finally:
             conn.close()
 
+    def public(path, expected=200):
+        with closing(http.client.HTTPSConnection(HOST, port, context=context, timeout=10)) as conn:
+            conn.request("GET", path)
+            response = conn.getresponse()
+            require(response.status == expected, f"public route {path} returned {response.status}")
+            return response.read()
+
     def play(process, log, identity):
         login = request("/authserver/authenticate", user)
         require(UUID(login["selectedProfile"]["id"]) == identity, "wrong selected profile")
@@ -323,6 +330,8 @@ def replay_local(root, args, issuer):
     with running(root, args.java, 1) as (process, log):
         context.load_verify_locations(cadata=(config / "data/https-cert.der").read_bytes())
         first = announcement()
+        public("/__server-info", 404)
+        require(not (config / "public-page").exists(), "public page seeded without opt-in")
         def command(text, marker):
             offset = len(read(log))
             process.stdin.write("wawelauth " + text + "\n")
@@ -355,8 +364,17 @@ def replay_local(root, args, issuer):
     require((root / "world/playerdata" / f"{identity}.dat").is_file(), "missing local player save")
     provider = dict(name="first", sessionServerUrl=f"http://{HOST}:{issuer.server_port}/first")
     fallback.write_text(json.dumps({"fallbackServers": [provider]}))
+    settings.update(enablePublicPage=True, enablePublicInfoApi=True, publicPagePath="/welcome")
+    (config / "server.json").write_text(json.dumps(settings))
     with running(root, args.java, 2) as (process, log):
         second = announcement()
+        site = json.loads(public("/welcome/__server-info"))
+        require(site["branding"]["minecraftVersion"] == "1.20.1" and "modlist" not in site
+                and not site["links"].get("admin"), "wrong game branding or unexpected public information")
+        require(site["server"]["registration"]["id"] == "INVITE_ONLY", "wrong registration policy")
+        require(b"apiRootValue" in public("/welcome") and b"/welcome/__server-info" in public("/welcome/app.js")
+                and public("/welcome/logo-dragon-outline.png").startswith(b"\x89PNG"), "missing public page assets")
+        print("Verified public page opt-in, custom mount, branding, assets and registration status")
         finish(root)
         require(first["localAuthPublicKeyBase64"] == second["localAuthPublicKeyBase64"], "changed signing key")
         require(second["acceptedProviderDescriptors"][0]["name"] == "first", "missing external issuer")

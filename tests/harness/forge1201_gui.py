@@ -538,6 +538,21 @@ def live_textures(ui, root, port):
         ui.check_color("70x55+445+240", skin, "live skin")
         ui.check_color("70x95+445+295", cape, "live cape")
         ui.shot("live-textures")
+
+        def public(path):
+            with closing(http.client.HTTPSConnection(HOST, port, context=context, timeout=10)) as conn:
+                conn.request("GET", path)
+                response = conn.getresponse()
+                require(response.status == 200, "missing public fixture route")
+                return response.read()
+
+        info = json.loads(public("/__server-info"))
+        [player] = info["server"]["connectedPlayers"]
+        require(player["name"] == NAME and info["server"]["playersOnline"] == 1, "incorrect public roster")
+        require(info["modlist"] and all("filename" in row for row in info["modlist"]), "missing mod list")
+        require(player["avatarUrl"].startswith("/__player-avatar.png?uuid=")
+                and public(player["avatarUrl"]).startswith(b"\x89PNG"), "missing Local Auth avatar")
+        print("Verified public roster, mod list and avatar", flush=True)
         ui.tab("live", ["second"])
         request("DELETE", route + "cape", **headers)
         ui.check_color("70x95+445+295", cape, "removed cape", present=False)
@@ -1602,7 +1617,8 @@ def replay(root, issuer, args):
         provision(SimpleNamespace(db=config / "data/wawelauth.db"))
         (config / "server.json").write_text(json.dumps(dict(
             wawelAuthEnabled=True, publicBaseUrl=f"https://{HOST}:{port}",
-            http={"useExternalCertificate": True}, registration={"policy": "OPEN"})))
+            http={"useExternalCertificate": True}, registration={"policy": "OPEN"},
+            enablePublicPage=True, enablePublicInfoApi=True, enablePublicModList=True)))
         with running(root, args.java, 1) as (server, log):
             with client(root, args, port, providers, "first", server, log) as ui:
                 try:

@@ -162,6 +162,12 @@ public final class LocalAuthService {
         return profile == null ? null : profile.getName();
     }
 
+    /** Available for the connected-player avatar on the public page. */
+    public byte[] localSkin(UUID id) {
+        var profile = profileDAO.findByUuid(id);
+        return profile == null || profile.getSkinHash() == null ? null : textureFileStore.read(profile.getSkinHash());
+    }
+
     private void sweepOrphanedTextures() {
         int deleted = 0;
         for (String hash : textureFileStore.listStoredHashes()) {

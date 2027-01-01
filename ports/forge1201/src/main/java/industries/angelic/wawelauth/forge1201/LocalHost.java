@@ -23,6 +23,7 @@ import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
 import industries.angelic.wawelauth.wawelnet.ProtocolSwitchHandler;
 import industries.angelic.wawelauth.wawelserver.LocalAuthService;
 import industries.angelic.wawelauth.wawelserver.LocalAdmin;
+import industries.angelic.wawelauth.wawelserver.PublicPageService;
 import io.netty.channel.Channel;
 import net.minecraft.network.Connection;
 import net.minecraftforge.server.ServerLifecycleHooks;
@@ -37,9 +38,15 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
 
     static ServerConfig settings(Path path) throws IOException {
         if (Files.notExists(path)) return null;
-        ServerConfig config = new Gson().fromJson(Files.readString(path), ServerConfig.class);
+        var gson = new Gson();
+        var fields = gson.fromJson(Files.readString(path), JsonObject.class);
+        ServerConfig config = gson.fromJson(fields, ServerConfig.class);
         if (config == null) throw new IOException("Empty server.json");
         if (!config.isWawelAuthEnabled() || !config.isLocalAuthEnabled()) return null;
+        // Earlier modern installs served only the account API. Publishing player details requires an explicit opt-in.
+        if (!fields.has("enablePublicPage")) config.setPublicPageEnabled(false);
+        if (!fields.has("enablePublicInfoApi")) config.setPublicInfoApiEnabled(false);
+        config.getAdmin().setEnabled(false);
         config.validateOrThrow();
         if (config.getRegistrationPolicy() == null) throw new IOException("Unknown Local Auth registration policy");
         String root = ProviderEndpoint.key(config.getEffectiveApiRoot());
@@ -68,6 +75,11 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
             });
             database.initialize();
             service = new LocalAuthService(data.toFile(), database, config, version, this::invalidate, this::debug);
+            if (config.isPublicPageEnabled() || config.isPublicInfoApiEnabled()) {
+                var site = new PublicPageService(config,
+                    new PublicHost(ServerLifecycleHooks.getCurrentServer(), directory.toFile(), version, service, config.getFallbackServers()));
+                site.registerRoutes(service.getRouter());
+            }
             HttpsContextProvider.startMonitoring();
             workers = LocalAuthService.newHttpWorkerPool();
         } catch (RuntimeException | Error failure) {

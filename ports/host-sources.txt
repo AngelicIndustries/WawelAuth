@@ -1,3 +1,4 @@
+api/WawelFaceRendererServer.java
 test/TransactionConcurrencyTest.java
 wawelnet/HttpRequestHandler.java
 wawelnet/HttpRouter.java
@@ -14,6 +15,8 @@ wawelserver/FallbackTextureHttp.java
 wawelserver/LocalAdmin.java
 wawelserver/LocalAuthService.java
 wawelserver/ProfileService.java
+wawelserver/ProfileSkins.java
+wawelserver/PublicPageService.java
 wawelserver/RequestRateLimiter.java
 wawelserver/SessionService.java
 wawelserver/TextureService.java

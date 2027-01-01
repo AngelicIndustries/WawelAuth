@@ -89,7 +89,7 @@ public class WawelServer implements HttpRequestHandler.Host {
             local.inviteDAO,
             local.rateLimiter,
             local.textureFileStore);
-        publicPageService = new PublicPageService(config);
+        publicPageService = new PublicPageService(config, new LegacyPublicHost());
 
         adminWebService.registerRoutes(local.getRouter());
         publicPageService.registerRoutes(local.getRouter());
