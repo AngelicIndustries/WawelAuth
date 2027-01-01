@@ -617,79 +617,21 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
                 : new VanillaLoginScreen(name, registered, logins, current, result));
     }
 
-    private final class RemoveConfirmation extends VanillaFormScreen {
-
-        private final boolean invalidatesSession = !BuiltinProviders.isOfflineProvider(selection.providerName())
-            && selection.account.ownsSession();
-        private boolean busy;
-        private boolean failed;
-        private String note;
-
-        RemoveConfirmation() {
-            super(StandaloneAccountManagerScreen.this.selection.providerName());
-        }
+    private final class RemoveConfirmation extends LegacyFormScreen {
 
         @Override
-        public void initGui() {
-            arrange();
-        }
-
-        @Override
-        void arrange() {
-            note = failed ? GuiText.tr(COMMON + "failed_message", GuiText.tr(MANAGER + "remove_account"))
-                : invalidatesSession ? GuiText.tr(MANAGER + "remove_warning") : null;
-            form(
-                GuiText.tr(MANAGER + "remove_title", StandaloneManagerSelection.name(selection.account)),
-                240,
-                note == null ? 0 : failed ? textHeight(note) : smallHeight(note, 240),
-                1,
-                false);
-            action(0, 0, 2, 0, "gui.cancel", ButtonStyle.NORMAL).enabled = !busy;
-            action(1, 1, 2, 0, COMMON + (busy ? "working" : "remove"), ButtonStyle.DANGER).enabled = !busy;
-        }
-
-        @Override
-        public void drawScreen(int mouseX, int mouseY, float ticks) {
-            background();
-            if (failed) paragraph(note, bodyY, PopupFrame.DANGER);
-            else if (note != null) smallText(note, bodyY + 1);
-            super.drawScreen(mouseX, mouseY, ticks);
-        }
-
-        @Override
-        protected void keyTyped(char typed, int key) {
-            if (key == Keyboard.KEY_ESCAPE && !busy) mc.displayGuiScreen(StandaloneAccountManagerScreen.this);
-        }
-
-        @Override
-        protected void actionPerformed(GuiButton button) {
-            if (busy) return;
-            if (button.id == 0) {
-                mc.displayGuiScreen(StandaloneAccountManagerScreen.this);
-                return;
-            }
-            long id = selection.accountId();
-            if (!currentProvider().getAsBoolean() || !panel.currentAccount(
-                client.getAccountManager()
-                    .getAccount(id))) {
-                reopen(-1);
-                return;
-            }
-            busy = true;
-            failed = false;
-            initGui();
-            client.getAccountManager()
-                .removeAccount(id)
-                .whenComplete((ignored, error) -> mc.func_152344_a(() -> {
-                    if (error == null) ServerBindingPersistence.clearMissingAccountBindings(client.getAccountManager());
-                    if (mc.currentScreen != this) return;
-                    if (error == null) reopen(-1);
-                    else {
-                        busy = false;
-                        failed = true;
-                        initGui();
-                    }
-                }));
+        protected FormPopup form() {
+            var manager = client.getAccountManager();
+            BooleanSupplier current = currentProvider();
+            return new RemoveAccountPopup(
+                this,
+                panel.account(),
+                task -> mc.func_152344_a(task),
+                id -> current.getAsBoolean() ? manager.getAccount(id) : null,
+                id -> manager.removeAccount(id)
+                    .thenRun(() -> ServerBindingPersistence.clearMissingAccountBindings(manager)),
+                () -> mc.displayGuiScreen(StandaloneAccountManagerScreen.this),
+                () -> reopen(-1));
         }
     }
 }

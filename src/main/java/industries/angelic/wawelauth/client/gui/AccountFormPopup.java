@@ -28,8 +28,9 @@ abstract class AccountFormPopup extends FormPopup implements AccountForm.View {
         this.current = current;
     }
 
-    AccountFormPopup(String key, Host host, Runnable cancel) {
-        this(key, null, host, () -> true, cancel);
+    AccountFormPopup(String key, Host host, Runnable cancel, Object... args) {
+        super(key, host, cancel, args);
+        current = () -> true;
     }
 
     final boolean check(String error) {

@@ -12,6 +12,7 @@ import java.util.function.LongConsumer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import industries.angelic.wawelauth.client.gui.AccountActionIcon;
 import industries.angelic.wawelauth.client.gui.ManagerPanel;
+import industries.angelic.wawelauth.client.gui.RemoveAccountPopup;
 import industries.angelic.wawelauth.client.gui.Scrollbar;
 import net.minecraftforge.fml.ModList;
 import industries.angelic.wawelauth.client.gui.ManagerMenu;
@@ -338,7 +339,7 @@ public final class ManagerScreen extends Screen {
         } else if (id == CREDENTIALS && visibleActions.canManageCredentials()) {
             if (!current(panel)) reopen(panel.providerName(), -1);
             else CredentialsScreen.open(this, panel, visibleActions);
-        } else if (id == REMOVE) minecraft.setScreen(ManagerConfirm.account(this, store, panel));
+        } else if (id == REMOVE) removeAccount(panel);
         else if (id == UUID || id == FINGERPRINT) {
             String value = id == UUID ? panel.account().getProfileUuid().toString() : panel.provider().getPublicKeyFingerprint();
             if (value != null) {
@@ -346,6 +347,19 @@ public final class ManagerScreen extends Screen {
                 copiedUntil = Util.getMillis() + 1600;
             }
         }
+    }
+
+    private void removeAccount(ManagerPanel subject) {
+        String provider = subject.providerName();
+        minecraft.setScreen(new FormScreen(get(RemoveAccountPopup.TITLE, subject.name())) {
+            @Override protected RemoveAccountPopup form() {
+                return new RemoveAccountPopup(this, subject.account(), minecraft,
+                    id -> store == ClientAccounts.store() && subject.current(store.registry.getProvider(provider))
+                        ? store.manager.getAccount(id) : null,
+                    store.manager::removeAccount, () -> minecraft.setScreen(ManagerScreen.this),
+                    () -> reopen(provider, -1));
+            }
+        });
     }
 
     @Override public boolean mouseScrolled(double x, double y, double delta) {

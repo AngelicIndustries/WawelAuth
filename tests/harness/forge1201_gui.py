@@ -1137,6 +1137,11 @@ def manager(ui, issuer):
     ui.check_color("28x44+664+144", COLORS["first"][0], "cape hidden")
     ui.click(804, 238)
     ui.check_color("28x44+664+144", COLORS["first"][1], "cape restored")
+    ui.click(464, 482)
+    ui.popup(164)  # One additional line for the provider session warning
+    ui.shot("remove-online")
+    ui.x("key", "Escape")
+    require(count(accounts) == 1, "cancel removed online account")
     ui.click(240, 190)  # Offline
     ui.click(384, 482)
     ui.shot("offline-form")
@@ -1148,6 +1153,8 @@ def manager(ui, issuer):
     require(count(accounts) == 2, "offline account not added")
     ui.click(424, 482)
     ui.shot("remove")
+    ui.popup(176)
+    ui.x("key", "Return")
     ui.popup(176)
     ui.x("key", "Escape")
     require(count(accounts) == 2, "cancel removed account")

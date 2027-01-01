@@ -485,8 +485,7 @@ public class AccountManager {
                 // Best-effort invalidation on the server, unless the session is the launcher's
                 try {
                     ClientProvider provider = providerDAO.findByName(account.getProviderName());
-                    if (provider != null && !BuiltinProviders.isOfflineProvider(provider.getName())
-                        && account.ownsSession()) {
+                    if (provider != null && account.invalidateOnRemoval()) {
                         yggdrasil.invalidate(provider, account);
                     }
                 } catch (Exception e) {

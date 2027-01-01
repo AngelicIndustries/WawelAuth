@@ -90,6 +90,7 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/client/gui/PickerPopupTest.java'
     include 'industries/angelic/wawelauth/client/gui/FormPopupTest.java'
     include 'industries/angelic/wawelauth/client/gui/ProviderPopupTest.java'
+    include 'industries/angelic/wawelauth/client/gui/RemoveAccountPopupTest.java'
     include 'industries/angelic/wawelauth/client/gui/FakeFormHost.java'
     include 'industries/angelic/wawelauth/client/gui/ProxyEditorTest.java'
     include 'industries/angelic/wawelauth/wawelclient/GameplayProxyTest.java'

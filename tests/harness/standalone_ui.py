@@ -22,7 +22,7 @@ PICKER = "VanillaAccountPickerScreen"
 PROXY = "StandaloneProxyScreen"
 
 # Include populated lists, provider-specific actions, feedback, and a dirty form.
-RESIZE_SHOTS = {"two_accounts", "offline_login", "preview", "picker", "proxy_draft", "lan",
+RESIZE_SHOTS = {"two_accounts", "remove_account", "offline_login", "preview", "picker", "proxy_draft", "lan",
                 "local_manager", "validation", "factor"}
 
 
@@ -220,6 +220,9 @@ def replay(actor, args, registered=False):
     expect(MANAGER, "two_accounts")
     click(5)
     expect("RemoveConfirmation", "remove_account")
+    actor.append("key 28")
+    actor.append("wait 3")
+    expect("RemoveConfirmation")
     escape(MANAGER)
     action("accounts 2")
     home = actor.game.parents[1] / "home"
@@ -297,7 +300,10 @@ def replay(actor, args, registered=False):
 
     action("picker")
     expect(PICKER, "picker")
-    click(3)
+    # Each saved row has a choose and an edit control. Close precedes the footer.
+    alpha, edit_beta = 0, 3
+    manage = 2 * 2 + 1
+    click(manage + 1)  # Server Proxy
     expect(PROXY, "server_proxy")
     proxy_buttons(False)
     click(0)
@@ -307,19 +313,27 @@ def replay(actor, args, registered=False):
     proxy_buttons(False)
     click(5)
     expect(PICKER)
-    click(1)
+    click(manage)
     expect(MANAGER)
     escape("menu")
 
     action("picker")
     expect(PICKER)
-    click(100)
+    click(alpha)
     expect("menu")
     action("saved")
     action("picker")
     expect(PICKER, "bound_picker")
-    escape("menu")
     action("accounts 2")
+    click(edit_beta)  # Remove WaBeta while WaAlpha stays bound
+    expect(MANAGER)
+    click(5)
+    expect("RemoveConfirmation")
+    click(1)
+    expect(MANAGER)
+    action("accounts 1")
+    escape("menu")
+    action("saved")
     if args.lan:
         action("lan")
         expect("StandaloneLanScreen", "lan")

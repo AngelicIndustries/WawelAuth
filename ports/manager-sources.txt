@@ -23,6 +23,7 @@ client/gui/FactorPopup.java
 client/gui/LoginPopup.java
 client/gui/RegistrationPopup.java
 client/gui/CredentialsPopup.java
+client/gui/RemoveAccountPopup.java
 client/gui/AddProviderPopup.java
 client/gui/ProviderSettingsPopup.java
 client/gui/StandalonePickerLayout.java

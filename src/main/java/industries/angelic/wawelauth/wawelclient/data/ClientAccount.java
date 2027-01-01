@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.wawelclient.data;
 
 import java.util.UUID;
 
+import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelcore.data.SkinModel;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
@@ -194,6 +195,11 @@ public class ClientAccount {
      */
     public boolean ownsSession() {
         return StringUtil.trimToNull(refreshToken) != null || StringUtil.trimToNull(clientToken) != null;
+    }
+
+    /** Removing a saved login may end a session issued to WA, never one borrowed from a launcher. */
+    public boolean invalidateOnRemoval() {
+        return !BuiltinProviders.isOfflineProvider(providerName) && ownsSession();
     }
 
     public String getUserPropertiesJson() {
