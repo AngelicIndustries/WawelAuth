@@ -32,15 +32,14 @@ BETA = UUID("2d693b74-cf9f-4ad5-9a8c-9f31cd16c506")
 
 
 def field(data):
-    require(len(data) < 128, "fixture field too large")
-    return bytes([len(data)]) + data
+    length = len(data)
+    require(length < 16384, "fixture field too large")
+    size = bytes([length]) if length < 128 else bytes([128 | (length & 127), length >> 7])
+    return size + data
 
 
 def send(sock, packet):
-    length = len(packet)
-    require(length < 16384, "fixture packet too large")
-    size = bytes([length]) if length < 128 else bytes([128 | (length & 127), length >> 7])
-    sock.sendall(size + packet)
+    sock.sendall(field(packet))
 
 
 def varint(stream):

@@ -150,7 +150,7 @@ public final class LocalAuthProviderResolver {
         return null;
     }
 
-    private String resolveProviderName(String apiRoot, String fingerprint, String currentName) {
+    String resolveProviderName(String apiRoot, String fingerprint, String currentName) {
         String baseName = buildGeneratedProviderBaseName(apiRoot, fingerprint);
 
         for (int i = 1; i < 200; i++) {

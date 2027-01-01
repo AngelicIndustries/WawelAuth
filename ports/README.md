@@ -37,6 +37,8 @@ The first admitted player keeps the name. Another player with that name gets `_2
 
 Install the same remapped jar on the client. In **Multiplayer**, select a saved server and open **Wawel Auth**. Pick an existing WA account or sign in. The server announcement filters the online providers already configured in WA.
 
+If the server advertises **Manage Local Auth**, check its HTTPS address and compare the SHA-256 fingerprint with the server owner. **Trust** verifies and adds the provider. Register or log in to bind an account to this server. Reopen **Manage Local Auth** to refresh registration availability.
+
 Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this file private. It contains session and refresh tokens. To isolate an instance, set `useOsConfigDir` to `false` in `config/wawelauth/local.json` before launching. This uses `config/wawelauth/client/accounts.db` and `config/wawelauth/default-providers/`.
 
 The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Browsing in the manager leaves the server choice alone.
@@ -123,7 +125,7 @@ python3 -B tests/harness/forge1201_gui.py \
 
 Pass `--textures` to test drag and drop, native file selection, model choice, GIF and APNG playback, cape creation, export and resets with a disposable offline account. This Linux replay needs Zenity, xclip, Python GTK 3 bindings and Pillow.
 
-Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. This mode needs `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
+Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 
 Pass `--api-hosts` to launch with four custom authlib URLs, join through Launcher, sign in with a different WA provider and switch back. The replay checks both identities and their textures, and verifies that only the explicit WA account is saved.
 

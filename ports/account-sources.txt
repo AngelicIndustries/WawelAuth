@@ -11,6 +11,7 @@ CapeUploadInfo.java
 DeviceLogin.java
 FactorClient.java
 LocalAuthProviderResolver.java
+LocalProviderTrust.java
 LoginMethod.java
 OAuthSession.java
 OfflineAccount.java

@@ -69,8 +69,15 @@ final class JdkProxyHttpClient {
         return parseJsonResponse(response.statusCode, response.bodyAsString());
     }
 
-    JsonObject getJson(String url, ProviderProxySettings settings) throws IOException, YggdrasilRequestException {
-        ResponseData response = execute("GET", url, mapOf("Accept", "application/json"), null, settings, true);
+    JsonObject getJson(String url, ProviderProxySettings settings, boolean followRedirects)
+        throws IOException, YggdrasilRequestException {
+        ResponseData response = execute(
+            "GET",
+            url,
+            mapOf("Accept", "application/json"),
+            null,
+            settings,
+            followRedirects);
         return parseJsonResponse(response.statusCode, response.bodyAsString());
     }
 

@@ -211,6 +211,11 @@ wawelauth.gui.add_provider.title=Add Provider
 wawelauth.gui.add_provider.too_long=Provider details too long to review.
 wawelauth.gui.add_provider.trust=Trust
 
+wawelauth.gui.local_auth.review=Compare this key with the server owner before trusting this provider.
+wawelauth.gui.local_auth.conflict=The address or key differs from a saved provider. Check Manage Accounts.
+wawelauth.gui.local_auth.failed=Could not verify the provider. Reopen the picker to check its address and key.
+wawelauth.gui.local_auth.trusted=Trusted as %s
+wawelauth.gui.local_auth.closed=Registration unavailable. You can still log in.
 wawelauth.gui.local_auth.title=Manage Local Auth: %s
 wawelauth.gui.local_auth.status.logged_in=Logged in as %s and bound to this server.
 wawelauth.gui.local_auth.status.not_advertised=This server did not advertise local auth metadata in ping.

@@ -119,20 +119,31 @@ public class YggdrasilHttpClient {
     }
 
     public JsonObject getJson(ClientProvider provider, String url) throws IOException, YggdrasilRequestException {
-        return JoinAddressFallback.send(url, u -> getJsonAt(provider, u));
+        return JoinAddressFallback.send(url, u -> getJsonAt(provider, u, true));
     }
 
-    private JsonObject getJsonAt(ClientProvider provider, String url) throws IOException, YggdrasilRequestException {
+    /** Trust review must verify the exact advertised destination, even when a fallback is configured. */
+    public JsonObject getMetadataAtRoot(ClientProvider provider, String url)
+        throws IOException, YggdrasilRequestException {
+        return getJsonAt(provider, url, false);
+    }
+
+    private JsonObject getJsonAt(ClientProvider provider, String url, boolean followRedirects)
+        throws IOException, YggdrasilRequestException {
         ProviderProxySettings settings = settingsFor(provider);
         if (jdkProxyHttpClient.supports(settings)) {
             beginRequest("GET", provider, url, settings, "jdk-http-client");
-            return jdkProxyHttpClient.getJson(url, settings);
+            return jdkProxyHttpClient.getJson(url, settings, followRedirects);
         }
         beginRequest("GET", provider, url, settings, "urlconnection");
         try (ProviderProxySupport.AuthContext ignored = ProviderProxySupport.enterAuthContext(settings)) {
             HttpURLConnection conn = openConnection(url, settings);
             try {
                 conn.setRequestMethod("GET");
+                if (!followRedirects) {
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setUseCaches(false);
+                }
                 conn.setRequestProperty("Accept", "application/json");
 
                 return handleResponse(conn);

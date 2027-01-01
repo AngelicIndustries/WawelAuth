@@ -4,6 +4,10 @@ import static industries.angelic.wawelauth.client.gui.ManagerPanel.COMMON;
 import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 import static net.minecraft.client.resources.language.I18n.get;
 
+import java.util.function.BooleanSupplier;
+import java.util.function.LongConsumer;
+
+import net.minecraft.client.gui.screens.Screen;
 import industries.angelic.wawelauth.client.auth.AccountForm;
 import industries.angelic.wawelauth.client.auth.AccountForm.Tone;
 import industries.angelic.wawelauth.client.auth.RegistrationFlow;
@@ -19,7 +23,7 @@ import org.lwjgl.glfw.GLFW;
 
 final class RegistrationScreen extends AccountPopup implements AccountForm.View {
     private static final String KEY = "wawelauth.gui.register.";
-    private final ManagerPanel panel;
+    private final BooleanSupplier current;
     private final RegistrationFlow flow;
     private final String root, inviteHint;
     private EditBox username, password, confirm, invite;
@@ -28,19 +32,21 @@ final class RegistrationScreen extends AccountPopup implements AccountForm.View 
     private int color;
 
     RegistrationScreen(ManagerScreen owner, ManagerPanel panel, TrustedProvider target, AccountActions actions) {
+        this(owner, target, actions, () -> panel.current(ClientAccounts.store().registry.getProvider(panel.providerName())),
+            id -> owner.reopen(target.name(), id));
+    }
+
+    RegistrationScreen(Screen owner, TrustedProvider target, AccountActions actions, BooleanSupplier current,
+                       LongConsumer result) {
         super(owner, get(KEY + "title", ProviderDisplayName.displayName(target.name())));
-        this.panel = panel;
+        this.current = current;
         root = target.apiRoot();
         inviteHint = KEY + (actions.requiresInvite() ? "hint.invite_required" : "hint.invite_token");
         flow = new RegistrationFlow(target.name(), actions, ClientAccounts.store().manager::register,
             Minecraft.getInstance(), this, name -> {
-                if (!current()) owner.reopen(name, -1);
-                else ClientAccounts.openLogin(owner, target, username.getValue().trim(), id -> owner.reopen(name, id), true);
+                if (!current.getAsBoolean()) onClose();
+                else ClientAccounts.openLogin(owner, target, username.getValue().trim(), result, true);
             });
-    }
-
-    private boolean current() {
-        return panel.current(ClientAccounts.store().registry.getProvider(panel.providerName()));
     }
 
     @Override protected void init() {
@@ -70,7 +76,7 @@ final class RegistrationScreen extends AccountPopup implements AccountForm.View 
 
     private void submit() {
         if (!flow.ready()) return;
-        if (!current()) {
+        if (!current.getAsBoolean()) {
             flow.close();
             message(KEY + "error.changed", Tone.ERROR);
             return;

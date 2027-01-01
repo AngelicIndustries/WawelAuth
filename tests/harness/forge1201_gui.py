@@ -162,7 +162,7 @@ def launch_args(args, game):
         for key, suffix in (("auth", "authserver"), ("account", "api"),
                             ("session", "sessionserver"), ("services", "minecraftservices")):
             options.append(f"-Dminecraft.api.{key}.host={args.launcher_root}/{suffix}")
-    if args.hosted:
+    if args.hosted or args.local_auth:
         options.append("-Djavax.net.ssl.trustStore=" + str(args.fixture_trust))
     return [str(args.java), "-XX:ActiveProcessorCount=4", "-Xmx1700m", "-Duser.home=" + str(game.parent),
             *options, "-cp", ":".join(classpath.values()), forge["mainClass"], *forge["arguments"]["game"],
@@ -994,6 +994,18 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
 
 def replay(root, issuer, args):
     providers, servers = local_providers(issuer, args.collisions)
+    if args.hosted or args.local_auth:
+        import forge1201_hosted
+        with ExitStack() as stack:
+            hosted = stack.enter_context(forge1201_hosted.service(root, issuer.keys["first"]))
+            args.fixture_trust = hosted.trust
+            status = stack.enter_context(forge1201_hosted.local_status(hosted))
+            ui = stack.enter_context(client(root, args, status.server_address[1], providers, "first", None, None))
+            if args.local_auth:
+                forge1201_hosted.local_replay(ui, hosted)
+            else:
+                forge1201_hosted.replay(ui, hosted)
+        return
     if args.api_hosts:
         args.launcher_root = providers[1]["apiRoot"]
     port = prepare(root, args, servers, gui=True)
@@ -1021,12 +1033,6 @@ def replay(root, issuer, args):
             def launch(label):
                 return stack.enter_context(client(root, args, port, providers, label, server, log))
 
-            if args.hosted:
-                import forge1201_hosted
-                hosted = stack.enter_context(forge1201_hosted.service(root, issuer.keys["first"]))
-                args.fixture_trust = hosted.trust
-                forge1201_hosted.replay(launch("first"), hosted)
-                return
             first = launch("first")
             if args.proxies:
                 try:
@@ -1075,6 +1081,7 @@ def main():
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
     parser.add_argument("--api-hosts", action="store_true", help="switch between a custom authlib environment and WA")
     parser.add_argument("--proxies", action="store_true", help="check provider and game proxy forms against loopback")
+    parser.add_argument("--local-auth", action="store_true", help="review a local provider from the server picker")
     parser.add_argument("--hosted", action="store_true", help="exercise hosted accounts and two-step verification over loopback HTTPS")
     parser.add_argument("--textures", action="store_true", help="exercise native image dialogs and the cape editor")
     parser.add_argument("--manager", action="store_true", help="exercise the WA manager and signed previews")
@@ -1084,14 +1091,14 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    forms = (args.textures, args.manager, args.proxies, args.hosted)
+    forms = (args.textures, args.manager, args.proxies, args.hosted, args.local_auth)
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
         parser.error("--api-hosts is a separate launcher check")
     if sum(forms) > 1:
         parser.error("choose one GUI replay")
     if any(forms) and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
-        parser.error("--manager, --proxies, --hosted and --textures run separately from the sign-in and join checks")
+        parser.error("--manager, --proxies, --hosted, --local-auth and --textures run separately from the sign-in and join checks")
     if args.accounts and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
@@ -1109,7 +1116,7 @@ def main():
             print("PASS: Forge 1.20.1 browser prompts")
             return
         replay(root, issuer, args)
-    modes = {"api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+    modes = {"local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")

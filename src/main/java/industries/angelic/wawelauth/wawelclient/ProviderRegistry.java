@@ -264,7 +264,10 @@ public class ProviderRegistry {
         ClientPlatform.debug("Resolved API root for '" + name + "': " + apiRoot);
 
         // 2. Fetch metadata
-        JsonObject metadata = httpClient.getJson(apiRoot);
+        return fromMetadata(name, apiRoot, httpClient.getJson(apiRoot));
+    }
+
+    static ClientProvider fromMetadata(String name, String apiRoot, JsonObject metadata) {
 
         // 3. Extract skin domains (JSON array)
         String skinDomainsJson = null;

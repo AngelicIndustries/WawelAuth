@@ -5,9 +5,7 @@ import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.security.KeyFactory;
 import java.security.PublicKey;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -29,7 +27,8 @@ import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /** Client-owned provider metadata and verified cosmetics. Never use a ping or player property as an API root. */
 final class ProviderTextures {
-    private static final Cache<String, ProviderTextures> authorities = CacheBuilder.newBuilder()
+    private record Authority(String name, String root, String fingerprint) {}
+    private static final Cache<Authority, ProviderTextures> authorities = CacheBuilder.newBuilder()
         .maximumSize(32).expireAfterWrite(10, TimeUnit.MINUTES).build();
     private static final Cache<Asset, byte[]> images = CacheBuilder.newBuilder()
         .maximumWeight(8 * 1024 * 1024).weigher((Asset asset, byte[] bytes) -> bytes.length)
@@ -55,9 +54,7 @@ final class ProviderTextures {
     ProviderTextures(TrustedProvider provider, JsonObject metadata) throws GeneralSecurityException {
         root = URI.create(provider.apiRoot());
         providerName = provider.name();
-        String pem = metadata.get("signaturePublickey").getAsString()
-            .replace("-----BEGIN PUBLIC KEY-----", "").replace("-----END PUBLIC KEY-----", "").replaceAll("\\s", "");
-        key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(Base64Decoding.decode(pem)));
+        key = provider.signatureKey(metadata.get("signaturePublickey").getAsString());
         domains = new ArrayList<>();
         for (var entry : metadata.getAsJsonArray("skinDomains")) {
             String host = entry.getAsString().toLowerCase(Locale.ROOT);
@@ -69,8 +66,9 @@ final class ProviderTextures {
         if (!property.hasSignature()) return List.of();
         for (var provider : ClientAccounts.providers()) {
             if (!provider.issuer().equals(issuer)) continue;
-            var authority = authorities.get(provider.name() + "\n" + provider.apiRoot(), () -> new ProviderTextures(provider,
-                json(fetch(provider.name(), provider.apiRoot(), URI.create(provider.apiRoot() + "/"), 128 * 1024))));
+            var key = new Authority(provider.name(), provider.apiRoot(), provider.localFingerprint());
+            var authority = authorities.get(key, () -> new ProviderTextures(provider,
+                json(fetch(key.name(), key.root(), URI.create(key.root() + "/"), 128 * 1024))));
             return authority.verify(id, name, property);
         }
         return List.of();

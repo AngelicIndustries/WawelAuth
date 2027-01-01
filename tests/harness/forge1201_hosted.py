@@ -1,16 +1,19 @@
 """Loopback WA account service and manager replay. Only synthetic, fixed test inputs."""
+import base64
+import hashlib
+from socketserver import StreamRequestHandler, ThreadingTCPServer
 from contextlib import closing, contextmanager
 from http.server import HTTPServer
 import json
 import sqlite3
 import ssl
-from threading import Thread
+from threading import Event, Thread
 import time
 
 from cryptography.hazmat.primitives import serialization
 
 from forge import HOST, read, require, wait
-from forge1201 import ALPHA, Provider
+from forge1201 import ALPHA, Provider, block, field, send
 from https_fixture import loopback_certificate
 
 
@@ -35,9 +38,18 @@ class Hosted(Provider):
     def do_GET(self):
         if self.path.rstrip("/") == "/auth":
             self.server.probes += 1
-            actions = dict(version=1, registration="INVITE_ONLY", changePassword=True, deleteAccount=True)
+            if self.server.redirect:
+                self.send_response(302)
+                self.send_header("Location", self.server.url + "/other")
+                self.end_headers()
+                return
+            self.server.release.wait(5)
+            actions = dict(version=1, registration=self.server.registration, changePassword=True, deleteAccount=True)
             self.respond(dict(meta=dict(wawelauth=dict(accountActions=actions, factorVersion=1)),
                               signaturePublickey=self.server.public_key, skinDomains=[HOST]))
+        elif self.path == "/auth/other":
+            self.server.followed = True
+            self.send_error(404)
         elif self.path.startswith("/auth/sessionserver/session/minecraft/profile/"):
             self.respond(dict(id=ALPHA.hex, name=NAME, properties=[]))
         else:
@@ -112,6 +124,10 @@ def service(root, key):
         server.public_key = key.public_key().public_bytes(
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
         server.probes, server.events = 0, []
+        server.redirect = server.followed = False
+        server.release = Event()
+        server.release.set()
+        server.registration = "INVITE_ONLY"
         server.enabled = False
         server.session = server.password = server.client_id = None
         worker = Thread(target=server.serve_forever, daemon=True)
@@ -224,5 +240,123 @@ def replay(ui, server):
     log = read(ui.client_log)
     require(all(value not in log for value in [PASSWORD, NEW_PASSWORD, INVITE, KEY, *CODES]),
             "fixture material reached the client log")
+    ui.x("key", "Escape")
+    ui.quit()
+
+
+@contextmanager
+def local_status(hosted):
+    """Only the marked status response advertises local WA. This fixture never accepts game joins."""
+    der = serialization.load_pem_public_key(hosted.public_key.encode()).public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    hosted.fingerprint = hashlib.sha256(der).hexdigest()
+    hosted.announcement = hosted.url
+
+    class Status(StreamRequestHandler):
+        def handle(self):
+            self.request.settimeout(5)
+            handshake = block(self.rfile)
+            require(block(self.rfile) == b"\x00", "unexpected request")
+            result = dict(version=dict(name="1.20.1", protocol=763), description="WA Local",
+                          players=dict(max=4, online=0))
+            if handshake.endswith(b"\0\0\1"):
+                result["angellib"] = dict(wawelauth=dict(
+                    version=1, localAuthSupported=True, localAuthApiRoot=hosted.announcement,
+                    localAuthPublicKeyFingerprint=hosted.fingerprint,
+                    localAuthPublicKeyBase64=base64.b64encode(der).decode(),
+                    accountActions=dict(version=1, registration="INVITE_ONLY")))
+            data = json.dumps(result).encode()
+            send(self.request, b"\x00" + field(data))
+            if self.rfile.read(1) == b"\x09":
+                send(self.request, self.rfile.read(9))
+
+    with ThreadingTCPServer((HOST, 0), Status) as status:
+        worker = Thread(target=status.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield status
+        finally:
+            status.shutdown()
+            worker.join()
+
+
+def local_replay(ui, server):
+    game = ui.client_log.parents[1]
+    db = game / "config/wawelauth/client/accounts.db"
+
+    def saved():
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT manual_added, public_key_fingerprint FROM providers WHERE api_root=?",
+                                (server.url,)).fetchall()
+
+    def review():
+        ui.popup(134)
+        ui.click(480, 284)
+        ui.popup(130)
+
+    ui.click(480, 100)
+    ui.click(850, 30)
+    review()
+    ui.shot("local-review")
+    ui.click(350, 372)
+    review()
+    require(not server.probes and not saved(), "review or cancellation contacted or saved provider")
+    server.announcement += "/changed"
+    ui.click(600, 372)
+    time.sleep(.7)
+    ui.shot("local-changed")
+    require(not server.probes and not saved(), "stale offer accepted")
+    server.announcement = server.url
+    server.redirect = True
+    ui.click(350, 372)
+    review()
+    ui.click(600, 372)
+    wait(lambda: server.probes == 1, "redirect request", ui.runner, 6)
+    time.sleep(.4)
+    require(not saved() and not server.followed, "followed provider redirect")
+    server.redirect = False
+    ui.click(350, 372)
+    review()
+    server.release.clear()
+    ui.click(600, 372)
+    wait(lambda: server.probes == 2, "delayed metadata", ui.runner, 6)
+    ui.click(350, 372)
+    ui.popup(134)
+    server.release.set()
+    time.sleep(.5)
+    require(not saved(), "closed review persisted a late result")
+    print("Verified redirect refusal and delayed cancellation", flush=True)
+    review()
+    ui.click(600, 372)
+    expected = [(0, server.fingerprint)]
+    wait(lambda: saved() == expected, "trusted provider", ui.runner, 6)
+    require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "trust created a binding")
+    time.sleep(.4)
+    ui.shot("local-trusted")
+    ui.click(480, 372)
+    ui.popup(84)
+    for index, value in enumerate((NAME, PASSWORD, PASSWORD, INVITE)):
+        ui.click(350, 186 + index * 48)
+        ui.x("type", value)
+    ui.x("key", "Return")
+    ui.popup(132)
+    ui.x("type", PASSWORD)
+    ui.x("key", "Return")
+    ui.popup(110)
+    require(server.events == ["register", "authenticate"], "unexpected login flow")
+    require(b"wawelAccountId" in (game / "servers.dat").read_bytes(), "local account not bound")
+    ui.shot("local-bound")
+    print("Verified local provider review, cancellation, stale announcement, invite registration and binding", flush=True)
+    server.registration = "CLOSED"
+    before = server.probes
+    ui.click(480, 308)
+    ui.popup(130)
+    wait(lambda: server.probes > before, "refresh local account actions", ui.runner, 6)
+    time.sleep(.5)
+    ui.shot("local-closed")
+    ui.click(450, 372)  # Register is now gone. The wider Cancel button occupies its former left edge.
+    ui.popup(110)
+    require(saved() == expected, "local provider duplicated or replaced")
+    print("Verified provider reuse and live registration policy", flush=True)
     ui.x("key", "Escape")
     ui.quit()
