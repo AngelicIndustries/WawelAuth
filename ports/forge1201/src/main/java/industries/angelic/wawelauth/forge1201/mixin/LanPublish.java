@@ -1,9 +1,16 @@
 package industries.angelic.wawelauth.forge1201.mixin;
 
 import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.forge1201.client.LanControl;
 import industries.angelic.wawelauth.forge1201.client.WorldAccounts;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.client.server.LanServerPinger;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.level.GameType;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -11,18 +18,59 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** Covers both Open to LAN and /publish. Install the world's policy before the listener opens. */
 @Mixin(value = IntegratedServer.class, remap = false)
-abstract class LanPublish {
+abstract class LanPublish implements LanControl.Publication {
+    @Shadow(aliases = "f_120017_") private int publishedPort;
+    @Shadow(aliases = "f_174966_") private GameType publishedGameType;
+    @Shadow(aliases = "f_120018_") private LanServerPinger lanPinger;
+
+    @Unique private boolean wawelauth$previousCheats;
     @Unique private boolean wawelauth$opening;
 
     @Inject(method = {"publishServer", "m_7386_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$prepare(CallbackInfoReturnable<Boolean> ci) {
-        if (!WorldAccounts.prepareLan((IntegratedServer) (Object) this)) ci.setReturnValue(false);
-        else wawelauth$opening = true;
+        var server = (IntegratedServer) (Object) this;
+        if (server.isPublished() || !WorldAccounts.prepareLan(server)) {
+            ci.setReturnValue(false);
+            return;
+        }
+        wawelauth$previousCheats = server.getPlayerList().isAllowCheatsForAllPlayers();
+        wawelauth$opening = true;
     }
 
     @Inject(method = {"publishServer", "m_7386_"}, at = @At("RETURN"))
     private void wawelauth$result(CallbackInfoReturnable<Boolean> ci) {
-        if (wawelauth$opening && !ci.getReturnValueZ()) WawelForge.closeDirectory();
+        if (wawelauth$opening && !ci.getReturnValueZ()) {
+            // Vanilla can fail to create the multicast socket after binding the TCP listener.
+            if (publishedPort < 0) WawelForge.closeDirectory();
+            else ((IntegratedServer) (Object) this).execute(this::wawelauth$stop);
+        }
         wawelauth$opening = false;
+    }
+
+    @Override public void wawelauth$gameMode(GameType mode) {
+        publishedGameType = mode;
+    }
+
+    @Override public boolean wawelauth$stop() {
+        var server = (IntegratedServer) (Object) this;
+        var network = server.getConnection();
+        if (publishedPort < 0 || !((LanControl.Listener) network).wawelauth$closePort(publishedPort)) return false;
+        if (lanPinger != null) {
+            lanPinger.interrupt();
+            lanPinger = null;
+        }
+
+        var reason = Component.translatableWithFallback("wawelauth.gui.lan.closed", "The host closed the LAN world.");
+        // Include pending logins. The host uses a separate in-memory connection.
+        for (var connection : network.getConnections().toArray(Connection[]::new)) {
+            if (!connection.isConnected() || connection.isMemoryConnection()) continue;
+            if (connection.getPacketListener() instanceof ServerGamePacketListenerImpl player) player.disconnect(reason);
+            else connection.disconnect(reason);
+        }
+        publishedGameType = null;
+        publishedPort = -1;
+        LanControl.setCheats(server, wawelauth$previousCheats);
+        WawelForge.closeDirectory();
+        return true;
     }
 }

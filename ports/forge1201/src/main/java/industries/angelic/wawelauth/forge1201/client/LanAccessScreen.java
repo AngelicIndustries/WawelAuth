@@ -4,12 +4,16 @@ import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 import static net.minecraft.client.resources.language.I18n.get;
 
 import java.io.File;
+import java.io.IOException;
 
 import industries.angelic.wawelauth.client.gui.ProviderDisplayName;
+import industries.angelic.wawelauth.forge1201.LoginDirectory;
+import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.AlertScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.ShareToLanScreen;
 import net.minecraft.network.chat.Component;
@@ -23,11 +27,17 @@ import net.minecraftforge.fml.common.Mod;
 public final class LanAccessScreen extends AccountPopup {
     static final String KEY = "wawelauth.gui.lan_providers.";
     private final File world;
+    private final LoginDirectory live;
     private int page;
 
     LanAccessScreen(Screen parent, File world) {
+        this(parent, world, null);
+    }
+
+    LanAccessScreen(Screen parent, File world, LoginDirectory live) {
         super(parent, get(KEY + "title"));
         this.world = world;
+        this.live = live;
     }
 
     @SubscribeEvent
@@ -72,7 +82,19 @@ public final class LanAccessScreen extends AccountPopup {
 
     private Button toggle(int y, String name, boolean enabled, Runnable change) {
         return button(left, y, inner, (enabled ? "[x] " : "[ ] ") + name, enabled, () -> {
-            change.run();
+            var previous = WorldAuthSettings.load(world);
+            try {
+                change.run();
+                if (live != null) {
+                    var accepted = LanProviders.accepted(world, ClientAccounts.store().registry);
+                    live.updateLanAccess(LanProviders.toFallbacks(accepted), LanProviders.letsOthersIn(world));
+                }
+            } catch (IOException | IllegalArgumentException failed) {
+                WorldAuthSettings.save(world, previous);
+                minecraft.setScreen(new AlertScreen(() -> minecraft.setScreen(this),
+                    title, Component.translatable("wawelauth.gui.lan.invalid")));
+                return;
+            }
             rebuildWidgets();
         });
     }

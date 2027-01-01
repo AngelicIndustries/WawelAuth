@@ -69,6 +69,8 @@ In **Select World**, click the face at the right of a world to choose a saved ac
 
 Choose **LAN Access** in a saved world's picker or **Open to LAN** before starting the LAN world. Default providers start enabled. Custom providers and unverified offline guests require explicit opt-in. Keep `wawelauth/lan-names.json` with the save. It records guest ownership separately from the host. Guests can select a discovered world and use **Wawel Auth** to choose an account for one join.
 
+While sharing, open **Pause → Manage LAN**. Provider and game mode changes apply to the next join. **Allow Cheats** changes permissions for everyone immediately. **Stop LAN World** disconnects guests and restores the previous cheats setting. The host stays in the world and can open it again on the same port.
+
 Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Select a configured WA provider to register or manage a hosted account.
 
 Select an account to see which skin and cape actions its provider supports. Choose a file or drop a PNG or GIF on the manager, preview it and confirm. Offline accounts keep local file paths. The menu below the preview opens **Cape Creator** and can save available textures to disk. The preview button cycles through cape, Elytra and hidden. **Show on Elytra** controls whether the artwork is included on the wings when you export.
@@ -170,7 +172,7 @@ Pass `--dedicated-local` to register, sign in and join a real Forge server throu
 
 Pass `--worlds` to create a flat world with an offline account, switch to the launcher, and switch back. The replay checks the custom skin, saved account, and inventories. It needs native image dialogs.
 
-Pass `--lan` for two clients and real multicast discovery. Run the graphical command inside an isolated Linux network namespace. Start it with `unshare -Urn sh`, run the following commands there, then run the graphical replay with `--lan` and exit the shell. The temporary address and routes disappear when the last process exits.
+Pass `--lan` to check discovery, live access changes, guest game modes, shutdown and reopening on the same port with two clients. Run the graphical command inside an isolated Linux network namespace. Start it with `unshare -Urn sh`, run the following commands there, then run the graphical replay with `--lan` and exit the shell. The temporary address and routes disappear when the last process exits.
 
 ```sh
 ip link set lo up multicast on

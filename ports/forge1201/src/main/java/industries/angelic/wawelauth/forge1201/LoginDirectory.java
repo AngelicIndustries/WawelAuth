@@ -29,25 +29,36 @@ import net.minecraft.network.Connection;
 public final class LoginDirectory implements AutoCloseable {
     private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
     private final SessionVerifier sessions = SessionVerifier.forProxy(ignored -> {});
-    private final List<FallbackServer> providers;
+    // A status ping and a login each read one complete policy, even during a live edit.
+    private record Access(List<FallbackServer> providers, boolean offline, JsonObject advertisement) {}
+    private volatile Access access;
     private final ServerNames names;
-    private final JsonObject advertisement;
     private final LocalHost host;
     private final Lan lan;
 
-    private record Lan(Path players, GameProfile owner, boolean offline, String ownerSession) {}
+    private record Lan(Path players, GameProfile owner, String ownerSession) {}
     private volatile Property ownerTexture;
 
-    private LoginDirectory(List<FallbackServer> providers, WorldNames store, LocalHost host, Lan lan) {
+    private LoginDirectory(List<FallbackServer> providers, WorldNames store, LocalHost host, Lan lan, boolean offline) {
         this.lan = lan;
         this.host = host;
-        this.providers = List.copyOf(providers);
+        this.access = policy(providers, offline, host);
         this.names = new ServerNames(store);
-        this.advertisement = host == null ? WawelPingPayload.buildExternalPayload(this.providers) : host.advertisement();
+    }
+
+    private static Access policy(List<FallbackServer> providers, boolean offline, LocalHost host) {
+        var copy = List.copyOf(providers);
+        return new Access(copy, offline, host == null ? WawelPingPayload.buildExternalPayload(copy) : host.advertisement());
+    }
+
+    public void updateLanAccess(List<FallbackServer> providers, boolean offline) throws IOException {
+        if (lan == null) throw new IllegalStateException("No LAN world");
+        validate(providers, null);
+        access = policy(providers, offline, null);
     }
 
     public String status(String cachedStatus) {
-        return ProviderStatus.decorate(cachedStatus, advertisement);
+        return ProviderStatus.decorate(cachedStatus, access.advertisement);
     }
 
     static boolean validName(String name) {
@@ -86,7 +97,7 @@ public final class LoginDirectory implements AutoCloseable {
         if (local != null) local.setFallbackServers(providers);
         LocalHost host = local == null ? null : new LocalHost(config.toAbsolutePath().getParent(), local, version);
         try {
-            LoginDirectory directory = new LoginDirectory(providers, store, host, null);
+            LoginDirectory directory = new LoginDirectory(providers, store, host, null, false);
             store.initialize();
             return directory;
         } catch (IOException | RuntimeException | Error failure) {
@@ -115,8 +126,8 @@ public final class LoginDirectory implements AutoCloseable {
         validate(providers, null);
         var store = new WorldNames(world.resolve("wawelauth/lan-names.json"));
         store.initialize();
-        var lan = new Lan(world.resolve("playerdata"), owner, offline, ownerSession);
-        return new LoginDirectory(providers, store, null, lan);
+        var lan = new Lan(world.resolve("playerdata"), owner, ownerSession);
+        return new LoginDirectory(providers, store, null, lan, offline);
     }
 
     public void install(Channel channel, List<Connection> connections) {
@@ -132,12 +143,13 @@ public final class LoginDirectory implements AutoCloseable {
     public GameProfile verify(String name, String serverId, InetAddress address) {
         if (!validName(name)) return null;
         String ip = address == null ? null : address.getHostAddress();
+        Access current = access;
         var hit = sessions.verify(name, serverId, host == null ? null : host.verifier(ip),
-            host == null ? null : host.sessionUrl, providers, ip);
-        if (hit == null && (lan == null || !lan.offline)) return null;
+            host == null ? null : host.sessionUrl, current.providers, ip);
+        if (hit == null && !current.offline) return null;
         if (hit != null && (!validName(hit.profile.name) || !name.equalsIgnoreCase(hit.profile.name))) return null;
         if (lan != null && lan.ownerSession != null && ownerTexture == null) loadOwnerTexture();
-        return hit == null ? new GuestProfile(name) : new GuestProfile(hit);
+        return hit == null ? new GuestProfile(name, current) : new GuestProfile(hit, current);
     }
 
     private void loadOwnerTexture() {
@@ -155,15 +167,18 @@ public final class LoginDirectory implements AutoCloseable {
     private static final class GuestProfile extends GameProfile {
         private final String issuer;
         private final String sessionUrl;
+        private final Access policy;
 
-        GuestProfile(String name) {
+        GuestProfile(String name, Access policy) {
             super(UuidUtil.offlinePlayerUuid(name), name);
+            this.policy = policy;
             issuer = "offline";
             sessionUrl = null;
         }
 
-        GuestProfile(SessionVerifier.Verified hit) {
+        GuestProfile(SessionVerifier.Verified hit, Access policy) {
             super(hit.profile.id, hit.profile.name);
+            this.policy = policy;
             issuer = hit.issuer;
             sessionUrl = ProviderEndpoint.key(hit.sessionUrl);
             for (var item : hit.profile.properties) {
@@ -185,6 +200,7 @@ public final class LoginDirectory implements AutoCloseable {
     public ServerNames.Reservation reserve(GameProfile profile) {
         var guest = guest(profile);
         if (lan != null) {
+            if (guest.policy != access) throw new IllegalStateException("LAN access changed. Please reconnect.");
             if (lan.owner.getId().equals(guest.getId()) || lan.owner.getName().equalsIgnoreCase(guest.getName()))
                 throw new IllegalStateException("That player is hosting the world.");
             if (names.find(guest.getId()) == null && !Files.notExists(lan.players.resolve(guest.getId() + ".dat")))

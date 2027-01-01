@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
+import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
-
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import org.junit.Before;
 import org.junit.Rule;
@@ -55,6 +55,29 @@ public class LoginDirectoryTest {
         assertEquals("offline", saved.find(fallback.getId()).issuer);
         assertNull(saved.find(owner.getId()));
         assertFalse(Files.exists(names));
+    }
+
+    @Test
+    public void liveLanEditsKeepOwnershipButRequireARecheckForPendingJoins() throws IOException {
+        var owner = new GameProfile(UUID.randomUUID(), "Host");
+        try (var live = LoginDirectory.lan(world, owner, null, List.of(), true)) {
+            var pending = live.verify("Pending", "fixture", null);
+            var guest = live.verify("Guest", "fixture", null);
+            try (var reservation = live.reserve(guest)) {
+                reservation.admit();
+                live.updateLanAccess(List.of(), false);
+                assertNull(live.verify("Other", "fixture", null));
+                assertThrows(IllegalStateException.class, () -> live.reserve(pending));
+                var invalid = new FallbackServer();
+                invalid.setSessionServerUrl("http://example.org/sessionserver");
+                assertThrows(IOException.class, () -> live.updateLanAccess(List.of(invalid), true));
+                assertNull(live.verify("Other", "fixture", null));
+            }
+            live.updateLanAccess(List.of(), true);
+            try (var again = live.reserve(live.verify("Guest", "fixture", null))) {
+                assertEquals("Guest", again.entry.name);
+            }
+        }
     }
 
     @Test

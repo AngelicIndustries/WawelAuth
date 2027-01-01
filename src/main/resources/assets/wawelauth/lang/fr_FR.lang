@@ -393,3 +393,19 @@ wawelauth.gui.local_auth.remove_auth=Retirer l'auth
 wawelauth.gui.local_auth.status.removed=Authentification locale retirée.
 
 wawelauth.commands.name_requires_online=Joueur « %s » introuvable. Essayez le nom exact sur ce serveur ou nom@fournisseur.
+
+wawelauth.gui.lan_providers.button=Accès au réseau local...
+wawelauth.gui.lan_providers.title=Accès au réseau local
+wawelauth.gui.lan_providers.title_tooltip=Les joueurs des fournisseurs cochés pourront rejoindre le monde une fois ouvert au réseau local.
+wawelauth.gui.lan_providers.offline_players=Autoriser les joueurs hors ligne
+wawelauth.gui.lan_providers.offline_players_tooltip=Les autres joueurs se connectent sans leur apparence, avec une identité distincte.
+wawelauth.gui.lan.manage=Gérer le réseau local
+wawelauth.gui.lan.manage_title=Gérer le monde en réseau local
+wawelauth.gui.lan.port=Ouvert sur le port %s
+wawelauth.gui.lan.new_players=Pour les prochains joueurs
+wawelauth.gui.lan.stop=Fermer le réseau
+wawelauth.gui.lan.stopped=Le monde n’est plus ouvert au réseau local.
+wawelauth.gui.lan.everyone=Effet immédiat pour tous
+wawelauth.gui.lan.closed=L’hôte a fermé le monde en réseau local.
+wawelauth.gui.lan.stop_failed=Impossible de fermer le port réseau.
+wawelauth.gui.lan.invalid=Vérifiez les fournisseurs du monde.

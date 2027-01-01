@@ -506,6 +506,91 @@ def dedicated_account(ui):
     ui.popup(86)
 
 
+def manage_lan(host, guest, port, providers):
+    def advertised(index):
+        provider = providers[index]
+        check_status(port, [dict(provider, sessionServerUrl=provider["apiRoot"] + "/sessionserver")])
+
+    def return_as_guest(index):
+        time.sleep(2)
+        guest.shot("reopened-" + str(index))
+        guest.click(480, 242)
+        guest.click(850, 30)
+        guest.popup(108)
+        guest.click(480, 262)
+        guest.click(600, 394)
+        guest.joined(index, "WaBeta", index + 1, "second")
+
+    def check_mode(value):
+        start = len(read(guest.client_log))
+        guest.x("key", "t")
+        guest.type_input("/data get entity @s playerGameType")
+        guest.x("key", "Return")
+        wait(lambda: "WaBeta has the following entity data: " + str(value) in read(guest.client_log)[start:],
+             "guest game mode " + str(value), guest.runner, 6)
+
+    host.x("key", "Escape")
+    host.shot("pause")
+    host.click(840, 32)
+    host.popup(98)
+    host.shot("manage")
+    host.click(480, 276)  # LAN Access
+    host.popup(70)
+    host.click(480, 192)  # Allow First
+    host.click(480, 240)  # Stop allowing Second
+    advertised(0)
+    host.click(480, 432)
+    host.popup(98)
+    guest.tab(1, ["first", "second"])  # The connected guest keeps playing.
+    host.click(480, 228)
+    host.click(480, 228)  # Survival -> Spectator -> Creative for future joins
+    host.click(480, 350)  # Enable cheats
+    host.shot("changed")
+    host.click(480, 276)
+    host.popup(70)
+    host.click(480, 192)
+    host.click(480, 240)
+    host.click(480, 432)
+    host.popup(98)
+    advertised(1)
+    check_mode(0)
+    guest.disconnect("WaBeta", 1)
+    return_as_guest(1)
+    check_mode(1)
+    with socket.create_connection((HOST, port), timeout=5) as pending:
+        host.click(350, 402)  # Stop LAN
+        wait(lambda: guest.server_events("WaBeta left the game") == 2, "guest disconnect on stop", host.runner, 10)
+        require(pending.recv(1) == b"", "pending LAN connection survived shutdown")
+    time.sleep(1)
+    guest.shot("stopped")
+    host.shot("private")
+    with socket.socket() as client:
+        client.settimeout(2)
+        require(client.connect_ex((HOST, port)) != 0, "LAN listener still open")
+    # The network namespace has no other servers. Wait longer than the 1.5 s announcement interval.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("", 4445))
+        listener.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                            socket.inet_aton("224.0.2.60") + socket.inet_aton("0.0.0.0"))
+        require(not select.select([listener], [], [], 2.5)[0], "LAN announcements continued after stop")
+    require("WaAlpha left the game" not in read(host.client_log), "host disconnected")
+    host.x("key", "Escape")
+    host.click(580, 305)
+    host.shot("reopen")
+    host.click(480, 340)
+    host.x("type", str(port))
+    host.click(320, 503)
+    wait(lambda: read(host.client_log).count("Started serving on " + str(port)) == 2,
+         "reopen on the original LAN port", host.runner, 10)
+    time.sleep(1)
+    advertised(1)
+    guest.click(480, 328)  # Back to Server List
+    return_as_guest(2)
+    guest.tab(2, ["first", "second"])
+    print("Verified live LAN access, stop and same-port reopen", flush=True)
+
+
 def lan(host, root, args, issuer, providers):
     world = host.client_log.parents[1] / "saves/New World/wawelauth"
     host.click(480, 246)
@@ -564,7 +649,8 @@ def lan(host, root, args, issuer, providers):
             guest.joined(0, "WaBeta", 1, "second")
             guest.tab(0, ["first", "second"])
             host.tab(0, ["first", "second"])
-            guest.disconnect("WaBeta", 1)
+            manage_lan(host, guest, port, providers)
+            guest.disconnect("WaBeta", 3)
             require(b"wawelAccountId" not in (guest.client_log.parents[1] / "servers.dat").read_bytes(),
                     "transient LAN selection changed saved server bindings")
             guest.quit()
@@ -579,7 +665,7 @@ def lan(host, root, args, issuer, providers):
             host.click(480, 400)
             time.sleep(2)
             host.click(580, 410)
-    require(not issuer.joins and issuer.lookups == lookups,
+    require(not issuer.joins and issuer.lookups == lookups * 3,
             "unexpected LAN verification route")
     names = json.loads((world / "lan-names.json").read_text())
     require([(p["id"], p["name"], p["issuer"]) for p in names] ==
