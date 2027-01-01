@@ -252,7 +252,7 @@ public final class ManagerScreen extends Screen {
 
     private void menu() {
         menu = new ManagerMenu(width, height, panel.detailsX + 3, panel.previewBottom - 19, font::width,
-            () -> menu = null, () -> Util.getPlatform().openFile(store.dataDir), null,
+            () -> menu = null, () -> Util.getPlatform().openFile(store.dataDir), SettingsScreen.openFrom(this),
             () -> minecraft.setScreen(new CapeScreen(this, panel)), save(true), save(false));
     }
 

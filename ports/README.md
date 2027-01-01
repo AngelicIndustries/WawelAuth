@@ -43,6 +43,8 @@ If the server advertises **Manage Local Auth**, check its HTTPS address and comp
 
 Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this file private. It contains session and refresh tokens. To isolate an instance, set `useOsConfigDir` to `false` in `config/wawelauth/local.json` before launching. This uses `config/wawelauth/client/accounts.db` and `config/wawelauth/default-providers/`.
 
+Open **Config** in the account manager menu or under **Mods → Wawel Auth**. Debug logging and provider rules apply on Save. Switching the shared account folder takes effect on restart and leaves existing accounts in place. Provider rules accept one case-insensitive regular expression per line, matched against provider names and API URLs.
+
 The server choice lives in that instance’s `servers.dat`. **Launcher** clears that choice. If a saved identity is unavailable, WA asks before switching to Launcher. Browsing in the manager leaves the server choice alone.
 
 Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Select a configured WA provider to register or manage a hosted account.
@@ -124,6 +126,8 @@ python3 -B tests/harness/forge1201_gui.py \
 ```
 
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
+
+Pass `--settings` to check both Config entry points, edit rules, cancel and save changes, and restart with a separate disposable account folder. The replay also repairs a malformed expression entered while Minecraft was closed.
 
 Pass `--textures` to test drag and drop, native file selection, model choice, GIF and APNG playback, cape creation, export and resets with a disposable offline account. This Linux replay needs Zenity, xclip, Python GTK 3 bindings and Pillow.
 

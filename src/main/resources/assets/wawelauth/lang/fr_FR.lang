@@ -1,4 +1,21 @@
 wawelauth.configgui.title=Wawel Auth
+wawelauth.configgui.local=Paramètres locaux
+wawelauth.configgui.local.debug=Journal de débogage
+wawelauth.configgui.local.shared=Dossier de comptes partagé
+wawelauth.configgui.local.debug.tooltip=Afficher plus de détails dans le journal de Wawel Auth pour ce client.
+wawelauth.configgui.local.shared.tooltip=Partager les comptes entre les instances de Minecraft sur cet ordinateur. Redémarrez Minecraft pour changer de dossier.
+wawelauth.configgui.folder=Redémarrez pour changer de dossier.
+wawelauth.configgui.restart=Redémarrage requis. Les comptes restent en place.
+wawelauth.configgui.failed=Échec de l’enregistrement de local.json. Vérifiez les droits d’écriture.
+wawelauth.configgui.rules=Une expression régulière par ligne. Filtre les noms et les URL des API.
+wawelauth.configgui.empty=Aucun fournisseur bloqué
+wawelauth.configgui.blocked=Action bloquée pour tous les fournisseurs tant que l’expression est invalide.
+wawelauth.configgui.invalid=Expression invalide à la ligne %s.
+wawelauth.config.client=Fournisseurs
+wawelauth.config.client.disableSkinUpload=Bloquer l’envoi de skins
+wawelauth.config.client.disableCapeUpload=Bloquer l’envoi de capes
+wawelauth.config.client.disableTextureReset=Bloquer la réinitialisation des textures
+wawelauth.config.client.disableCredentials=Bloquer la modification des identifiants
 wawelauth.gui.account_manager.open_folder=Ouvrir le dossier Wawel Auth
 
 wawelauth.gui.common.account=compte

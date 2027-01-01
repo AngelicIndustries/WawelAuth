@@ -9,7 +9,6 @@ import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.ClientDatabase;
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientProviderDAO;
-import industries.angelic.wawelauth.wawelcore.config.JsonConfigIO;
 import industries.angelic.wawelauth.wawelcore.config.LocalConfig;
 
 /** Both clients open the same providers and accounts. Server choices belong to the game instance. */
@@ -24,7 +23,10 @@ public final class AccountStore implements AutoCloseable {
     public final AccountManager manager;
 
     public static AccountStore open(File localConfigDir, Consumer<AccountManager> onRemoval) {
-        LocalConfig local = JsonConfigIO.load(new File(localConfigDir, "local.json"), LocalConfig.class);
+        return open(localConfigDir, ClientSettings.load(localConfigDir), onRemoval);
+    }
+
+    public static AccountStore open(File localConfigDir, LocalConfig local, Consumer<AccountManager> onRemoval) {
         File configDir = local.isUseOsConfigDir() ? OsConfigDir.resolve() : localConfigDir;
         return new AccountStore(dataDirectory(configDir, local), configDir, onRemoval);
     }

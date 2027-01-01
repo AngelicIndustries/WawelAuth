@@ -495,6 +495,13 @@ wawelauth.gui.skincustomization.hat=Hat
 wawelauth.key.accountmanager=Open Account Manager
 
 wawelauth.configgui.local=Local settings
+wawelauth.configgui.folder=Changing folders requires a restart.
+wawelauth.configgui.restart=Restart to switch. Accounts won't move.
+wawelauth.configgui.failed=Could not save local.json. Check the file permissions and try again.
+wawelauth.configgui.rules=One regular expression per line. Matches provider names and API URLs.
+wawelauth.configgui.empty=No providers blocked
+wawelauth.configgui.blocked=This action is blocked for all providers until you fix the invalid expression.
+wawelauth.configgui.invalid=Invalid expression on line %s.
 wawelauth.configgui.local.debug=Debug logging
 wawelauth.configgui.local.shared=Use shared account folder
 wawelauth.configgui.local.debug.tooltip=Log extra details when troubleshooting Wawel Auth on this client.

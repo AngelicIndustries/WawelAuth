@@ -9,6 +9,7 @@ import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
+import industries.angelic.wawelauth.wawelclient.ClientSettings;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import net.minecraft.client.Minecraft;
@@ -21,7 +22,9 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.ConfigScreenHandler.ConfigScreenFactory;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.loading.FMLPaths;
@@ -44,8 +47,16 @@ public final class ClientAccounts {
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
         try {
-            ClientPlatform.install(I18n::get, LogUtils.getLogger()::debug);
-            var opened = AccountStore.open(FMLPaths.CONFIGDIR.get().resolve("wawelauth").toFile(), ignored -> {});
+            var directory = FMLPaths.CONFIGDIR.get().resolve("wawelauth").toFile();
+            var settings = new ClientSettings(directory);
+            ModList.get().getModContainerById("wawelauth").orElseThrow().registerExtensionPoint(ConfigScreenFactory.class,
+                () -> new ConfigScreenFactory(parent -> new SettingsScreen(parent, settings)));
+            var logger = LogUtils.getLogger();
+            ClientPlatform.install(I18n::get, message -> {
+                if (settings.debug()) logger.info("DEBUG: {}", message);
+            });
+            ClientPlatform.configure(settings::restrictions);
+            var opened = AccountStore.open(directory, settings.edit(), ignored -> {});
             Runtime.getRuntime().addShutdownHook(new Thread(opened::close, "WawelAuth-CloseAccounts"));
             store = opened;
         } catch (RuntimeException | LinkageError failure) {

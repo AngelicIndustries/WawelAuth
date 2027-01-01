@@ -201,7 +201,7 @@ def client_files(instance, args, port, providers):
     # McHarness expects this relative directory. The launch command selects Java 17.
     game = instance / "run/client-java25"
     if game.exists():
-        require(args.accounts, "unexpected existing game directory")
+        require(args.accounts or args.settings, "unexpected existing game directory")
         (game / "logs/latest.log").replace(game / "logs/previous.log")
     else:
         client_config(game, args, port, [] if args.accounts else providers)
@@ -613,6 +613,104 @@ Gtk.main()"""
     ui.click(580, 412)
 
 
+def settings(ui, shared):
+    folder = ui.client_log.parents[1] / "config/wawelauth"
+    config = folder / "local.json"
+    original = config.read_bytes()
+    ui.click(928, 30)
+    ui.click(390, 244)
+    ui.shot("menu")
+    ui.click(467, 314)
+    ui.popup(38)
+    ui.shot("config")
+    ui.click(665, 108)
+    ui.click(665, 156)
+    ui.x("mousemove", "730", "450")
+    ui.shot("pending")
+    ui.click(480, 416)
+    ui.popup(70)
+    ui.shot("credential-rules")
+    ui.x("key", "ctrl+a")
+    ui.type_input("example")
+    ui.x("key", "Return")
+    ui.type_input("[")
+    ui.click(640, 432)
+    ui.popup(70)
+    ui.shot("invalid")
+    ui.click(480, 432)  # Restore credential defaults in the editor.
+    ui.click(640, 432)
+    ui.popup(38)
+    ui.click(358, 464)
+    require(config.read_bytes() == original, "Cancel wrote settings")
+    ui.x("key", "Escape")
+    ui.x("key", "Escape")
+    time.sleep(.7)
+    ui.click(380, 343)  # Mods
+    ui.click(110, 190)  # Wawel Auth
+    ui.shot("mods")
+    ui.click(105, 457)
+    ui.popup(38)
+    ui.shot("mods-config")
+    ui.click(665, 108)
+    ui.click(665, 156)
+    ui.click(480, 272)
+    ui.popup(70)
+    ui.type_input("example")
+    ui.click(640, 432)
+    ui.popup(38)
+    require(config.read_bytes() == original, "rule editor saved an unfinished draft")
+    ui.click(600, 464)
+    saved = json.loads(config.read_text())
+    require(saved["debugMode"] and saved["useOsConfigDir"] and
+            saved["providerRules"] == {"disableSkinUpload": ["example"]}, "wrong settings after save")
+    ui.click(580, 505)
+    ui.click(480, 297)
+    time.sleep(1)
+    ui.click(928, 30)
+    ui.click(240, 190)  # Offline
+    ui.click(384, 482)
+    ui.popup(156)
+    ui.type_input("SettingsTest")
+    ui.x("key", "Return")
+    time.sleep(.5)
+    require(not shared.exists(), "switched stores before restart")
+    ui.x("key", "Escape")
+    ui.quit()
+    print("Verified manager and Mods settings, invalid line, reset, cancel and save")
+
+
+def settings_restart(ui, shared):
+    folder = ui.client_log.parents[1] / "config/wawelauth"
+    for db, count in ((folder / "client/accounts.db", 1), (shared, 0)):
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            require(conn.execute("SELECT count(*) FROM accounts").fetchone()[0] == count,
+                    "unexpected account movement across restart")
+    ui.click(928, 30)
+    ui.click(390, 244)
+    ui.click(467, 314)
+    ui.popup(38)
+    ui.shot("restarted")
+    ui.click(480, 320)
+    ui.popup(70)
+    ui.shot("file-typo")
+    ui.click(480, 432)
+    ui.click(640, 432)
+    ui.popup(38)
+    ui.click(480, 272)
+    ui.popup(70)
+    ui.shot("saved-rule")
+    ui.click(480, 432)
+    ui.click(640, 432)
+    ui.popup(38)
+    ui.click(600, 464)
+    saved = json.loads((folder / "local.json").read_text())
+    require(saved["debugMode"] and saved["useOsConfigDir"] and not saved.get("providerRules"),
+            "reset did not remove the override")
+    ui.x("key", "Escape")
+    ui.quit()
+    print("Verified separate account stores after restart and reset of saved rule")
+
+
 def manager(ui, issuer):
     # Query only counts in this replay's disposable instance. Never open the OS account store.
     db = ui.client_log.parents[1] / "config/wawelauth/client/accounts.db"
@@ -1000,6 +1098,23 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
 
 def replay(root, issuer, args):
     providers, servers = local_providers(issuer, args.collisions)
+    if args.settings:
+        from proxy_fixture import port
+        shared = root / "data/wawelauth/accounts.db"
+        for check in (settings, settings_restart):
+            with client(root, args, port(), providers, "first", None, None) as ui:
+                try:
+                    check(ui, shared)
+                except Exception:
+                    ui.shot("last")
+                    raise
+            if check is settings:
+                # Simulate a manual mistake while the game is closed. The editor must stay reachable.
+                config = ui.client_log.parents[1] / "config/wawelauth/local.json"
+                saved = json.loads(config.read_text())
+                saved["providerRules"]["disableCapeUpload"] = ["["]
+                config.write_text(json.dumps(saved))
+        return
     if args.hosted or args.local_auth:
         import forge1201_hosted
         with ExitStack() as stack:
@@ -1101,6 +1216,7 @@ def main():
     parser.add_argument("--local-auth", action="store_true", help="review a local provider from the server picker")
     parser.add_argument("--hosted", action="store_true", help="exercise hosted accounts and two-step verification over loopback HTTPS")
     parser.add_argument("--textures", action="store_true", help="exercise native image dialogs and the cape editor")
+    parser.add_argument("--settings", action="store_true", help="check client settings from the manager and Mods list")
     parser.add_argument("--manager", action="store_true", help="exercise the WA manager and signed previews")
     parser.add_argument("--accounts", action="store_true", help="check global accounts, local server choices and renewal across three launches")
     parser.add_argument("--collisions", action="store_true", help="join simultaneously with two same-name accounts")
@@ -1108,7 +1224,7 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    forms = (args.textures, args.manager, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
+    forms = (args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
         parser.error("--api-hosts is a separate launcher check")
@@ -1141,7 +1257,7 @@ def main():
                 root, args, endpoint.port, providers, "first", endpoint.process, endpoint.log))
         else:
             replay(root, issuer, args)
-    modes = {"plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+    modes = {"settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = args.live_plugin or next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")
