@@ -6,7 +6,7 @@ final class StandalonePickerLayout {
     static final int ROW = 16;
     static final int EDIT = 16;
     static final int PAD = 6;
-    static final int SCROLLBAR = 7;
+    static final int SCROLLBAR = Scrollbar.WIDTH;
     private static final int LIST_MARGIN = 4;
     private static final int MAX_ROWS = 8;
 

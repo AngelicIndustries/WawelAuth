@@ -200,6 +200,14 @@ def replay(actor, args, registered=False):
         escape("menu")
         return
     expect(MANAGER, "manager")
+    if args.shots:
+        *_, width, height = map(int, action("viewport " + MANAGER).split())
+        panel = max(316, min(360, width - 8))
+        actor.append(f"mouse {(width - panel) // 2 + panel - 18} {(height - 240) // 2 + 31}")
+        capture("logo_tooltip")
+        actor.append(f"mouse {(width - panel) // 2 + 152} {(height - 240) // 2 + 141}")
+        capture("uuid_tooltip")
+        actor.append("mouse 3 3")
     click(2)
     expect(LOGIN, "offline_login")
     actor.append("type WaCancelled")

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.util.ResourceLocation;
@@ -30,7 +31,9 @@ import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
 /** Standalone account chooser. PickerTarget owns binding and join resumption. */
 @SideOnly(Side.CLIENT)
-final class VanillaAccountPickerScreen extends GuiScreen {
+final class VanillaAccountPickerScreen extends ScrollableScreen {
+
+    private final Scrollbar bar = new Scrollbar();
 
     private final StandaloneBackdrop backdrop;
 
@@ -114,6 +117,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
             rows,
             PopupFrame.CONTROL_HEIGHT);
         list.resize(layout.rows);
+        bar.layout(layout.left + layout.listWidth, layout.top, layout.area, layout.area, list.size() * ROW);
         snapToList();
         // One extra slot for a partially visible row during smooth scrolling.
         for (int slot = 0; slot < Math.min(layout.rows + 1, list.size()); slot++) {
@@ -186,9 +190,7 @@ final class VanillaAccountPickerScreen extends GuiScreen {
         scrollPixels = wheelAxis.position(scrollPixels, maxScroll());
         int offset = Math.round(scrollPixels);
         list.scroll(offset / ROW - list.first());
-        if (layout.rows < list.size()) {
-            PopupFrame.scrollbar(x + layout.listWidth, layout.top, layout.area, offset, layout.area, list.size() * ROW);
-        }
+        bar.draw(Gui::drawRect, offset);
 
         super.drawScreen(mouseX, mouseY, partialTicks);
         if (focusedAction != null) {
@@ -502,6 +504,15 @@ final class VanillaAccountPickerScreen extends GuiScreen {
         if (key != Keyboard.KEY_TAB && key != Keyboard.KEY_RETURN && key != Keyboard.KEY_NUMPADENTER)
             focusedAction = null;
         snapToList();
+    }
+
+    @Override
+    protected boolean scrollbar(Scrollbar.Event event, int x, int y) {
+        if (!bar.handle(event, x, y, Math.round(scrollPixels), next -> scrollPixels = next)) return false;
+        wheelAxis.stop();
+        keyboardFocus = false;
+        focusedAction = null;
+        return true;
     }
 
     @Override

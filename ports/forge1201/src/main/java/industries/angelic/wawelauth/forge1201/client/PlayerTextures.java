@@ -2,12 +2,16 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import javax.imageio.ImageIO;
+
+import industries.angelic.wawelauth.api.SkinImageUtil;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
@@ -80,7 +84,11 @@ public final class PlayerTextures {
         return true;
     }
 
-    record Image(byte[] data, CapeAnimation.DecodedGif frames) {}
+    record Image(byte[] data, CapeAnimation.DecodedGif frames, int[] hdSkin) {}
+
+    static int abgr(int argb) {
+        return (argb & 0xff00ff00) | ((argb >> 16) & 255) | ((argb & 255) << 16);
+    }
 
     static Image read(Type type, Path path) throws IOException {
         if (!Files.isRegularFile(path)) throw new IOException("Missing image");
@@ -97,9 +105,15 @@ public final class PlayerTextures {
         if (type == Type.CAPE && (GifUtil.isGif(data) || ApngUtil.isAnimated(data))) {
             var frames = CapeAnimation.decodeAnimated(data);
             if (frames == null) throw new IOException("Invalid animated cape");
-            return new Image(data, frames);
+            return new Image(data, frames, null);
         }
-        return new Image(data, null);
+        // Vanilla's HttpTexture only accepts 64-wide skins. Preserve all pixels of larger layouts.
+        if (type == Type.SKIN && ByteBuffer.wrap(data).getInt(16) > 64) {
+            var image = ImageIO.read(new ByteArrayInputStream(data));
+            if (image == null) throw new IOException("Invalid HD skin");
+            return new Image(data, null, SkinImageUtil.skinPixels(image, true));
+        }
+        return new Image(data, null, null);
     }
 
     static ResourceLocation upload(Minecraft mc, Type type, Image source) {
@@ -107,8 +121,16 @@ public final class PlayerTextures {
             return mc.getTextureManager().register("wawelauth/cape", new CapeTexture(source.frames()));
         NativeImage image = null;
         try {
-            image = NativeImage.read(new ByteArrayInputStream(source.data()));
-            if (type == Type.SKIN) {
+            if (source.hdSkin() != null) {
+                int width = ByteBuffer.wrap(source.data()).getInt(16);
+                image = new NativeImage(width, width, false);
+                for (int y = 0; y < width; y++) {
+                    for (int x = 0; x < width; x++) {
+                        image.setPixelRGBA(x, y, abgr(source.hdSkin()[y * width + x]));
+                    }
+                }
+            } else image = NativeImage.read(new ByteArrayInputStream(source.data()));
+            if (type == Type.SKIN && source.hdSkin() == null) {
                 // Use Minecraft's own legacy arm conversion and transparency rules.
                 var processor = new HttpTexture(null, "", DefaultPlayerSkin.getDefaultSkin(), true, null);
                 image = ((SkinProcessor) processor).wawelauth$prepare(image);

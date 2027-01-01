@@ -49,6 +49,30 @@ public class ManagerPanelTest {
     }
 
     @Test
+    public void draggingOutsideTheListScrollsWithoutSelectingOrLosingTheGrab() {
+        ManagerPanel p = panel();
+        int x = p.left + SIDE - 1;
+        int[] updates = { 0 };
+        Runnable refresh = () -> updates[0]++;
+        Assert.assertFalse(p.scrollbar(Scrollbar.Event.PRESS, x, p.providersY, refresh));
+        Assert.assertTrue(p.scrollbar(Scrollbar.Event.PRESS, x, p.bottom - 1, refresh));
+        Assert.assertEquals(0, updates[0]);
+        Assert.assertTrue(p.scrollbar(Scrollbar.Event.DRAG, x + 100, p.accountsY - 20, refresh));
+        Assert.assertEquals(0, p.accountOffset);
+        Assert.assertTrue(p.scrollbar(Scrollbar.Event.RELEASE, x - 60, p.accountsY, refresh));
+        Assert.assertFalse(p.scrollbar(Scrollbar.Event.DRAG, x, p.bottom, refresh));
+        Assert.assertEquals(1, updates[0]);
+        Assert.assertEquals(
+            9,
+            p.account()
+                .getId());
+        Assert.assertTrue(p.scrollbar(Scrollbar.Event.PRESS, x, p.bottom - 1, refresh));
+        Assert.assertEquals(2, p.accountOffset);
+        p.resize(480, 270);
+        Assert.assertFalse(p.scrollbar(Scrollbar.Event.RELEASE, x, p.accountsY, refresh));
+    }
+
+    @Test
     public void selectingAndScrollingAccountRowsKeepsTheCorrectId() {
         ManagerPanel p = panel();
         Assert.assertEquals(2, p.accountOffset);

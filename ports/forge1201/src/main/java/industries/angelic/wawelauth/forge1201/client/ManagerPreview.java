@@ -50,6 +50,8 @@ final class ManagerPreview {
         ResourceLocation skin, cape;
         byte[] skinBytes, capeBytes;
         boolean slim;
+        int pending;
+        long waitingUntil;
 
         Look(UUID id) {
             skin = DefaultPlayerSkin.getDefaultSkin(id);
@@ -84,20 +86,36 @@ final class ManagerPreview {
         rows.put(row.getId(), result);
         if (id == null || row.getProfileName() == null) return result;
         if (BuiltinProviders.isMojangProvider(provider.getName())) {
+            // SkinManager gives no callback for an empty profile or a failed download.
+            result.waitingUntil = Util.getMillis() + 10_000;
             mc.getSkinManager().registerSkins(new GameProfile(id, row.getProfileName()), (type, location, texture) ->
-                result.set(type, location, "slim".equals(texture.getMetadata("model"))), true);
+                mc.execute(() -> {
+                    result.set(type, location, "slim".equals(texture.getMetadata("model")));
+                    result.waitingUntil = 0;
+                }), true);
         } else if (BuiltinProviders.isOfflineProvider(provider.getName())) {
             local(row.getId(), result, Type.SKIN, row.getLocalSkinPath(), row.getLocalSkinModel() == SkinModel.SLIM);
             local(row.getId(), result, Type.CAPE, row.getLocalCapePath(), false);
         } else {
-            Util.ioPool().execute(() -> load(row.getId(), result, provider, id, row.getProfileName()));
+            loadAsync(result, () -> load(row.getId(), result, provider, id, row.getProfileName()));
         }
         return result;
     }
 
+    private void loadAsync(Look look, Runnable task) {
+        look.pending++;
+        Util.ioPool().execute(() -> {
+            try {
+                task.run();
+            } finally {
+                mc.execute(() -> look.pending--);
+            }
+        });
+    }
+
     private void local(long key, Look look, Type type, String path, boolean slim) {
         if (path == null || path.isBlank()) return;
-        Util.ioPool().execute(() -> {
+        loadAsync(look, () -> {
             try {
                 upload(key, look, type, PlayerTextures.read(type, Path.of(path)), slim);
             } catch (Exception unavailable) {
@@ -157,6 +175,8 @@ final class ManagerPreview {
     void draw(GuiGraphics g, ManagerPanel panel, int mouseX, int mouseY) {
         draw(g, panel, PreviewLayout.View.MANAGER, panel.detailsX, panel.providersY, panel.right - panel.detailsX,
             ManagerPanel.PREVIEW_HEIGHT, mouseX, mouseY, null, null, false);
+        Look selected = rows.get(panel.account().getId());
+        if (selected.pending > 0 || Util.getMillis() < selected.waitingUntil) panel.drawSpinner(g::fill);
     }
 
     void draw(GuiGraphics g, ManagerPanel panel, PreviewLayout.View view, int x, int y, int width, int height,
@@ -174,7 +194,7 @@ final class ManagerPreview {
             .bakeLayer(slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER), slim));
         g.enableScissor(x, y, x + width, y + height);
         g.flush();
-        Lighting.setupForFlatItems();
+        Lighting.setupForEntityInInventory();
         try {
             if (layout.both) render(g, model, look, layout, false);
             render(g, model, look, layout, true);
@@ -191,7 +211,9 @@ final class ManagerPreview {
         try {
             float size = layout.scale * .9f;
             pose.translate(back ? layout.rear : layout.front, layout.feet - size * 1.5f, 100);
-            pose.scale(size, size, -size);
+            // As in InventoryScreen, mirror GUI depth on positions only. PoseStack.scale
+            // would feed a negative determinant to fastInvCubeRoot and corrupt the normals.
+            pose.last().pose().scale(size, size, -size);
             pose.mulPose(Axis.YP.rotationDegrees(back ? 180 : -layout.yaw * .45f));
             model.young = false;
             model.head.yRot = back ? 0 : (float) Math.toRadians(-layout.yaw * .55f);

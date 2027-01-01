@@ -12,6 +12,8 @@ import java.util.function.LongConsumer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import industries.angelic.wawelauth.client.gui.AccountActionIcon;
 import industries.angelic.wawelauth.client.gui.ManagerPanel;
+import industries.angelic.wawelauth.client.gui.Scrollbar;
+import net.minecraftforge.fml.ModList;
 import industries.angelic.wawelauth.client.gui.ManagerMenu;
 import industries.angelic.wawelauth.client.gui.TextureEditor;
 import industries.angelic.wawelauth.client.gui.TextureFileDialogs;
@@ -47,6 +49,8 @@ import org.lwjgl.glfw.GLFW;
 @Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT)
 public final class ManagerScreen extends Screen {
     private static final ResourceLocation DRAGON = icon("logo_dragon_outline.png");
+    private static final String LOGO_HINT = "Wawel Auth v" + ModList.get().getModContainerById("wawelauth")
+        .orElseThrow().getModInfo().getVersion();
     private static final ResourceLocation LOGO = icon("textures/gui/logo_2_outline.png");
     private static final ResourceLocation GEAR = icon("textures/gui/gears-sodium.png");
     private static final ResourceLocation ACTIONS = icon("textures/" + AccountActionIcon.PATH + ".png");
@@ -265,9 +269,22 @@ public final class ManagerScreen extends Screen {
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
-        if (menu == null) return super.mouseClicked(x, y, button);
+        if (menu == null) {
+            if (button == 0 && panel.scrollbar(Scrollbar.Event.PRESS, (int) x, (int) y, this::rebuild)) return true;
+            return super.mouseClicked(x, y, button);
+        }
         menu.mouseClicked((int) x, (int) y, button);
         return true;
+    }
+
+    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (button == 0 && panel.scrollbar(Scrollbar.Event.DRAG, (int) x, (int) y, this::rebuild)) return true;
+        return super.mouseDragged(x, y, button, dx, dy);
+    }
+
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        if (button == 0 && panel.scrollbar(Scrollbar.Event.RELEASE, (int) x, (int) y, this::rebuild)) return true;
+        return super.mouseReleased(x, y, button);
     }
 
     private void login(boolean reauth) {
@@ -359,14 +376,10 @@ public final class ManagerScreen extends Screen {
         g.pose().popPose();
     }
 
-    private void sidebar(GuiGraphics g, String key, int y, int offset, int rows, int count) {
+    private void sidebar(GuiGraphics g, String key, int y, int rows) {
         int x = panel.left, h = rows * ROW;
         text(g, get(MANAGER + key), x, y - 11, 1, THEME_LIGHTER);
         g.fillGradient(x, y, x + SIDE, y + h, STRIP_TOP, STRIP_BOTTOM);
-        if (count <= rows) return;
-        int length = Math.max(5, h * rows / count), start = y + (h - length) * offset / (count - rows);
-        g.fill(x + SIDE - 7, y, x + SIDE, y + h, 0x96323232);
-        g.fill(x + SIDE - 7, start, x + SIDE, start + length, 0x96646464);
     }
 
     @Override public void render(GuiGraphics g, int x, int y, float tick) {
@@ -376,11 +389,13 @@ public final class ManagerScreen extends Screen {
             g.fillGradient(0, 0, width, height, 0x00000000, 0x80000000);
         }
         g.fillGradient(0, 0, width, height, STRIP_TOP, STRIP_BOTTOM);
-        sidebar(g, "providers", panel.providersY, panel.providerOffset, PROVIDER_ROWS, panel.providerSlots());
-        sidebar(g, "accounts", panel.accountsY, panel.accountOffset, ACCOUNT_ROWS, panel.accountCount());
+        sidebar(g, "providers", panel.providersY, PROVIDER_ROWS);
+        sidebar(g, "accounts", panel.accountsY, ACCOUNT_ROWS);
+        panel.providersBar.draw(g::fill, panel.providerOffset);
+        panel.accountsBar.draw(g::fill, panel.accountOffset);
         int left = panel.detailsX, span = panel.right - left;
         g.fill(left, panel.providersY, panel.right, panel.previewBottom, 0x50000000);
-        g.blit(LOGO, panel.right - 26, panel.providersY + 2, 0, 0, 24, 24, 24, 24);
+        g.blit(LOGO, panel.logoX(), panel.logoY(), 0, 0, 24, 24, 24, 24);
         var account = panel.account();
         text(g, fit(account == null ? get(COMMON + "no_account_selected") : panel.name(), span), left,
             panel.previewBottom + 8, 1, TEXT_PRIMARY);
@@ -394,7 +409,7 @@ public final class ManagerScreen extends Screen {
                     .8f, StatusColors.getColor(state));
             }
         }
-        notice = null;
+        notice = menu == null && panel.overLogo(x, y) ? LOGO_HINT : null;
         if (fileStatus != null) text(g, fit(fileStatus, span), left, panel.bottom - 30, .8f, TEXT_SECONDARY);
         super.render(g, menu == null ? x : -1, menu == null ? y : -1, tick);
         if (menu != null) drawMenu(g, x, y);
@@ -419,7 +434,7 @@ public final class ManagerScreen extends Screen {
             if (id == UUID) {
                 String uuid = font.width(title) * .8f <= w ? title : title.substring(0, 8) + "..." + title.substring(24);
                 text(g, uuid, x, y + 1, .8f, over ? THEME_LIGHTER : TEXT_SECONDARY);
-                if (over) notice += "\n" + get(COMMON + (copiedUntil > Util.getMillis() ? "copied" : "click_to_copy"));
+                if (over) notice = get(COMMON + (copiedUntil > Util.getMillis() ? "copied" : "click_to_copy"));
             } else if (id >= ACCOUNT || id >= PROVIDER && id < SETTINGS) {
                 boolean account = id >= ACCOUNT;
                 boolean selected = account ? panel.accountAt(id) == panel.account() : panel.providerAt(id) == panel.provider();

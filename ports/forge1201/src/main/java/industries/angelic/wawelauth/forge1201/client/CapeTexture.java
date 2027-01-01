@@ -44,7 +44,7 @@ final class CapeTexture extends DynamicTexture implements Tickable {
             int start = (sheet == null ? y : y * count + frame) * width;
             for (int x = 0; x < width; x++) {
                 int argb = pixels[start + x];
-                image.setPixelRGBA(x, y, (argb & 0xff00ff00) | ((argb >> 16) & 255) | ((argb & 255) << 16));
+                image.setPixelRGBA(x, y, PlayerTextures.abgr(argb));
             }
         }
         upload();

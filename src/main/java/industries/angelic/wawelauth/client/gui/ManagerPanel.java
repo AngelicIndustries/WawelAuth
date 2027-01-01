@@ -62,6 +62,8 @@ public final class ManagerPanel {
     public int left, right, top, bottom, detailsX, providersY, accountsY, previewBottom;
     public int providerOffset, accountOffset;
     public boolean focusAccounts;
+    public final Scrollbar providersBar = new Scrollbar();
+    public final Scrollbar accountsBar = new Scrollbar();
 
     public ManagerPanel(List<ClientProvider> providers, List<ClientAccount> accounts, String connected,
         String requested, long id) {
@@ -136,7 +138,36 @@ public final class ManagerPanel {
         return provider() != null && StandaloneManagerSelection.sameProvider(provider(), live);
     }
 
+    public int logoX() {
+        return right - 26;
+    }
+
+    public int logoY() {
+        return providersY + 2;
+    }
+
+    public boolean overLogo(int x, int y) {
+        return x >= logoX() && x < logoX() + 24 && y >= logoY() && y < logoY() + 24;
+    }
+
+    public void drawSpinner(GuiFill draw) {
+        int inset = (ACTION - LoadingSpinner.SIZE) / 2;
+        LoadingSpinner.draw(draw, detailsX + ACTION + 6 + inset, previewBottom - ACTION - 3 + inset);
+    }
+
+    public boolean scrollbar(Scrollbar.Event event, int x, int y, Runnable rebuild) {
+        return providersBar.handle(event, x, y, providerOffset, next -> {
+            providerOffset = next;
+            rebuild.run();
+        }) || accountsBar.handle(event, x, y, accountOffset, next -> {
+            accountOffset = next;
+            rebuild.run();
+        });
+    }
+
     private void revealProvider(int index) {
+        providersBar
+            .layout(left + SIDE - Scrollbar.WIDTH, providersY, PROVIDER_ROWS * ROW, PROVIDER_ROWS, providerSlots());
         int slot = selection.hasLocal() && index >= selection.firstLocal() ? index + 1 : index;
         providerOffset = StandaloneManagerSelection.reveal(providerOffset, slot, providerSlots(), PROVIDER_ROWS);
     }
@@ -157,6 +188,7 @@ public final class ManagerPanel {
 
     public void reveal() {
         revealProvider(selection.providers.indexOf(provider()));
+        accountsBar.layout(left + SIDE - Scrollbar.WIDTH, accountsY, ACCOUNT_ROWS * ROW, ACCOUNT_ROWS, accountCount());
         accountOffset = StandaloneManagerSelection.reveal(
             accountOffset,
             selection.accounts()
@@ -236,7 +268,7 @@ public final class ManagerPanel {
                 true,
                 null));
         out.add(new Control(DONE, right - 52, bottom - ACTION, 52, ACTION, ClientPlatform.tr("gui.done"), true, null));
-        int max = SIDE - (providerSlots() > PROVIDER_ROWS ? 7 : 0);
+        int max = SIDE - (providerSlots() > PROVIDER_ROWS ? Scrollbar.WIDTH : 0);
         int y = providersY;
         for (int slot = providerOffset; slot < Math.min(providerOffset + PROVIDER_ROWS, providerSlots()); slot++) {
             if (selection.hasLocal() && slot == selection.firstLocal()) {
@@ -278,7 +310,7 @@ public final class ManagerPanel {
                     null));
             y += ROW;
         }
-        int w = SIDE - (accountCount() > ACCOUNT_ROWS ? 7 : 0);
+        int w = SIDE - (accountCount() > ACCOUNT_ROWS ? Scrollbar.WIDTH : 0);
         for (int i = 0; i < ACCOUNT_ROWS && i + accountOffset < accountCount(); i++) {
             out.add(
                 new Control(

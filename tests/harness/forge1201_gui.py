@@ -10,6 +10,7 @@ import shutil
 import struct
 import sqlite3
 import subprocess
+import threading
 import time
 import zlib
 
@@ -27,12 +28,12 @@ PLAYERS = {"first": ("WaAlpha", ALPHA), "second": ("WaBeta", BETA)}
 COLORS = {"first": ("18ea7c", "dc217f"), "second": ("f58b1e", "285bf4")}
 
 
-def texture_png(color, height):
+def texture_png(color, height, width=64):
     def chunk(label, data):
         return struct.pack(">I", len(data)) + label + data + struct.pack(">I", zlib.crc32(label + data))
 
-    rows = (bytes([0]) + bytes.fromhex(color) * 64) * height
-    return (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, height, 8, 2, 0, 0, 0))
+    rows = (bytes([0]) + bytes.fromhex(color) * width) * height
+    return (bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
@@ -69,7 +70,11 @@ class LoginFixture(Provider):
                 body = json.dumps({"signaturePublickey": pem.decode(), "skinDomains": [HOST]}).encode()
             else:
                 cape = path == "cape.png"
-                body = texture_png(COLORS[route][cape], 32 if cape else 64)
+                if not cape and getattr(self.server, "hold_hd_skin", None):
+                    self.server.hold_hd_skin.wait(4)
+                    body = texture_png(COLORS[route][0], 128, 128)
+                else:
+                    body = texture_png(COLORS[route][cape], 32 if cape else 64)
             self.send_response(200)
             self.send_header("Content-Type", "image/png" if path else "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -507,6 +512,17 @@ Gtk.main()"""
     wait(lambda: selected()[:2] == (str(folder / "skin.png"), "SLIM"), "slim skin saved", ui.runner, 6)
     ui.check_color("102x154+472+84", COLORS["first"][0], "applied skin")
     ui.shot("applied")
+    # At this yaw the same side of the solid green head covers the patch throughout the sweep.
+    # Scaling normals by the mirrored GUI transform used to make it flash between light and dark.
+    samples = []
+    for x in range(312, 324, 2):
+        ui.x("mousemove", "--window", ui.window, str(x), "250")
+        pixels = subprocess.check_output(["import", "-window", ui.window, "-crop", "8x8+516+111",
+                                          "-depth", "8", "rgb:-"], env=ui.env, timeout=6)
+        green = pixels[1::3]
+        samples.append(sum(green) // len(green))
+    require(min(samples) > 75 and max(samples) - min(samples) <= 8, f"unstable head shading: {samples}")
+    ui.shot("head-side")
     ui.click(804, 238)
     ui.shot("default-elytra")
     ui.click(804, 238)
@@ -594,7 +610,26 @@ def manager(ui, issuer):
     ui.picker(0)
     ui.login("WaAlpha", 260, 86)
     ui.click(333, 415)
-    ui.click(928, 30)
+
+    def spinner():
+        pixels = subprocess.check_output(["import", "-window", ui.window, "-crop", "14x14+420+236",
+                                          "-depth", "8", "rgb:-"], env=ui.env, timeout=6)
+        return {i for i, pixel in enumerate(struct.iter_unpack("BBB", pixels)) if min(pixel) > 245}
+
+    issuer.hold_hd_skin = threading.Event()
+    try:
+        ui.click(928, 30)
+        first = wait(spinner, "texture spinner", ui.runner, 3)
+        ui.shot("loading")
+        wait(lambda: spinner() - first, "spinner animation", ui.runner, 2)
+    finally:
+        issuer.hold_hd_skin.set()
+    ui.x("mousemove", "--window", ui.window, "800", "90")
+    ui.check_color("102x154+472+84", COLORS["first"][0], "HD preview skin")
+    wait(lambda: not spinner(), "spinner hidden", ui.runner, 4)
+    ui.shot("logo-tooltip")
+    ui.x("mousemove", "--window", ui.window, "442", "312")
+    ui.shot("uuid-tooltip")
     ui.x("mousemove", "--window", ui.window, "522", "118")
     try:
         ui.check_color("102x154+472+84", COLORS["first"][0], "preview skin")

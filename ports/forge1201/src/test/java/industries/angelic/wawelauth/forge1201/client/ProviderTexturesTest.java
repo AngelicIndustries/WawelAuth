@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import static org.junit.Assert.*;
 
+import java.awt.image.BufferedImage;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -14,6 +15,7 @@ import java.util.UUID;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.authlib.properties.Property;
+import industries.angelic.wawelauth.api.SkinImageUtil;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import org.junit.Test;
 
@@ -87,6 +89,23 @@ public class ProviderTexturesTest {
     }
 
     @Test
+    public void hdSkinsKeepLayersAndMirrorLegacyLimbsAtFullResolution() {
+        var square = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        square.setRGB(75, 4, 0x80334455);
+        int[] skin = SkinImageUtil.skinPixels(square, true);
+        assertEquals(0x80334455, skin[4 * 128 + 75]);
+        assertEquals(0xff000000, skin[100 * 128 + 35]);
+        assertEquals(0, skin[100 * 128 + 15]);
+
+        var old = new BufferedImage(128, 64, BufferedImage.TYPE_INT_RGB);
+        old.setRGB(88, 40, 0xff123456);
+        skin = SkinImageUtil.skinPixels(old, true);
+        assertEquals(128 * 128, skin.length);
+        assertEquals(0xff123456, skin[104 * 128 + 79]);
+        assertEquals(0, skin[75]);
+    }
+
+    @Test
     public void inspectDimensionsBeforeNativeDecode() {
         var header = ByteBuffer.allocate(33).putLong(0x89504e470d0a1a0aL).putInt(13).putInt(0x49484452)
             .putInt(64).putInt(32);
@@ -95,7 +114,14 @@ public class ProviderTexturesTest {
         header.putInt(20, 64);
         assertTrue(ProviderTextures.validPngHeader(header.array(), Type.SKIN));
         assertFalse(ProviderTextures.validPngHeader(header.array(), Type.CAPE));
+        header.putInt(16, 128).putInt(20, 128);
+        assertTrue(ProviderTextures.validPngHeader(header.array(), Type.SKIN));
+        header.putInt(20, 64);
+        assertTrue(ProviderTextures.validPngHeader(header.array(), Type.SKIN));
+        header.putInt(16, 96).putInt(20, 96);
+        assertFalse(ProviderTextures.validPngHeader(header.array(), Type.SKIN));
         header.putInt(16, 1280).putInt(20, 640);
+        assertFalse(ProviderTextures.validPngHeader(header.array(), Type.SKIN));
         assertTrue(ProviderTextures.validPngHeader(header.array(), Type.CAPE));
         header.putInt(16, 1282).putInt(20, 641);
         assertFalse(ProviderTextures.validPngHeader(header.array(), Type.CAPE));

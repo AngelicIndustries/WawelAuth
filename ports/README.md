@@ -60,7 +60,7 @@ An assigned name applies only while connected to that server. The picker keeps t
 
 For players on a WA server, the client can render signed Yggdrasil skins and capes from providers in the WA registry. The client reads `signaturePublickey` and `skinDomains` from the configured API root. It checks the texture signature, profile ID, original provider name and download host. Each viewer needs the provider configured. A server announcement alone cannot authorize downloads. Microsoft profiles use Minecraft's own skin loader.
 
-The port supports standard 64×32 and 64×64 skins, slim metadata and 2:1 capes from 64×32 to 1280×640 in PNG, GIF or APNG format. For signed HTTP URLs without an explicit port, WA tries HTTPS on the same allowed host and path. Only same-origin loopback fixtures use plain HTTP. Missing or invalid provider data leaves the default appearance. The texture replay checks animation in the manager. The signed multiplayer replay uses static capes.
+The port supports 64×32 and 64×64 PNG skins and their integer multiples up to 1024 pixels wide, slim metadata and 2:1 capes from 64×32 to 1280×640 in PNG, GIF or APNG format. For signed HTTP URLs without an explicit port, WA tries HTTPS on the same allowed host and path. Only same-origin loopback fixtures use plain HTTP. Missing or invalid provider data leaves the default appearance. The texture replay checks animation in the manager. The signed multiplayer replay uses static capes.
 
 ### Secure chat and No Chat Reports
 

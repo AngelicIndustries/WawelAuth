@@ -1,4 +1,7 @@
 client/gui/ManagerPanel.java
+client/gui/GuiFill.java
+client/gui/Scrollbar.java
+client/gui/LoadingSpinner.java
 client/gui/PreviewLayout.java
 client/gui/PreviewBackMode.java
 client/gui/StandaloneManagerSelection.java
@@ -17,6 +20,7 @@ client/capecreator/CapeLayout.java
 client/capecreator/CapeSource.java
 client/capecreator/GifWriter.java
 client/capecreator/PaletteQuantizer.java
+api/SkinImageUtil.java
 wawelcore/image/**
 client/render/animatedcape/CapeAnimation.java
 client/gui/CapeEditor.java

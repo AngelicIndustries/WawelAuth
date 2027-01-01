@@ -8,6 +8,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
@@ -20,6 +21,8 @@ import org.lwjgl.input.Mouse;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.wawelauth.Config;
+import industries.angelic.wawelauth.Tags;
+import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.gui.PopupFrame.ButtonStyle;
 import industries.angelic.wawelauth.wawelclient.AccountActionQuery;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
@@ -36,7 +39,7 @@ import industries.angelic.wawelauth.wawelcore.data.TextureType;
 
 /** The account manager's standalone 1.7.10 view. Selection never changes the active game session. */
 @SideOnly(Side.CLIENT)
-final class StandaloneAccountManagerScreen extends GuiScreen {
+final class StandaloneAccountManagerScreen extends ScrollableScreen {
 
     private static final ResourceLocation MENU_ICON = new ResourceLocation("wawelauth", "textures/gui/menu.png");
     private static final ResourceLocation GEAR = new ResourceLocation("wawelauth", "textures/gui/gears-sodium.png");
@@ -198,14 +201,10 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
         int mx = mouseX, my = mouseY;
         if (menu != null) mouseX = mouseY = -10000;
         tooltip = null;
-        sidebar(panel.providersY, PROVIDER_ROWS, panel.providerOffset, panel.providerSlots(), "providers");
-        sidebar(
-            panel.accountsY,
-            ACCOUNT_ROWS,
-            panel.accountOffset,
-            selection.accounts()
-                .size(),
-            "accounts");
+        sidebar(panel.providersY, PROVIDER_ROWS, "providers");
+        sidebar(panel.accountsY, ACCOUNT_ROWS, "accounts");
+        panel.providersBar.draw(Gui::drawRect, panel.providerOffset);
+        panel.accountsBar.draw(Gui::drawRect, panel.accountOffset);
         drawRect(panel.detailsX, panel.providersY, panel.right, panel.previewBottom, 0x50000000);
         ClientAccount row = selection.account;
         int span = panel.right - panel.detailsX;
@@ -220,8 +219,12 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 PREVIEW_HEIGHT,
                 mouseX,
                 mouseY);
+            if (client.getTextureResolver()
+                .isLoading(row.getProfileUuid(), selection.provider)) panel.drawSpinner(Gui::drawRect);
         }
-        PopupFrame.texture(LOGO, panel.right - 26, panel.providersY + 2, 24, 24, 0xFFFFFFFF);
+        PopupFrame.texture(LOGO, panel.logoX(), panel.logoY(), 24, 24, 0xFFFFFFFF);
+        boolean overLogo = panel.overLogo(mouseX, mouseY);
+        if (overLogo) tooltip = WawelAuth.MODNAME + " v" + Tags.VERSION;
         label(
             row == null ? GuiText.tr(COMMON + "no_account_selected") : StandaloneManagerSelection.name(row),
             panel.detailsX,
@@ -263,7 +266,9 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 tooltip = button.displayString;
         }
         if (tooltip != null) {
-            List<String> lines = fontRendererObj.listFormattedStringToWidth(tooltip, Math.min(232, width - 32));
+            // Development builds can have a long, unbroken version string.
+            int limit = overLogo ? width - 32 : Math.min(232, width - 32);
+            List<String> lines = fontRendererObj.listFormattedStringToWidth(tooltip, limit);
             int longest = 0;
             for (String line : lines) longest = Math.max(longest, fontRendererObj.getStringWidth(line));
             int anchor = mouseX + longest + 18 > width ? Math.max(mouseX, longest + 23) : mouseX;
@@ -271,19 +276,18 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
         }
     }
 
-    private void sidebar(int y, int rows, int offset, int count, String title) {
+    private void sidebar(int y, int rows, String title) {
         label(GuiText.tr(MANAGER + title), panel.left, y - 11, SIDE, PopupFrame.THEME_LIGHTER);
         drawGradientRect(panel.left, y, panel.left + SIDE, y + rows * ROW, STRIP_TOP, STRIP_BOTTOM);
-        PopupFrame.scrollbar(panel.left + SIDE - 7, y, rows * ROW, offset, rows, count);
     }
 
     private void label(String text, int x, int y, int w, int color) {
         fontRendererObj.drawString(GuiText.ellipsizeToPixelWidth(text, w), x, y, color);
     }
 
-    private String copyHint(int id, String value) {
+    private String copyHint(int id) {
         boolean copied = copiedId == id && copiedUntil > Minecraft.getSystemTime();
-        return value + "\n" + EnumChatFormatting.GRAY + GuiText.tr(COMMON + (copied ? "copied" : "click_to_copy"));
+        return GuiText.tr(COMMON + (copied ? "copied" : "click_to_copy"));
     }
 
     private void badge(int x, int y, int color) {
@@ -309,7 +313,7 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 if (fontRendererObj.getStringWidth(uuid) * .8f > width)
                     uuid = uuid.substring(0, 8) + "..." + uuid.substring(24);
                 PopupFrame.text(uuid, x, y + 1, .8f, over ? PopupFrame.THEME_LIGHTER : PopupFrame.TEXT_SECONDARY);
-                if (over) tooltip = copyHint(id, displayString);
+                if (over) tooltip = copyHint(id);
                 return;
             }
             if (id >= SETTINGS && id < ACCOUNT) {
@@ -401,9 +405,14 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
                 xPosition + 2,
                 yPosition + 2,
                 id == REMOVE ? (over ? 0xFFFF5555 : 0xFFD84444) : over ? style.hoverLabel : style.label);
-            if (over) tooltip = id == FINGERPRINT
-                ? displayString + "\n" + copyHint(id, selection.provider.getPublicKeyFingerprint())
-                : displayString;
+            if (over)
+                tooltip = id == FINGERPRINT
+                    ? displayString + "\n"
+                        + selection.provider.getPublicKeyFingerprint()
+                        + "\n"
+                        + EnumChatFormatting.GRAY
+                        + copyHint(id)
+                    : displayString;
         }
     }
 
@@ -411,6 +420,11 @@ final class StandaloneAccountManagerScreen extends GuiScreen {
     protected void mouseClicked(int x, int y, int button) {
         if (menu != null) menu.mouseClicked(x, y, button);
         else super.mouseClicked(x, y, button);
+    }
+
+    @Override
+    protected boolean scrollbar(Scrollbar.Event event, int x, int y) {
+        return panel.scrollbar(event, x, y, this::rebuild);
     }
 
     @Override

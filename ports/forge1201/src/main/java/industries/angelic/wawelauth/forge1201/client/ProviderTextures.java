@@ -125,7 +125,8 @@ final class ProviderTextures {
         var header = ByteBuffer.wrap(data);
         if (header.getLong() != 0x89504e470d0a1a0aL || header.getInt() != 13 || header.getInt() != 0x49484452) return false;
         int width = header.getInt(), height = header.getInt();
-        if (type == Type.SKIN) return width == 64 && (height == 32 || height == 64);
+        if (type == Type.SKIN) return width >= 64 && width <= 1024 && width % 64 == 0
+            && (height == width / 2 || height == width);
         return type == Type.CAPE && width >= 64 && width <= 1280 && width == 2 * height && height > 0;
     }
 

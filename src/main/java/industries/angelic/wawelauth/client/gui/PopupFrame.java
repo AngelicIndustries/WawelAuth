@@ -66,14 +66,6 @@ final class PopupFrame extends PopupPalette {
         if (selected) Gui.drawRect(x + width - 3, y, x + width, y + height, accent());
     }
 
-    static void scrollbar(int x, int y, int height, int offset, int visible, int total) {
-        if (total <= visible) return;
-        int length = Math.max(5, height * visible / total);
-        int start = y + (height - length) * offset / (total - visible);
-        Gui.drawRect(x, y, x + 7, y + height, 0x96323232);
-        Gui.drawRect(x, start, x + 7, start + length, 0x96646464);
-    }
-
     static void text(String text, float x, float y, float scale, int color) {
         GL11.glPushMatrix();
         GL11.glTranslatef(x, y, 0);

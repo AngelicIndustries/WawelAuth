@@ -68,4 +68,36 @@ public final class SkinImageUtil {
             }
         }
     }
+
+    /** Base layers must be opaque. Only old layouts use the fully opaque hat as a transparency mask. */
+    public static int[] skinPixels(BufferedImage image, boolean modernLayout) {
+        int width = image.getWidth();
+        boolean legacy = image.getHeight() * 2 == width;
+        if (modernLayout && legacy) image = convertLegacySkin(image);
+        int height = modernLayout ? width : Math.min(image.getHeight(), width / 2);
+        int unit = width / 64;
+        int[] data = image.getRGB(0, 0, width, height, null, 0, width);
+        opaque(data, width, 0, 0, 32 * unit, 16 * unit);
+        if (!modernLayout || legacy) transparent(data, width, 32 * unit, 0, 64 * unit, 32 * unit);
+        opaque(data, width, 0, 16 * unit, 64 * unit, 32 * unit);
+        if (modernLayout) opaque(data, width, 16 * unit, 48 * unit, 48 * unit, 64 * unit);
+        return data;
+    }
+
+    private static void opaque(int[] data, int width, int x1, int y1, int x2, int y2) {
+        for (int y = y1; y < y2; y++) {
+            for (int x = x1; x < x2; x++) data[y * width + x] |= 0xFF000000;
+        }
+    }
+
+    private static void transparent(int[] data, int width, int x1, int y1, int x2, int y2) {
+        for (int y = y1; y < y2; y++) {
+            for (int x = x1; x < x2; x++) {
+                if ((data[y * width + x] >>> 24) < 128) return;
+            }
+        }
+        for (int y = y1; y < y2; y++) {
+            for (int x = x1; x < x2; x++) data[y * width + x] &= 0x00FFFFFF;
+        }
+    }
 }

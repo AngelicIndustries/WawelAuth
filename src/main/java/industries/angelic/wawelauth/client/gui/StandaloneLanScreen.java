@@ -4,8 +4,8 @@ import java.io.File;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
-import net.minecraft.client.gui.GuiScreen;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -13,7 +13,9 @@ import org.lwjgl.input.Mouse;
 import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
 
 /** Edits the same per-world allow list from the picker and both LAN menus. */
-final class StandaloneLanScreen extends GuiScreen {
+final class StandaloneLanScreen extends ScrollableScreen {
+
+    private final Scrollbar bar = new Scrollbar();
 
     private final StandaloneBackdrop backdrop = new StandaloneBackdrop();
 
@@ -41,6 +43,7 @@ final class StandaloneLanScreen extends GuiScreen {
         rows = Math.min(Math.max(1, Math.min(8, (height - HEADER - FOOTER - 10) / ROW)), Math.max(1, providers.size()));
         x = (width - inner) / 2;
         y = (height - panelHeight()) / 2;
+        bar.layout(x + inner - Scrollbar.WIDTH, y + HEADER, rows * ROW, rows, providers.size());
         rebuild();
     }
 
@@ -125,6 +128,14 @@ final class StandaloneLanScreen extends GuiScreen {
     }
 
     @Override
+    protected boolean scrollbar(Scrollbar.Event event, int x, int y) {
+        return bar.handle(event, x, y, first, next -> {
+            first = next;
+            rebuild();
+        });
+    }
+
+    @Override
     public void handleMouseInput() {
         super.handleMouseInput();
         int delta = Mouse.getEventDWheel();
@@ -149,15 +160,7 @@ final class StandaloneLanScreen extends GuiScreen {
         PopupFrame.draw(x - PAD, y, inner + PAD * 2, panelHeight());
         fontRendererObj
             .drawString(GuiText.tr("wawelauth.gui.lan_providers.title"), x, y + PAD + 3, PopupFrame.THEME_LIGHTER);
-        if (providers.size() > rows) {
-            PopupFrame.scrollbar(
-                x + inner - StandalonePickerLayout.SCROLLBAR,
-                y + HEADER,
-                rows * ROW,
-                first,
-                rows,
-                providers.size());
-        }
+        bar.draw(Gui::drawRect, first);
         super.drawScreen(mouseX, mouseY, ticks);
         String tooltip = null;
         if (offline.mousePressed(mc, mouseX, mouseY)) tooltip = "offline_players_tooltip";

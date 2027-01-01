@@ -1,7 +1,5 @@
 package industries.angelic.wawelauth.client.gui;
 
-import net.minecraft.client.gui.Gui;
-
 /**
  * A pixel arc that turns around a ring while something loads, in the style of Minecraft's own loading spinner, its
  * tail fading out. Drawn in code, one pixel per GUI unit, so it stays sharp at every GUI scale.
@@ -20,12 +18,12 @@ public final class LoadingSpinner {
 
     private LoadingSpinner() {}
 
-    public static void draw(int x, int y) {
+    public static void draw(GuiFill draw, int x, int y) {
         int head = (int) (System.currentTimeMillis() / STEP_MS % RING.length);
         for (int i = 0; i < ARC; i++) {
             int[] pixel = RING[(head - i + RING.length) % RING.length];
             int alpha = 255 * (ARC - i) / ARC;
-            Gui.drawRect(x + pixel[0], y + pixel[1], x + pixel[0] + 1, y + pixel[1] + 1, alpha << 24 | RGB);
+            draw.fill(x + pixel[0], y + pixel[1], x + pixel[0] + 1, y + pixel[1] + 1, alpha << 24 | RGB);
         }
     }
 }

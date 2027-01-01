@@ -153,8 +153,10 @@ public class MixinServerListEntryNormal {
                 16.0f,
                 16.0f);
             if (wawelAuthLoading) {
-                LoadingSpinner
-                    .draw(iconX + ICON_WIDTH - LoadingSpinner.SIZE, iconY + ICON_HEIGHT - LoadingSpinner.SIZE);
+                LoadingSpinner.draw(
+                    Gui::drawRect,
+                    iconX + ICON_WIDTH - LoadingSpinner.SIZE,
+                    iconY + ICON_HEIGHT - LoadingSpinner.SIZE);
             }
         } finally {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
