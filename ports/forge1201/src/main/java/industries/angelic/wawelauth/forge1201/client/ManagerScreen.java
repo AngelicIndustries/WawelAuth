@@ -98,9 +98,13 @@ public final class ManagerScreen extends Screen {
     }
 
     ManagerScreen(Screen parent, AccountSelection selected) {
+        this(parent, selected == null ? null : selected.provider.name(), selected == null ? -1 : selected.id);
+    }
+
+    ManagerScreen(Screen parent, String provider, long id) {
         super(Component.translatable(COMMON + "manage_accounts"));
         this.parent = parent;
-        refresh(selected == null ? null : selected.provider.name(), selected == null ? -1 : selected.id);
+        refresh(provider, id);
     }
 
     private void refresh(String provider, long id) {

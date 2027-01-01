@@ -8,7 +8,6 @@ import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.util.EnumChatFormatting;
 
 import cpw.mods.fml.client.FMLClientHandler;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
@@ -44,7 +43,7 @@ final class PickerTarget {
     final ServerCapabilities localAuth;
     final boolean showLocalActions;
     final boolean localAvailable;
-    private final String localProviderName;
+    final String localProviderName;
     final AccountActions localActions;
     final boolean canEditServerLogin;
     private ServerLoginBinding serverLogin;
@@ -91,13 +90,6 @@ final class PickerTarget {
 
         AccountManager manager = client == null ? null : client.getAccountManager();
         picker = AccountSelection.allAccounts(manager, target, binding(manager));
-    }
-
-    String accountLabel(Row row, int width) {
-        String name = GuiText.ellipsizeToPixelWidth(row.name == null ? "?" : row.name, width);
-        return row.isLocalTo(localProviderName)
-            ? EnumChatFormatting.LIGHT_PURPLE.toString() + EnumChatFormatting.ITALIC + name
-            : name;
     }
 
     String serverLoginKey() {
@@ -164,17 +156,10 @@ final class PickerTarget {
         return live.canRegister() && live.requiresInvite() == localActions.requiresInvite();
     }
 
-    String title() {
-        if (picker.target.isWorld()) {
-            String name = picker.target == Target.NEW_WORLD && worldName != null ? worldName.trim() : worldName;
-            return name == null || name.isEmpty() ? GuiText.tr("wawelauth.gui.new_world.title")
-                : GuiText.tr("wawelauth.gui.world_picker.title", name);
-        }
-        if (server == null) return GuiText.tr("wawelauth.gui.common.no_server_selected");
-        return GuiText.tr(
-            picker.target == Target.JOIN ? "wawelauth.gui.server_picker.join_title"
-                : "wawelauth.gui.server_picker.title",
-            server.serverName != null ? server.serverName : GuiText.tr("wawelauth.gui.common.server"));
+    String worldTitle() {
+        String name = picker.target == Target.NEW_WORLD && worldName != null ? worldName.trim() : worldName;
+        return name == null || name.isEmpty() ? GuiText.tr("wawelauth.gui.new_world.title")
+            : GuiText.tr("wawelauth.gui.world_picker.title", name);
     }
 
     String automaticLabel() {

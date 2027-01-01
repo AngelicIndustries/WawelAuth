@@ -294,7 +294,7 @@ def register_local(ui, invite=None):
     ui.popup(132)
     ui.type_input(PASSWORD)
     ui.x("key", "Return")
-    ui.popup(86)
+    ui.picker_ready(1, 0, local=True)
 
 
 def dedicated_factors(ui):
@@ -394,8 +394,8 @@ def dedicated_factors(ui):
 def dedicated_replay(ui, account=None):
     ui.click(480, 100)
     ui.click(850, 30)
-    ui.popup(110)
-    ui.click(480, 308)
+    ui.picker_ready(0, 0, local=True)
+    ui.pick_action(1)
     ui.popup(130)
     ui.shot("dedicated-review")
     ui.click(600, 372)
@@ -412,7 +412,7 @@ def dedicated_replay(ui, account=None):
     ui.shot("dedicated-bound")
     if account:
         account(ui)
-    ui.click(600, 414)
+    ui.pick_join()
     if account:
         ui.joined(0, NAME, 1, "first")
         ui.tab(0, ["first"])
@@ -435,8 +435,8 @@ def local_replay(ui, server):
                                 (server.url,)).fetchall()
 
     def review():
-        ui.popup(110)
-        ui.click(480, 308)
+        ui.picker_ready(0, 0, local=True)
+        ui.pick_action(1)
         ui.popup(130)
 
     ui.click(480, 100)
@@ -466,7 +466,7 @@ def local_replay(ui, server):
     ui.click(600, 372)
     wait(lambda: server.probes == 2, "delayed metadata", ui.runner, 6)
     ui.click(350, 372)
-    ui.popup(110)
+    ui.picker_ready(0, 0, local=True)
     server.release.set()
     time.sleep(.5)
     require(not saved(), "closed review persisted a late result")
@@ -485,13 +485,13 @@ def local_replay(ui, server):
     print("Verified local provider review, cancellation, stale announcement, invite registration and binding", flush=True)
     server.registration = "CLOSED"
     before = server.probes
-    ui.click(480, 332)
+    ui.pick_action(1)
     ui.popup(130)
     wait(lambda: server.probes > before, "refresh local account actions", ui.runner, 6)
     time.sleep(.5)
     ui.shot("local-closed")
     ui.click(450, 372)  # Register is now gone. The wider Cancel button occupies its former left edge.
-    ui.popup(86)
+    ui.picker_ready(1, 0, local=True)
     require(saved() == expected, "local provider duplicated or replaced")
     print("Verified provider reuse and live registration policy", flush=True)
     ui.x("key", "Escape")

@@ -11,16 +11,24 @@ import org.lwjgl.glfw.GLFW;
 /** Native focus, narration and input for portable WA dialogs. */
 abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
     private PopupView view;
-    private GuiGraphics graphics;
+    protected GuiGraphics graphics;
 
     SharedPopupScreen(String title) {
-        super(Component.translatable(title));
+        this(Component.translatable(title));
+    }
+
+    SharedPopupScreen(Component title) {
+        super(title);
     }
 
     protected abstract PopupView createView();
 
     @Override protected void init() {
-        if (view == null) view = createView();
+        bindView(view == null ? createView() : view);
+    }
+
+    protected final void bindView(PopupView next) {
+        view = next;
         view.init(width, height, () -> {
             clearWidgets();
             for (var item : view.controls) {
@@ -29,7 +37,7 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
                     @Override public void renderWidget(GuiGraphics g, int mx, int my, float partial) {
                         item.draw(SharedPopupScreen.this, isHoveredOrFocused());
                     }
-                });
+                }).active = item.style != PopupView.Style.DISABLED;
             }
         });
     }

@@ -86,6 +86,8 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/client/gui/StandaloneManagerSelectionTest.java'
     include 'industries/angelic/wawelauth/client/gui/ManagerPanelTest.java'
     include 'industries/angelic/wawelauth/client/gui/LanPopupTest.java'
+    include 'industries/angelic/wawelauth/client/gui/StandalonePickerLayoutTest.java'
+    include 'industries/angelic/wawelauth/client/gui/PickerPopupTest.java'
     include 'industries/angelic/wawelauth/client/gui/ProxyEditorTest.java'
     include 'industries/angelic/wawelauth/wawelclient/GameplayProxyTest.java'
     include 'industries/angelic/wawelauth/wawelclient/LocalProviderTrustTest.java'
@@ -116,7 +118,7 @@ tasks.processResources {
     from('../../src/main/resources') {
         include 'assets/wawelauth/default-providers/**'
         include 'assets/wawelauth/textures/gui/account-action-icons.png', 'assets/wawelauth/textures/gui/gears-sodium.png'
-        include 'assets/wawelauth/textures/player_model_*.png'
+        include 'assets/wawelauth/textures/player_model_*.png', 'assets/wawelauth/textures/unauthed.png'
         include 'assets/wawelauth/textures/gui/password_eye.png'
         include 'assets/wawelauth/textures/gui/menu.png', 'assets/wawelauth/textures/gui/brush.png'
         include 'assets/wawelauth/textures/gui/folder.png', 'assets/wawelauth/textures/gui/save.png'

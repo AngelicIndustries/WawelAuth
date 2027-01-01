@@ -5,7 +5,6 @@ import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 import static net.minecraft.client.resources.language.I18n.get;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -22,7 +21,7 @@ import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
+import industries.angelic.wawelauth.client.gui.PickerPopup;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
@@ -34,24 +33,20 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT)
-public final class PickerScreen extends AccountPopup {
+public final class PickerScreen extends AccountPickerScreen {
     private final ServerData server;
     private final Runnable join;
     private ChatPolicy chat = ChatPolicy.UNKNOWN;
     private List<TrustedProvider> providers = List.of();
     private LocalProviderTrust local;
     private String status = "Checking server providers...";
-    private Component detail;
-    private String footer;
-    private int footerColor;
     private boolean started;
     private int queryId;
-    private int page;
     private String storageError;
     private AccountPicker picker;
 
     private PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server) {
-        super(parent, "Select account");
+        super(parent, Component.translatable("wawelauth.gui.server_picker.heading"));
         this.server = server;
         this.join = () -> {
             // Keep the multiplayer screen's normal join path, including other mods' prompts.
@@ -118,7 +113,7 @@ public final class PickerScreen extends AccountPopup {
     }
 
     @Override
-    protected void init() {
+    protected PickerPopup createView() {
         if (!started) {
             started = true;
             int request = ++queryId;
@@ -138,70 +133,45 @@ public final class PickerScreen extends AccountPopup {
             }, minecraft);
         }
         var selected = ClientAccounts.selected(server);
-        updateFooter(selected != null);
-        var rows = new ArrayList<Row>();
         picker = ClientAccounts.picker(selected == null ? -1 : selected.id, providers);
-        rows.add(new Row(minecraft.getUser().getName() + "   (Launcher)", () -> choose(null, false), selected == null && !ClientAccounts.missing(server)));
-        String localName = local == null || local.known == null ? null : local.known.name();
-        for (var account : picker.rows) {
-            String label = account.isLocalTo(localName) ? "§d§o" + get("wawelauth.gui.server_tooltip.local") + "§r"
-                : account.providerLabel;
-            rows.add(new Row(account.name + "   (" + label + ")", () -> choose(account, false),
-                account.id == picker.selectedId));
-        }
-        if (local != null) {
-            rows.add(new Row("§d" + get("wawelauth.gui.server_picker.manage_local_auth"), () -> {
+        var popup = new PickerPopup(picker, server.name, this::back,
+            ClientAccounts.unavailable() ? null : () -> {
                 started = false;
-                minecraft.setScreen(new LocalAuthScreen(this, server, local));
-            }, false));
+                storageError = null;
+                minecraft.setScreen(new ManagerScreen(this, selected));
+            }, row -> choose(row, false), this::manage);
+        popup.automatic(minecraft.getUser().getName() + "   (Launcher)", selected == null && !ClientAccounts.missing(server));
+        updateFooter(popup, selected != null);
+        popup.join(join, server.isLan());
+        if (!server.isLan()) {
+            popup.dialog("wawelauth.gui.server_picker.server_proxy", this::proxy);
+            popup.assistance(() -> "wawelauth.gui.server_login." + PluginControls.mode(server).id, this::cyclePlugin);
         }
+        String localName = local == null || local.known == null ? null : local.known.name();
+        if (local != null) popup.local(localName, true, () -> {
+            started = false;
+            minecraft.setScreen(new LocalAuthScreen(this, server, local));
+        });
         for (var provider : providers) {
             if (provider.name().equals(localName) || BuiltinProviders.isMojangProvider(provider.name())) continue;
             var oauth = ProviderOAuthClients.resolve(provider.name());
             if (oauth != null && !oauth.matchesRoot(provider.apiRoot())) continue;
-            rows.add(new Row("Sign in to " + provider.name() + "...",
-                () -> ClientAccounts.openLogin(this, provider, "", this::loginFinished), false));
+            popup.signIn("Sign in to " + provider.name() + "...",
+                () -> ClientAccounts.openLogin(this, provider, "", this::loginFinished));
         }
-        int step = CONTROL_HEIGHT + FORM_GAP;
-        int perPage = Math.max(1, (height - 120) / step);
-        page = Math.min(page, (rows.size() - 1) / perPage);
-        int start = page * perPage, end = Math.min(rows.size(), start + perPage);
-        boolean pages = rows.size() > perPage;
-        int controls = server.isLan() ? 34 : 56;
-        frame(36 + controls + (end - start) * step);
-        if (!server.isLan()) button(left, top + 10, inner - 110, Component.translatable("wawelauth.gui.server_picker.server_proxy").getString(),
-            false, this::proxy);
-        if (!ClientAccounts.unavailable()) {
-            button(server.isLan() ? left : left + inner - 104, top + 10, server.isLan() ? inner : 104, Component.translatable("wawelauth.gui.common.manage_accounts").getString(),
-                false, () -> {
-                    started = false;
-                    storageError = null;
-                    minecraft.setScreen(new ManagerScreen(this, selected));
-                });
-        }
-        if (!server.isLan()) addPluginControls();
-        int y = top + controls;
-        for (var row : rows.subList(start, end)) {
-            button(left, y, inner, (row.active ? "> " : "") + row.label, row.active, row.action);
-            y += step;
-        }
-        if (pages) {
-            button(left + inner - 42, top - 3, 18, "<", false, () -> { page--; rebuildWidgets(); }).active = page > 0;
-            button(left + inner - 18, top - 3, 18, ">", false, () -> { page++; rebuildWidgets(); }).active = end < rows.size();
-        }
-        int half = (inner - FORM_GAP) / 2;
-        button(left, bottom - CONTROL_HEIGHT, half, get(server.isLan() ? "gui.cancel" : "gui.done"), false, this::onClose);
-        button(left + half + FORM_GAP, bottom - CONTROL_HEIGHT, half, "Join Server", true, join);
+        return popup;
     }
 
-    private void addPluginControls() {
+    @Override protected void manage(AccountPicker.Row row) {
+        started = false;
+        storageError = null;
+        super.manage(row);
+    }
+
+    private void cyclePlugin() {
         var mode = PluginControls.mode(server);
-        var forms = button(left, top + 32, inner, get("wawelauth.gui.server_login." + mode.id), false, () -> {
-            ((PluginControls.Entry) server).wawelauth$forms(mode.next().bind(server.ip));
-            ((JoinMultiplayerScreen) parent).getServers().save();
-            rebuildWidgets();
-        });
-        forms.setTooltip(Tooltip.create(Component.translatable("wawelauth.gui.server_login.tooltip")));
+        ((PluginControls.Entry) server).wawelauth$forms(mode.next().bind(server.ip));
+        ((JoinMultiplayerScreen) parent).getServers().save();
     }
 
     private void proxy() {
@@ -219,43 +189,25 @@ public final class PickerScreen extends AccountPopup {
         minecraft.setScreen(new ProxyScreen(this, target));
     }
 
-    @Override protected String heading() {
-        return getTitle().getString() + " - " + server.ip;
-    }
-
-    private void updateFooter(boolean lacksChatKey) {
-        footer = status;
-        footerColor = TEXT_SECONDARY;
-        detail = null;
+    private void updateFooter(PickerPopup popup, boolean lacksChatKey) {
         if (storageError != null || ClientAccounts.unavailable()) {
-            footer = storageError != null ? storageError : "Cannot open WA account store.";
-            footerColor = DANGER;
+            popup.status(storageError != null ? storageError : "Cannot open WA account store.", DANGER, null);
             return;
         }
         if (ClientAccounts.missing(server)) {
-            footer = "Saved account unavailable. Choose again.";
-            footerColor = WARNING;
+            popup.status("Saved account unavailable. Choose again.", WARNING, null);
             return;
         }
-        if (providers.isEmpty() && !lacksChatKey) return;
-        var notice = chat.notice(lacksChatKey);
-        if (notice == ChatPolicy.Notice.NONE) return;
+        var notice = providers.isEmpty() && !lacksChatKey ? ChatPolicy.Notice.NONE : chat.notice(lacksChatKey);
+        if (notice == ChatPolicy.Notice.NONE) {
+            popup.status(status, TEXT_SECONDARY, null);
+            return;
+        }
         boolean missing = notice == ChatPolicy.Notice.MISSING_KEY;
         String key = "wawelauth.gui.chat." + (missing ? "missing_key" : "reports_off");
-        footer = Component.translatable(key).getString();
-        footerColor = missing ? WARNING : THEME_LIGHTER;
-        detail = Component.translatable(notice == ChatPolicy.Notice.BOTH
-            ? "wawelauth.gui.chat.both.detail" : key + ".detail");
+        popup.status(get(key), missing ? WARNING : THEME_LIGHTER,
+            get(notice == ChatPolicy.Notice.BOTH ? "wawelauth.gui.chat.both.detail" : key + ".detail"));
     }
-
-    @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        super.render(g, mouseX, mouseY, partialTick);
-        if (detail != null && mouseX >= left && mouseX < left + inner
-            && mouseY >= bottom - 35 && mouseY < bottom - 22) setTooltipForNextRenderPass(detail);
-    }
-
-    private record Row(String label, Runnable action, boolean active) {}
 
     void loginFinished(long id) {
         signedIn(AccountSelection.row(ClientAccounts.store().manager.getAccount(id), null));
@@ -275,13 +227,7 @@ public final class PickerScreen extends AccountPopup {
             if (!server.isLan()) ((JoinMultiplayerScreen) parent).getServers().save();
             storageError = null;
         }
-        page = 0;
         if (minecraft.screen == this) rebuildWidgets();
         else minecraft.setScreen(this);
-    }
-
-    @Override
-    protected void content(GuiGraphics g) {
-        g.drawString(font, font.plainSubstrByWidth(footer, inner), left, bottom - 33, footerColor);
     }
 }

@@ -5,13 +5,19 @@ public final class PickerList {
 
     private final AccountPicker picker;
     private final int offset;
+    private final int signIns;
     private int first;
     private int focus;
     private int capacity = 1;
 
     public PickerList(AccountPicker picker) {
+        this(picker, picker.target.isWorld(), 0);
+    }
+
+    public PickerList(AccountPicker picker, boolean automatic, int signIns) {
         this.picker = picker;
-        offset = picker.target.isWorld() ? 1 : 0;
+        offset = automatic ? 1 : 0;
+        this.signIns = signIns;
         focus = size() == 0 ? -1 : 0;
         for (int i = 0; i < picker.rows.size(); i++) {
             if (picker.rows.get(i).id == picker.selectedId) {
@@ -22,7 +28,7 @@ public final class PickerList {
     }
 
     public int size() {
-        return offset + picker.rows.size();
+        return offset + picker.rows.size() + signIns;
     }
 
     public int first() {
@@ -33,9 +39,15 @@ public final class PickerList {
         return focus;
     }
 
-    /** Only a world has a leading row for clearing its override. */
+    /** Non-negative only for a provider sign-in action. */
+    public int signInIndex(int index) {
+        return index - offset - picker.rows.size();
+    }
+
+    /** The optional leading row clears the binding. Sign-in actions follow the accounts. */
     public AccountPicker.Row row(int index) {
-        if (index == 0 && offset == 1) return null;
+        if (index < 0 || index >= size()) throw new IndexOutOfBoundsException();
+        if (index < offset || signInIndex(index) >= 0) return null;
         return picker.rows.get(index - offset);
     }
 

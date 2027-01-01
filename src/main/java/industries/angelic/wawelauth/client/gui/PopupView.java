@@ -18,20 +18,21 @@ public abstract class PopupView extends PopupPalette {
 
     public enum Style {
         NORMAL,
+        DISABLED,
         PRIMARY,
         DANGER,
         CHECKED,
         UNCHECKED
     }
 
-    public static final class Control {
+    public static class Control {
 
         public final int x, y, width, height;
         public final String label;
         public final Style style;
         public final Runnable press;
 
-        private Control(int x, int y, int width, int height, String label, Style style, Runnable press) {
+        protected Control(int x, int y, int width, int height, String label, Style style, Runnable press) {
             this.x = x;
             this.y = y;
             this.width = width;
@@ -56,6 +57,10 @@ public abstract class PopupView extends PopupPalette {
             int fill = primary ? (hover ? SELECTED_HOVER : SELECTED) : (hover ? BUTTON_HOVER : BUTTON_IDLE);
             int text = hover ? TEXT_PRIMARY : (primary ? 0xFFE4F7F2 : TEXT_BUTTON_IDLE);
             if (style == Style.DANGER) text = hover ? 0xFFFFA6A6 : 0xFFFF8989;
+            if (style == Style.DISABLED) {
+                fill = BUTTON_DISABLED;
+                text = TEXT_DISABLED;
+            }
             canvas.fill(x, y, x + width, y + height, fill);
             canvas.text(label, x + 4, y + (height - 8) / 2, width - 8, text, true);
         }
@@ -97,6 +102,10 @@ public abstract class PopupView extends PopupPalette {
 
     protected abstract void layout();
 
+    protected final void add(Control control) {
+        items.add(control);
+    }
+
     protected final void button(int x, int y, int w, String label, Style style, Runnable press) {
         items.add(new Control(x, y, w, CONTROL_HEIGHT, label, style, press));
     }
@@ -105,11 +114,13 @@ public abstract class PopupView extends PopupPalette {
         items.add(new Control(left, y, w, TOGGLE_HEIGHT, label, checked ? Style.CHECKED : Style.UNCHECKED, press));
     }
 
-    public void draw(Canvas canvas) {
-        int x = left - FORM_PADDING, y = top - FORM_PADDING;
-        int right = left + inner + FORM_PADDING, base = bottom + FORM_PADDING;
+    protected final void panel(Canvas canvas, int x, int y, int right, int base) {
         canvas.fill(x, y, right, base, BORDER);
         canvas.fill(x + 1, y + 1, right - 1, base - 1, SURFACE);
+    }
+
+    public void draw(Canvas canvas) {
+        panel(canvas, left - FORM_PADDING, top - FORM_PADDING, left + inner + FORM_PADDING, bottom + FORM_PADDING);
         canvas.text(title, left, top + 3, inner, THEME_LIGHTER, false);
     }
 

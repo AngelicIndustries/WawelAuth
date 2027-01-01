@@ -95,14 +95,14 @@ def replay(ui):
     bounds, popup, enter, accept, pause = form.bounds, form.popup, form.enter, form.accept, form.pause
     ui.click(480, 100)
     ui.click(850, 30)
-    ui.popup(134)
+    ui.picker_ready(0, 0)
     ui.shot("plugin-setting")
     for mode in (b"off", b"authme", b"limboauth", None):
-        ui.click(430, 236)
+        ui.pick_action(2)
         saved = (game / "servers.dat").read_bytes()
         require((b"wawelPluginForms" in saved) == (mode is not None) and (mode is None or mode in saved),
                 "unexpected plugin setting")
-    ui.click(600, 368)
+    ui.pick_join()
     joined(1)
     say("<player> " + login)
     require(not bounds(), "opened from a prefixed message")
@@ -183,8 +183,8 @@ def replay(ui):
     time.sleep(.8)
     ui.click(480, 100)
     ui.click(850, 30)
-    ui.popup(134)
-    ui.click(430, 236)  # Automatic -> Disabled
+    ui.picker_ready(0, 0)
+    ui.pick_action(2)  # Automatic -> Disabled
     ui.x("key", "Escape")
     ui.x("key", "Escape")
     time.sleep(.6)

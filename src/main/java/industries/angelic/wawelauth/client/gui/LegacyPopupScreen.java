@@ -10,7 +10,16 @@ import org.lwjgl.input.Mouse;
 /** Legacy input and rendering for portable dialogs. */
 abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.Canvas {
 
-    private final StandaloneBackdrop backdrop = new StandaloneBackdrop();
+    private final StandaloneBackdrop backdrop;
+
+    LegacyPopupScreen() {
+        this(new StandaloneBackdrop());
+    }
+
+    LegacyPopupScreen(StandaloneBackdrop backdrop) {
+        this.backdrop = backdrop;
+    }
+
     private PopupView view;
 
     protected abstract PopupView createView();
@@ -21,21 +30,29 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
         view.init(width, height, () -> {
             buttonList.clear();
             for (PopupView.Control item : view.controls) {
-                buttonList.add(new GuiButton(buttonList.size(), item.x, item.y, item.width, item.height, item.label) {
+                GuiButton button = new GuiButton(
+                    buttonList.size(),
+                    item.x,
+                    item.y,
+                    item.width,
+                    item.height,
+                    item.label) {
 
                     @Override
                     public void drawButton(Minecraft game, int x, int y) {
                         field_146123_n = mousePressed(game, x, y);
                         item.draw(LegacyPopupScreen.this, field_146123_n);
                     }
-                });
+                };
+                button.enabled = item.style != PopupView.Style.DISABLED;
+                buttonList.add(button);
             }
         });
     }
 
     @Override
     protected void actionPerformed(GuiButton button) {
-        view.controls.get(button.id).press.run();
+        if (button.enabled) view.controls.get(button.id).press.run();
     }
 
     @Override
@@ -52,7 +69,11 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
     public void handleMouseInput() {
         super.handleMouseInput();
         int delta = Mouse.getEventDWheel();
-        if (delta != 0 && mc.currentScreen == this) view.scroll(-Integer.signum(delta));
+        if (delta != 0 && mc.currentScreen == this) wheel(-Integer.signum(delta));
+    }
+
+    protected void wheel(int rows) {
+        view.scroll(rows);
     }
 
     @Override

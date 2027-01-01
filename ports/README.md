@@ -11,11 +11,11 @@ The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for
 
 ## Sharing code
 
-The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects use the same account store, provider registry, picker model, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
+The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects use the same account store, provider registry, account picker, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
 
 The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-sources.txt) without Minecraft or Forge. Both dedicated servers use the same service and HTTPS implementation. Forge 1.20.1 packages its matching Netty HTTP codec, Java OTP and Bouncy Castle in private packages.
 
-Define each dialog once in the [shared GUI sources](manager-sources.txt). For example, LAN Access and Manage LAN use `PopupView` for layout, drawing and actions. Each target supplies the available game modes, how permission changes apply, and any extra dialogs. Keep native input, font rendering, loader events, mixin targets and Minecraft types in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
+Define each dialog once in the [shared GUI sources](manager-sources.txt). The account picker, LAN Access and Manage LAN use `PopupView` for layout, drawing and actions. Each target supplies the available game modes, how permission changes apply, and any extra dialogs. Keep native input, font rendering, loader events, mixin targets and Minecraft types in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
 ## Forge 1.20.1 server prototype
 
@@ -53,7 +53,7 @@ The first admitted player keeps the name. Another player with that name gets `_2
 
 ## Forge 1.20.1 client prototype
 
-Install the same remapped jar on the client. In **Multiplayer**, select a saved server and open **Wawel Auth**. Pick an existing WA account or sign in. The server announcement filters the online providers already configured in WA.
+Install the same remapped jar on the client. In **Multiplayer**, select a saved server and open **Wawel Auth**. Pick an existing WA account or sign in. Click the icon beside an account or press Shift+Enter to manage it. The server announcement filters the online providers already configured in WA.
 
 For AuthMe or LimboAuth, join with your usual Minecraft identity. **Plugin login forms** in the picker defaults to **Automatic**. A recognized server prompt opens the form. Pause to reopen it or use the plugin controls. The server can log commands, so use a unique password. WA saves the preference per server and sends commands only on confirmation.
 
