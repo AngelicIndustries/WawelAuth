@@ -157,6 +157,11 @@ public final class LocalAuthService {
         return profile == null ? null : profileService.buildTexturesProperty(profile, true);
     }
 
+    public String localName(UUID id) {
+        var profile = profileDAO.findByUuid(id);
+        return profile == null ? null : profile.getName();
+    }
+
     private void sweepOrphanedTextures() {
         int deleted = 0;
         for (String hash : textureFileStore.listStoredHashes()) {

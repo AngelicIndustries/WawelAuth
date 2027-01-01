@@ -169,7 +169,7 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
 
 
 @contextmanager
-def running(root, java, generation, *, wa=True):
+def running(root, java, generation, *, wa=True, review=False):
     log = root / f"server-{generation}.log"
     cmd = [java, "-Xms256M", "-Xmx1400M", "-XX:ActiveProcessorCount=3", "-Duser.home=" + str(root),
            "-Djava.io.tmpdir=" + str(root), "@" + ARGS, "nogui"]
@@ -177,6 +177,12 @@ def running(root, java, generation, *, wa=True):
         process = subprocess.Popen(cmd, cwd=root, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
                                    start_new_session=True, text=True, env={"HOME": str(root), "PATH": os.environ["PATH"]})
     try:
+        if review:
+            process.wait(timeout=120)
+            require("Review existing player ownership" in read(log) and "Done (" not in read(log),
+                    "startup did not stop for ownership review")
+            yield process, log
+            return
         wait(lambda: "Done (" in read(log), "Forge 1.20.1 startup", process, 120)
         require(("Wawel Auth provider verification active" in read(log)) == wa, "unexpected WA server state")
         print("Forge 1.20.1 ready", generation, flush=True)
@@ -242,6 +248,27 @@ def replay(root, args, issuer):
         join(port, issuer, "WaOther", ALPHA, "first", "different provider")
         join(port, issuer, "WaAlpha", ALPHA, "second")
         wait(lambda: "WaAlpha joined the game" in read(log), "returning player", process)
+
+    # Keep the actual saves and simulate restoring one missing row from a backup.
+    review = root / "world/data/wawelauth-names-review.json"
+    entries = json.loads(names.read_text())
+    retained = [row for row in entries if row["id"] != str(ALPHA)]
+    names.write_text(json.dumps(retained))
+    with running(root, args.java, 3, review=True):
+        require(json.loads(names.read_text()) == retained, "unapproved review changed ownership")
+        plan = json.loads(review.read_text())
+        [row] = plan["players"]
+        require(row["uuid"] == str(ALPHA) and not row["provider"] and not plan["approved"],
+                "ownership inferred from a cached name")
+    row.update(provider="second", original="WaAlpha", name="WaAlpha")
+    plan["approved"] = True
+    review.write_text(json.dumps(plan))
+    with running(root, args.java, 4) as (process, log):
+        require(not review.exists() and len(json.loads(names.read_text())) == 2, "incomplete review import")
+        join(port, issuer, "WaOther", ALPHA, "first", "different provider")
+        join(port, issuer, "WaAlpha", ALPHA, "second")
+        wait(lambda: "WaAlpha joined the game" in read(log), "reviewed player", process)
+        print("Verified ownership review, partial restore and original provider admission", flush=True)
 
 
 def replay_local(root, args, issuer):

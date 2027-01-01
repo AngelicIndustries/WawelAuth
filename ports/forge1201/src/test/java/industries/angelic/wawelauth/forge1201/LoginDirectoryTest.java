@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
+import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
@@ -162,6 +163,50 @@ public class LoginDirectoryTest {
         var reloaded = new ServerNames(new WorldNames(names));
         assertEquals(id, reloaded.find("alex").id);
         assertThrows(IllegalStateException.class, () -> reloaded.reserve(id, "https://other.example", "Alex"));
+    }
+
+    @Test
+    public void reviewUsesSavedUuidsAndPreservesDraftsOnConflicts() throws IOException {
+        configure(ISSUER);
+        UUID player = UUID.randomUUID(), admin = UUID.randomUUID(), cached = UUID.randomUUID();
+        Files.createFile(Files.createDirectories(world.resolve("stats")).resolve(player + ".json"));
+        Path ops = config.resolveSibling("ops.json");
+        Files.writeString(ops, "[{\"name\":\"Admin\",\"uuid\":\"" + admin + "\"}]");
+        Files.writeString(config.resolveSibling("usercache.json"),
+            "[{\"name\":\"Hint\",\"uuid\":\"" + player + "\"},{\"name\":\"Lookup\",\"uuid\":\"" + cached + "\"}]");
+        Path review = world.resolve(WorldReview.PATH);
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
+        var plan = JsonParser.parseString(Files.readString(review)).getAsJsonObject();
+        var rows = plan.getAsJsonArray("players");
+        assertEquals(2, rows.size());
+        var provider = plan.getAsJsonObject("providers").keySet().iterator().next();
+        for (var item : rows) {
+            var row = item.getAsJsonObject();
+            assertEquals("", row.get("provider").getAsString());
+            assertEquals(player.toString().equals(row.get("uuid").getAsString()) ? "Hint" : "Admin",
+                row.get("original").getAsString());
+            row.addProperty("provider", provider);
+            row.addProperty("name", "Alex");
+        }
+        plan.addProperty("approved", true);
+        Files.writeString(review, plan.toString());
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
+        assertFalse(Files.exists(names));
+        assertEquals(plan.toString(), Files.readString(review));
+        rows.get(0).getAsJsonObject().addProperty("name", "Alex_2");
+        Files.writeString(review, plan.toString());
+        configure("https://changed.example/sessionserver");
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
+        assertFalse(Files.exists(names));
+        configure(ISSUER);
+        try (var opened = LoginDirectory.open(config, world, true, "test")) {
+            assertNotNull(opened);
+            assertFalse(Files.exists(review));
+            var directory = new ServerNames(new WorldNames(names));
+            assertEquals(ISSUER, directory.find(admin).issuer);
+            assertEquals("Hint", directory.find(player).original);
+            assertNull(directory.find(cached));
+        }
     }
 
     @Test

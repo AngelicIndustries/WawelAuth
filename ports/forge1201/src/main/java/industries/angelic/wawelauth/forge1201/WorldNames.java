@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -37,6 +38,17 @@ final class WorldNames implements ServerNames.Store {
 
     boolean contains(UUID id) {
         return entries.containsKey(id);
+    }
+
+    void importReviewed(List<ServerNames.Entry> reviewed) throws IOException {
+        // The review validates all rows against this directory before a single atomic replacement.
+        for (var entry : reviewed) entries.put(entry.id, entry);
+        try {
+            write();
+        } catch (IOException failure) {
+            for (var entry : reviewed) entries.remove(entry.id);
+            throw failure;
+        }
     }
 
     void initialize() throws IOException {

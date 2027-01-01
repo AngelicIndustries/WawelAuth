@@ -49,7 +49,9 @@ For invite-only registration, run `wawelauth invite create 1` in the dedicated c
 
 Back up `config/wawelauth/data/` privately with the world. It contains the account database, signing keys and textures. The modern host serves the account API only. Local Auth skin and cape changes update connected WA clients through the optional `wawelauth:textures` channel. Other clients receive new profile properties on their next join. The legacy web and administration pages remain on 1.7.10.
 
-Back up `world/data/wawelauth-names.json` with the world. The server refuses to load a managed world without its config or player files without matching ownership records. A conflicting issuer for the same UUID is refused.
+Back up `world/data/wawelauth-names.json` with the world. The server refuses to load a managed world without its config. A conflicting issuer for the same UUID is refused.
+
+If existing saves or access lists contain UUIDs with no assignment, startup stops and creates `world/data/wawelauth-names-review.json`. Check every UUID against your records. Cached names are hints only. Fill in the provider key, original username and unique server name, set `approved` to true and restart. WA checks the whole list against the current world and providers before importing and archiving it. To regenerate a stale draft, move it aside and restart.
 
 The first admitted player keeps the name. Another player with that name gets `_2`, then `_3`, with the base shortened to fit 16 characters. Each player keeps their assignment across reconnects and provider name changes. Only clients that need a different name must support WA's `wawelauth:assigned_names` Forge channel. Other clients can still join under their original name.
 

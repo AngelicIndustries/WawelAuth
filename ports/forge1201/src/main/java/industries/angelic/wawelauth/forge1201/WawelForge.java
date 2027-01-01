@@ -61,7 +61,7 @@ public final class WawelForge {
         Path world = server.getWorldPath(LevelResource.ROOT);
         try {
             String version = ModList.get().getModContainerById("wawelauth").orElseThrow().getModInfo().getVersion().toString();
-            directory = LoginDirectory.open(config, world, server.usesAuthentication(), version);
+            directory = LoginDirectory.open(config, world, server.usesAuthentication(), version, server.getServerDirectory().toPath());
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot load Wawel Auth server identities", e);
         }

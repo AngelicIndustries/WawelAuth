@@ -25,6 +25,8 @@ import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.JsonConfigIO;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType;
+import industries.angelic.wawelauth.wawelcore.identity.PlayerReview;
+import industries.angelic.wawelauth.wawelcore.identity.PlayerReview.Player;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames.Entry;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
@@ -36,21 +38,6 @@ import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 final class LegacyNameMigration {
 
     private static final String REVIEW = "server-names-review.json";
-
-    private static final class Player {
-
-        final UUID uuid;
-        final Set<String> hints = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        String provider;
-        String original = "";
-        String name = "";
-        final List<String> issues = new ArrayList<>();
-
-        Player(UUID uuid, String provider) {
-            this.uuid = uuid;
-            this.provider = provider == null ? "" : provider;
-        }
-    }
 
     private static final class LegacyName {
 
@@ -66,7 +53,7 @@ final class LegacyNameMigration {
         }
     }
 
-    private static final class Review {
+    private static final class Review extends PlayerReview {
 
         String instructions = "Check each UUID and provider. Set original to the provider username and name to the unique server name. "
             + "For each legacyNames row, leave uuid, original and provider empty to reserve it. "
@@ -75,9 +62,6 @@ final class LegacyNameMigration {
             + "For owners absent from players, supply all three fields. "
             + "Resolve returning owners before they join. Even a suffixed assignment cannot be moved later. "
             + "Enable uniquePlayerNames, set approved to true and restart.";
-        boolean approved;
-        Map<String, String> providers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        List<Player> players = new ArrayList<>();
         List<LegacyName> legacyNames = new ArrayList<>();
     }
 
@@ -227,61 +211,13 @@ final class LegacyNameMigration {
         }
         plan.providers.values()
             .removeIf(String::isEmpty);
-        Map<String, Integer> claims = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        for (Player player : missing.values()) {
-            String profile = local.get(player.uuid);
-            if (profile != null) {
-                player.hints.add(profile);
-                if (player.provider.isEmpty()) player.provider = "local";
-            }
-            for (String name : player.hints) claims.merge(directory.storageKey(name), 1, Integer::sum);
-        }
-        Set<String> reserved = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        for (String name : legacy.keySet()) reserved.add(directory.storageKey(name));
-        for (Player player : missing.values()) {
-            plan.players.add(player);
-            if (!plan.providers.containsKey(player.provider)) player.issues.add("Choose a configured provider");
-            if (local.containsKey(player.uuid) != "local".equalsIgnoreCase(player.provider))
-                player.issues.add("Check the local profile and recorded provider");
-            if (player.hints.size() == 1) {
-                player.original = player.hints.iterator()
-                    .next();
-                player.name = player.original;
-            } else {
-                player.original = local.getOrDefault(player.uuid, "");
-                player.issues.add(player.hints.isEmpty() ? "No recorded name" : "Different names on record");
-            }
-            for (String name : player.hints) {
-                String key = directory.storageKey(name);
-                if (directory.isAssignedOrReserved(name) || claims.get(key) > 1 || reserved.contains(key)) {
-                    player.issues.add("Name already assigned, reserved or shared: " + name);
-                    player.name = "";
-                }
-            }
-        }
+        plan.prepare(directory, missing, local, legacy.keySet());
     }
 
     private List<Entry> validate(Review review) {
-        if (!plan.providers.equals(review.providers)) throw new IllegalArgumentException(
-            "Providers changed. Move the review aside and restart to regenerate it.");
-        List<Entry> result = new ArrayList<>();
+        List<Entry> result = plan.validate(review, directory, missing, local, LegacyNameMigration::validName);
         Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        for (Player player : review.players) {
-            Player prior = missing.remove(player.uuid);
-            if (prior == null) throw new IllegalArgumentException("Unknown or repeated UUID " + player.uuid);
-            String issuer = plan.providers.get(player.provider);
-            String recorded = plan.providers.get(prior.provider);
-            if (issuer == null || (recorded != null && !recorded.equals(issuer))
-                || "local".equals(issuer) != local.containsKey(player.uuid))
-                throw new IllegalArgumentException("Check provider for " + player.uuid);
-            if (!validName(player.name) || !validName(player.original))
-                throw new IllegalArgumentException("Check original and server name for " + player.uuid);
-            if (directory.isAssignedOrReserved(player.name) || !names.add(directory.storageKey(player.name)))
-                throw new IllegalArgumentException("Duplicate server name " + player.name);
-            result.add(new Entry(player.uuid, issuer, player.original, player.name));
-        }
-        if (!missing.isEmpty()) throw new IllegalArgumentException(
-            "Review is missing players. Move it aside and restart to regenerate it.");
+        for (Entry entry : result) names.add(directory.storageKey(entry.name));
         validateLegacy(review, result, names);
         return result;
     }

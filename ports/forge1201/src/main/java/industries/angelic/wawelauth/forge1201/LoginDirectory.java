@@ -67,9 +67,14 @@ public final class LoginDirectory implements AutoCloseable {
     }
 
     static LoginDirectory open(Path config, Path world, boolean online, String version) throws IOException {
+        return open(config, world, online, version, world.toAbsolutePath().getParent());
+    }
+
+    static LoginDirectory open(Path config, Path world, boolean online, String version, Path root) throws IOException {
         Path file = world.resolve("data/wawelauth-names.json");
         var local = LocalHost.settings(config.resolveSibling("server.json"));
-        if (local == null && Files.notExists(config) && Files.notExists(file)) return null;
+        if (local == null && Files.notExists(config) && Files.notExists(file)
+            && Files.notExists(world.resolve(WorldReview.PATH))) return null;
         if (!online) throw new IOException("Wawel Auth requires online-mode=true");
         List<FallbackServer> providers = List.of();
         if (!Files.notExists(config)) {
@@ -79,25 +84,11 @@ public final class LoginDirectory implements AutoCloseable {
         }
         if (local == null && providers.isEmpty()) throw new IOException("No enabled session providers");
         validate(providers, local == null ? null : local.getEffectiveApiRoot());
-        // Existing worlds need an explicit ownership review before accepting a new issuer.
-        Path players = world.resolve("playerdata");
         WorldNames store = new WorldNames(file);
-        if (!Files.notExists(players)) {
-            try (var files = Files.newDirectoryStream(players, "*.dat")) {
-                for (Path path : files) {
-                    String filename = path.getFileName().toString();
-                    try {
-                        UUID id = UUID.fromString(filename.substring(0, filename.length() - 4));
-                        if (!store.contains(id)) throw new IOException("Existing player data needs a WA ownership migration");
-                    } catch (IllegalArgumentException invalid) {
-                        throw new IOException("Unrecognized player data needs a WA ownership review", invalid);
-                    }
-                }
-            }
-        }
         if (local != null) local.setFallbackServers(providers);
         LocalHost host = local == null ? null : new LocalHost(config.toAbsolutePath().getParent(), local, version);
         try {
+            WorldReview.apply(world, root, store, providers, host == null ? null : host::localName);
             LoginDirectory directory = new LoginDirectory(providers, store, host, null, false);
             store.initialize();
             return directory;

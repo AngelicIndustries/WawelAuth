@@ -63,7 +63,7 @@ sourceSets.main.java {
         'config/JsonConfigIO', 'config/ClientRestrictions', 'config/LocalConfig', 'config/ServerConfig',
         'crypto/KeyManager', 'crypto/PropertySigner', 'crypto/PasswordHasher', 'util/OwnerOnlyFileIO',
         'util/NetworkAddress', 'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
-        'identity/ServerNames',
+        'identity/ServerNames', 'identity/PlayerReview',
         'ping/AccountActionMetadata', 'ping/ProviderAdvertisement', 'ping/ProviderStatus', 'ping/WawelPingPayload',
         'session/SessionProfile', 'session/SessionVerifier',
         'util/Base64Decoding', 'util/HexUtil', 'util/JsonUtil', 'util/ProviderEndpoint', 'util/StringUtil'

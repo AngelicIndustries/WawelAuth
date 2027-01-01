@@ -94,6 +94,10 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
         service.admin().execute(reply, sender, console, workers, args);
     }
 
+    String localName(UUID id) {
+        return service.localName(id);
+    }
+
     JsonObject advertisement() {
         return WawelPingPayload.buildServerPayload(config, service.getKeyManager().getPublicKeyBase64());
     }
