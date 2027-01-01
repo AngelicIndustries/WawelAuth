@@ -28,6 +28,7 @@ WorldChoice.java
 YggdrasilSession.java
 data/**
 http/**
+lan/E4mcSession.java
 lan/LanProviders.java
 oauth/**
 platform/ClientPlatform.java

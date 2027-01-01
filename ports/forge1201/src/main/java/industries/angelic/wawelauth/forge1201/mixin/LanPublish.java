@@ -1,6 +1,8 @@
 package industries.angelic.wawelauth.forge1201.mixin;
 
+import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.forge1201.client.E4mcRelay;
 import industries.angelic.wawelauth.forge1201.client.LanControl;
 import industries.angelic.wawelauth.forge1201.client.WorldAccounts;
 import net.minecraft.client.server.IntegratedServer;
@@ -18,13 +20,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** Covers both Open to LAN and /publish. Install the world's policy before the listener opens. */
 @Mixin(value = IntegratedServer.class, remap = false)
-abstract class LanPublish implements LanControl.Publication {
+abstract class LanPublish implements LanControl.Publication, WorldAccounts.Owner {
     @Shadow(aliases = "f_120017_") private int publishedPort;
     @Shadow(aliases = "f_174966_") private GameType publishedGameType;
     @Shadow(aliases = "f_120018_") private LanServerPinger lanPinger;
 
+    @Unique private Row wawelauth$owner;
+    @Override public void wawelauth$owner(Row row) { wawelauth$owner = row; }
+    @Override public Row wawelauth$owner() { return wawelauth$owner; }
+
     @Unique private boolean wawelauth$previousCheats;
     @Unique private boolean wawelauth$opening;
+    @Unique private boolean wawelauth$portClosed;
 
     @Inject(method = {"publishServer", "m_7386_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$prepare(CallbackInfoReturnable<Boolean> ci) {
@@ -34,6 +41,7 @@ abstract class LanPublish implements LanControl.Publication {
             return;
         }
         wawelauth$previousCheats = server.getPlayerList().isAllowCheatsForAllPlayers();
+        wawelauth$portClosed = false;
         wawelauth$opening = true;
     }
 
@@ -54,7 +62,9 @@ abstract class LanPublish implements LanControl.Publication {
     @Override public boolean wawelauth$stop() {
         var server = (IntegratedServer) (Object) this;
         var network = server.getConnection();
-        if (publishedPort < 0 || !((LanControl.Listener) network).wawelauth$closePort(publishedPort)) return false;
+        if (publishedPort < 0) return false;
+        if (!wawelauth$portClosed && !((LanControl.Listener) network).wawelauth$closePort(publishedPort)) return false;
+        wawelauth$portClosed = true;
         if (lanPinger != null) {
             lanPinger.interrupt();
             lanPinger = null;
@@ -67,6 +77,8 @@ abstract class LanPublish implements LanControl.Publication {
             if (connection.getPacketListener() instanceof ServerGamePacketListenerImpl player) player.disconnect(reason);
             else connection.disconnect(reason);
         }
+        // Send the guest disconnect before closing QUIC. Keep the policy and retry button if stop fails.
+        if (!E4mcRelay.stop()) return false;
         publishedGameType = null;
         publishedPort = -1;
         LanControl.setCheats(server, wawelauth$previousCheats);

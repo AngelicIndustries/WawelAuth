@@ -263,20 +263,7 @@ public final class LanWorld {
 
     private static void stopE4mc() {
         try {
-            Class<?> client = Class.forName("link.e4mc.E4mcClient");
-            Object session = client.getField("session")
-                .get(null);
-            if (session == null) return;
-            Object state = session.getClass()
-                .getField("state")
-                .get(session);
-            if (state == null || !"STOPPED".equals(state.toString())) {
-                session.getClass()
-                    .getMethod("stop")
-                    .invoke(session);
-            }
-        } catch (ClassNotFoundException e) {
-            // e4mc isn't installed.
+            E4mcSession.stop();
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             WawelAuth.LOG.warn("Couldn't stop e4mc: {}", e.toString());
         }

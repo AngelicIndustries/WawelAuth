@@ -54,6 +54,9 @@ class LoginFixture(Provider):
         return [{"name": "textures", "value": value.decode(), "signature": base64.b64encode(signature).decode()}]
 
     def do_GET(self):
+        if self.path == "/broker" and getattr(self.server, "relay", None):
+            self.server.relay.broker(self)
+            return
         route, _, path = self.path.lstrip("/").partition("/")
         if route in PLAYERS:
             name, uid = self.server.players[route]
@@ -157,8 +160,9 @@ def launch_args(args, game):
     options = [s.replace("${library_directory}", str(libs)).replace("${classpath_separator}", ":")
                .replace("${version_name}", VERSION) for s in forge["arguments"]["jvm"]]
     username, uuid, token = "WAStartup", "91fb3cbeeb1c4c1aa061d2041439ab9f", "0"
-    if args.api_hosts:
-        username, uuid, token = "WaBeta", BETA.hex, "fixture-second"
+    if args.api_hosts or getattr(args, "e4mc_control", False):
+        if args.api_hosts or game.parents[1].name.endswith("-guest"):
+            username, uuid, token = "WaBeta", BETA.hex, "fixture-second"
         for key, suffix in (("auth", "authserver"), ("account", "api"),
                             ("session", "sessionserver"), ("services", "minecraftservices")):
             options.append(f"-Dminecraft.api.{key}.host={args.launcher_root}/{suffix}")
@@ -183,7 +187,8 @@ def seed_providers(defaults, providers):
 def client_config(game, args, port, providers):
     for folder in ("mods", "config/wawelauth"):
         (game / folder).mkdir(parents=True)
-    shutil.copyfile(args.wa, game / "mods/wawelauth.jar")
+    if not getattr(args, "e4mc_control", False):
+        shutil.copyfile(args.wa, game / "mods/wawelauth.jar")
     if providers:
         defaults = game / "config/wawelauth/default-providers"
         defaults.mkdir()
@@ -231,6 +236,8 @@ def client(root, args, port, providers, label, server, log):
     env["XDG_DATA_HOME"] = str(root / "data")
     if args.ncr_client:
         shutil.copyfile(args.ncr_client, game / "mods/nochatreports.jar")
+    if label == "host" and args.relay:
+        args.relay.install(game)
     commands = instance / "empty"
     commands.touch()
     runner = subprocess.Popen([args.mcharness / "scripts/run.sh", instance.name, commands], start_new_session=True,
@@ -506,7 +513,22 @@ def dedicated_account(ui):
     ui.popup(86)
 
 
+def reopen_lan(host, port, count):
+    host.x("key", "Escape")
+    host.click(580, 305)
+    host.shot("reopen-" + str(count))
+    host.click(480, 340)
+    host.x("type", str(port))
+    host.click(320, 503)
+    wait(lambda: read(host.client_log).count("Started serving on " + str(port)) == count,
+         "reopen on the original LAN port", host.runner, 10)
+    time.sleep(1)
+
+
 def manage_lan(host, guest, port, providers):
+    relay = host.args.relay
+    offset = 24 if relay else 0
+
     def advertised(index):
         provider = providers[index]
         check_status(port, [dict(provider, sessionServerUrl=provider["apiRoot"] + "/sessionserver")])
@@ -514,11 +536,12 @@ def manage_lan(host, guest, port, providers):
     def return_as_guest(index):
         time.sleep(2)
         guest.shot("reopened-" + str(index))
-        guest.click(480, 242)
+        # Exercise actual play through the private relay after the initial direct LAN join.
+        guest.click(480, 100 if relay else 242)
         guest.click(850, 30)
-        guest.popup(108)
-        guest.click(480, 262)
-        guest.click(600, 394)
+        guest.popup(86 if relay else 108)
+        guest.click(480, 284 if relay else 262)
+        guest.click(600, 416 if relay else 394)
         guest.joined(index, "WaBeta", index + 1, "second")
 
     def check_mode(value):
@@ -532,36 +555,40 @@ def manage_lan(host, guest, port, providers):
     host.x("key", "Escape")
     host.shot("pause")
     host.click(840, 32)
-    host.popup(98)
+    host.popup(98 - offset)
     host.shot("manage")
-    host.click(480, 276)  # LAN Access
+    if relay:
+        relay.copy(host, 1)
+    host.click(480, 276 + offset)  # LAN Access
     host.popup(70)
     host.click(480, 192)  # Allow First
     host.click(480, 240)  # Stop allowing Second
     advertised(0)
     host.click(480, 432)
-    host.popup(98)
+    host.popup(98 - offset)
     guest.tab(1, ["first", "second"])  # The connected guest keeps playing.
-    host.click(480, 228)
-    host.click(480, 228)  # Survival -> Spectator -> Creative for future joins
-    host.click(480, 350)  # Enable cheats
+    host.click(480, 228 + offset)
+    host.click(480, 228 + offset)  # Survival -> Spectator -> Creative for future joins
+    host.click(480, 350 + offset)  # Enable cheats
     host.shot("changed")
-    host.click(480, 276)
+    host.click(480, 276 + offset)
     host.popup(70)
     host.click(480, 192)
     host.click(480, 240)
     host.click(480, 432)
-    host.popup(98)
+    host.popup(98 - offset)
     advertised(1)
     check_mode(0)
     guest.disconnect("WaBeta", 1)
     return_as_guest(1)
     check_mode(1)
     with socket.create_connection((HOST, port), timeout=5) as pending:
-        host.click(350, 402)  # Stop LAN
+        host.click(350, 402 + offset)  # Stop LAN
         wait(lambda: guest.server_events("WaBeta left the game") == 2, "guest disconnect on stop", host.runner, 10)
         require(pending.recv(1) == b"", "pending LAN connection survived shutdown")
     time.sleep(1)
+    if relay:
+        wait(lambda: relay.closed == 1, "e4mc relay shutdown", host.runner, 8)
     guest.shot("stopped")
     host.shot("private")
     with socket.socket() as client:
@@ -575,16 +602,16 @@ def manage_lan(host, guest, port, providers):
                             socket.inet_aton("224.0.2.60") + socket.inet_aton("0.0.0.0"))
         require(not select.select([listener], [], [], 2.5)[0], "LAN announcements continued after stop")
     require("WaAlpha left the game" not in read(host.client_log), "host disconnected")
-    host.x("key", "Escape")
-    host.click(580, 305)
-    host.shot("reopen")
-    host.click(480, 340)
-    host.x("type", str(port))
-    host.click(320, 503)
-    wait(lambda: read(host.client_log).count("Started serving on " + str(port)) == 2,
-         "reopen on the original LAN port", host.runner, 10)
-    time.sleep(1)
+    reopen_lan(host, port, 3 if relay else 2)
     advertised(1)
+    if relay:
+        relay.check(host, 2, providers[1])
+        host.x("key", "Escape")
+        host.click(840, 32)
+        host.popup(98 - offset)
+        relay.copy(host, 2)
+        host.click(592, 402 + offset)
+        host.x("key", "Escape")
     guest.click(480, 328)  # Back to Server List
     return_as_guest(2)
     guest.tab(2, ["first", "second"])
@@ -629,6 +656,10 @@ def lan(host, root, args, issuer, providers):
                  "LAN publication", host.runner)
     port = int(match.group(1))
     time.sleep(1)
+    if args.relay:
+        args.relay.stop_during_lookup(host)
+        reopen_lan(host, port, 2)
+        args.relay.check(host, 1, providers[1])
     settings = json.loads((world / "world.json").read_text())
     require(settings["account"]["name"] == "WaAlpha" and settings["lanProviders"]["first"] is False,
             "world selection lost when changing LAN access")
@@ -638,7 +669,8 @@ def lan(host, root, args, issuer, providers):
     join(port, issuer, "WaAbsent", None, None, "requires a verified account", expected_paths=lookups)
     require(json.loads((world / "lan-names.json").read_text()) == [], "refused player claimed a name")
     issuer.lookups.clear()
-    with client(root, args, port, providers, "guest", host.runner, host.client_log) as guest:
+    saved_port = args.relay.tcp if args.relay else port
+    with client(root, args, saved_port, providers, "guest", host.runner, host.client_log) as guest:
         try:
             guest.click(480, 242)  # Discovered LAN row below the saved server and scanning label
             guest.click(850, 30)
@@ -649,10 +681,15 @@ def lan(host, root, args, issuer, providers):
             guest.joined(0, "WaBeta", 1, "second")
             guest.tab(0, ["first", "second"])
             host.tab(0, ["first", "second"])
+            saved = guest.client_log.parents[1] / "servers.dat"
+            require(b"wawelAccountId" not in saved.read_bytes(), "LAN selection changed saved server bindings")
             manage_lan(host, guest, port, providers)
             guest.disconnect("WaBeta", 3)
-            require(b"wawelAccountId" not in (guest.client_log.parents[1] / "servers.dat").read_bytes(),
-                    "transient LAN selection changed saved server bindings")
+            if args.relay:
+                require(guest.server_events("WaBeta[QuicStreamAddress") == 2, "expected two relayed guest joins")
+                print("Verified two e4mc guest joins and distinct copied addresses", flush=True)
+            require((b"wawelAccountId" in saved.read_bytes()) == bool(args.relay),
+                    "unexpected saved server binding after rejoining")
             guest.quit()
         except Exception:
             guest.shot("failure")
@@ -1541,6 +1578,8 @@ def main():
     parser.add_argument("--server-java", type=lambda value: Path(value).resolve(strict=True),
                         help="Java executable for Paper or Velocity")
     parser.add_argument("--plugin-forms", action="store_true", help="client-side AuthMe and LimboAuth dialogs with synthetic commands")
+    parser.add_argument("--e4mc-control", action="store_true", help="compare stock e4mc with WA absent from both games")
+    parser.add_argument("--e4mc", nargs=2, metavar=("JAR", "NATIVE"), help="add a local Quiclime relay to --lan")
     parser.add_argument("--lan", action="store_true", help="exercise Open to LAN in a private loopback-only network namespace")
     parser.add_argument("--worlds", action="store_true", help="switch singleplayer owners and check separate inventories")
     parser.add_argument("--dedicated-account", action="store_true", help="exercise native two-step login, recovery and texture uploads")
@@ -1556,6 +1595,10 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
+    if args.e4mc_control and not args.e4mc:
+        parser.error("--e4mc-control needs --e4mc")
+    if args.e4mc and not args.lan:
+        parser.error("--e4mc needs --lan")
     forms = (args.lan, args.worlds, args.dedicated_account, args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
@@ -1586,8 +1629,19 @@ def main():
             require(socket.if_nameindex() == [(1, "lo")], "LAN replay requires an isolated loopback-only namespace")
             providers, _ = local_providers(issuer)
             issuer.expected_ip = None
-            with client(root, args, 1, providers, "host", None, None) as host:
-                lan(host, root, args, issuer, providers)
+            with ExitStack() as stack:
+                args.relay = None
+                if args.e4mc:
+                    from forge1201_e4mc import relay
+                    args.relay = stack.enter_context(relay(root, args, issuer))
+                if args.e4mc_control:
+                    args.launcher_root = providers[1]["apiRoot"]
+                    args.relay.release.set()
+                with client(root, args, 1, providers, "host", None, None) as host:
+                    if args.e4mc_control:
+                        args.relay.control_game(host, root, args, client)
+                    else:
+                        lan(host, root, args, issuer, providers)
         elif args.worlds:
             providers, _ = local_providers(issuer)
             with client(root, args, 1, providers, "first", None, None) as ui:

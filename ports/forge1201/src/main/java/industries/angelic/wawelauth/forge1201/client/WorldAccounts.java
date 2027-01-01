@@ -53,26 +53,26 @@ public final class WorldAccounts {
         if (available()) choice.created(world, ClientAccounts.store().manager);
     }
 
-    private static final class Host extends GameProfile {
-        final Row row;
-
-        Host(Row row) {
-            super(row.uuid, row.name);
-            this.row = row;
-        }
+    // e4mc looks up isSingleplayerOwner using the profile's exact runtime class.
+    // Keep the host's account on the server and pass an ordinary GameProfile to other mods.
+    public interface Owner {
+        void wawelauth$owner(Row row);
+        Row wawelauth$owner();
     }
 
     static Row host(Minecraft mc) {
         var server = mc.getSingleplayerServer();
-        return server != null && server.getSingleplayerProfile() instanceof Host host ? host.row : null;
+        return server == null ? null : ((Owner) server).wawelauth$owner();
     }
 
     @SubscribeEvent
     public static void starting(ServerAboutToStartEvent event) {
         if (!(event.getServer() instanceof IntegratedServer server) || ClientAccounts.unavailable()) return;
         var row = new WorldChoice(server.getWorldPath(LevelResource.ROOT).toFile()).current(ClientAccounts.store().manager);
-        if (row != null && row.uuid != null && row.name != null && row.name.matches("[A-Za-z0-9_]{1,16}"))
-            server.setSingleplayerProfile(new Host(row));
+        if (row != null && row.uuid != null && row.name != null && row.name.matches("[A-Za-z0-9_]{1,16}")) {
+            server.setSingleplayerProfile(new GameProfile(row.uuid, row.name));
+            ((Owner) server).wawelauth$owner(row);
+        }
     }
 
     public static boolean prepareLan(IntegratedServer server) {
@@ -81,7 +81,7 @@ public final class WorldAccounts {
         try {
             var world = server.getWorldPath(LevelResource.ROOT).toFile();
             var accepted = LanProviders.accepted(world, store.registry);
-            var owner = server.getSingleplayerProfile() instanceof Host host ? host.row : null;
+            var owner = ((Owner) server).wawelauth$owner();
             String session = owner == null || BuiltinProviders.isMojangProvider(owner.provider) ? null
                 : ClientAccounts.providers().stream().filter(p -> p.name().equals(owner.provider))
                     .map(p -> p.issuer()).findFirst().orElse(null);

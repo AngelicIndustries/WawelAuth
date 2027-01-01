@@ -69,7 +69,7 @@ In **Select World**, click the face at the right of a world to choose a saved ac
 
 Choose **LAN Access** in a saved world's picker or **Open to LAN** before starting the LAN world. Default providers start enabled. Custom providers and unverified offline guests require explicit opt-in. Keep `wawelauth/lan-names.json` with the save. It records guest ownership separately from the host. Guests can select a discovered world and use **Wawel Auth** to choose an account for one join.
 
-While sharing, open **Pause → Manage LAN**. Provider and game mode changes apply to the next join. **Allow Cheats** changes permissions for everyone immediately. **Stop LAN World** disconnects guests and restores the previous cheats setting. The host stays in the world and can open it again on the same port.
+While sharing, open **Pause → Manage LAN**. Provider and game mode changes apply to the next join. **Allow Cheats** changes permissions for everyone immediately. **Stop LAN World** disconnects guests and restores the previous cheats setting. The host stays in the world and can open it again on the same port. With e4mc installed, **Manage LAN** also lets you copy the current relay address and respects hidden domains. Stopping LAN closes the relay.
 
 Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Select a configured WA provider to register or manage a hosted account.
 
@@ -179,6 +179,8 @@ ip link set lo up multicast on
 ip addr add 192.0.2.1/32 dev lo
 ip route add 224.0.0.0/4 dev lo src 192.0.2.1
 ```
+
+For a private e4mc replay, add `--e4mc JAR NATIVE` to `--lan` in the same namespace. Supply the Forge 5.5.4 or 6.2.3 e4mc release and `libnetty_quiche_linux_x86_64_74.so` from e4mc’s native distribution. This requires Python 3.11+, `aioquic` and `xclip`. The fixture checks both files, supplies a local broker and QUIC relay, and installs e4mc only on the host. Add `--e4mc-control` to omit WA from both clients and compare direct and relayed disconnects.
 
 Pass `--dedicated-account` for the full Local Auth replay. It uses the manager to enroll a synthetic account, sign in with a fresh authenticator code and a recovery code, turn off two-step verification, and upload a skin and cape. It checks the manager preview, F5 and Tab. This replay needs xclip and native image dialogs. It uses McHarness’s private display for clipboard operations and skips screenshots during two-step verification.
 

@@ -3,6 +3,8 @@ package industries.angelic.wawelauth.forge1201.client;
 import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 import static net.minecraft.client.resources.language.I18n.get;
 
+import java.util.Objects;
+
 import industries.angelic.wawelauth.forge1201.LoginDirectory;
 import industries.angelic.wawelauth.forge1201.WawelForge;
 import net.minecraft.client.gui.GuiGraphics;
@@ -25,6 +27,9 @@ public final class ManageLanScreen extends AccountPopup {
     private GameType mode;
     private boolean cheats;
     private boolean stopping;
+    private E4mcRelay.Address relay;
+    private Button copy;
+    private int copiedTicks;
 
     private ManageLanScreen(PauseScreen parent, IntegratedServer server) {
         super(parent, get(KEY + "manage_title"));
@@ -51,9 +56,20 @@ public final class ManageLanScreen extends AccountPopup {
     }
 
     @Override protected void init() {
-        frame(152);
+        copiedTicks = 0;
+        relay = E4mcRelay.address();
+        frame(relay == null ? 152 : 176);
+        if (relay != null) {
+            int width = Math.min(inner - 80, font.width(get(KEY + "copy_e4mc")) + 14);
+            copy = button(left + inner - width, top + 27, width, get(KEY + "copy_e4mc"), false, () -> {
+                if (!current() || !relay.equals(E4mcRelay.address())) return;
+                minecraft.keyboardHandler.setClipboard(relay.domain());
+                copy.setMessage(Component.translatable(KEY + "copied"));
+                copiedTicks = 30;
+            });
+        }
         int half = (inner - FORM_GAP) / 2;
-        button(left, top + 46, inner, get("selectWorld.gameMode") + " " + mode.getShortDisplayName().getString(),
+        button(left, bottom - 106, inner, get("selectWorld.gameMode") + " " + mode.getShortDisplayName().getString(),
             false, () -> {
                 var next = switch (mode) {
                     case SURVIVAL -> GameType.SPECTATOR;
@@ -67,9 +83,9 @@ public final class ManageLanScreen extends AccountPopup {
                 });
                 rebuildWidgets();
             });
-        button(left, top + 70, inner, get(LanAccessScreen.KEY + "button"), false, () ->
+        button(left, bottom - 82, inner, get(LanAccessScreen.KEY + "button"), false, () ->
             minecraft.setScreen(new LanAccessScreen(this, server.getWorldPath(LevelResource.ROOT).toFile(), directory)));
-        button(left, top + 108, inner, get("selectWorld.allowCommands") + " " + get(cheats ? "options.on" : "options.off"),
+        button(left, bottom - 44, inner, get("selectWorld.allowCommands") + " " + get(cheats ? "options.on" : "options.off"),
             cheats, () -> {
                 boolean next = !cheats;
                 cheats = next;
@@ -80,6 +96,12 @@ public final class ManageLanScreen extends AccountPopup {
             });
         button(left, bottom - CONTROL_HEIGHT, half, "§c" + get(KEY + "stop"), false, this::stop);
         button(left + half + FORM_GAP, bottom - CONTROL_HEIGHT, half, get("gui.done"), true, this::onClose);
+    }
+
+    @Override public void tick() {
+        if (stopping) return;
+        if (!Objects.equals(relay, E4mcRelay.address())) rebuildWidgets();
+        if (copiedTicks > 0 && --copiedTicks == 0) copy.setMessage(Component.translatable(KEY + "copy_e4mc"));
     }
 
     private void stop() {
@@ -101,7 +123,11 @@ public final class ManageLanScreen extends AccountPopup {
 
     @Override protected void content(GuiGraphics g) {
         g.drawString(font, get(KEY + "port", server.getPort()), left, top + 14, TEXT_SECONDARY);
-        g.drawString(font, get(KEY + "new_players"), left, top + 33, TEXT_SECONDARY);
-        g.drawString(font, get(KEY + "everyone"), left, top + 96, TEXT_SECONDARY);
+        if (relay != null) {
+            String label = relay.hidden() ? get("text.e4mc_minecraft.hiddenDomain") : relay.domain();
+            small(g, get(KEY + "e4mc", label), left, top + 33, copy.getX() - left - FORM_GAP, TEXT_SECONDARY);
+        }
+        g.drawString(font, get(KEY + "new_players"), left, bottom - 119, TEXT_SECONDARY);
+        g.drawString(font, get(KEY + "everyone"), left, bottom - 56, TEXT_SECONDARY);
     }
 }

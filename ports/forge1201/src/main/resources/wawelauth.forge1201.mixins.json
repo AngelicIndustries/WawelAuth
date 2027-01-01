@@ -6,6 +6,6 @@
   "mixins": ["ProviderVerification", "NameAdmission", "ProviderDiscovery"],
   "server": ["GamePort"],
   "client": ["ServerAccount", "JoinRoute", "ClientHello", "ClientLogin", "ConfirmLauncher", "PlayingAccount", "ProviderSkins", "SkinProcessor", "ProxyVanillaFilter",
-    "WorldCreation", "WorldEntry", "WorldHostData", "LanPublish", "LanListener", "LanBeacon"],
+    "WorldCreation", "WorldEntry", "WorldHostData", "LanPublish", "LanListener", "LanBeacon", "E4mcDomain", "E4mcStartup"],
   "injectors": { "defaultRequire": 1 }
 }
