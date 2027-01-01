@@ -42,7 +42,7 @@ public class AccountStoreTest {
             Assert.assertTrue(
                 providers.stream()
                     .anyMatch(p -> ProviderEndpoint.MOJANG_SESSION.equals(p.issuer())));
-            var picker = AccountSelection.picker(other, Target.SERVER, -1, providers);
+            var picker = AccountSelection.allAccounts(other.manager, Target.SERVER, -1);
             Assert.assertEquals(1, picker.rows.size());
             var selection = AccountSelection.choose(other, picker, picker.rows.get(0), -1, false);
             Assert.assertEquals(uuid, selection.profile);
@@ -56,7 +56,7 @@ public class AccountStoreTest {
             Assert.assertNotNull(
                 AccountSelection
                     .restore(other, id, "server", "server", uuid.toString(), selection.issuer(), selection.auth()));
-            var next = AccountSelection.picker(other, Target.SERVER, id, providers);
+            var next = AccountSelection.allAccounts(other.manager, Target.SERVER, id);
             first.accounts.delete(id);
             Assert.assertNull(AccountSelection.choose(other, next, next.rows.get(0), id, false));
             Assert.assertNull(AccountSelection.resolve(other, id));
@@ -94,9 +94,6 @@ public class AccountStoreTest {
                         .toString(),
                     ProviderEndpoint.MOJANG_SESSION,
                     choice.auth()));
-            Assert.assertTrue(
-                AccountSelection.picker(store, Target.JOIN, -1, TrustedProvider.configured(store.registry)).rows
-                    .isEmpty());
             Assert.assertThrows(java.io.IOException.class, () -> choice.join(store, "test"));
             row = store.manager.getAccount(id);
             row.setProfileUuid(UUID.randomUUID());

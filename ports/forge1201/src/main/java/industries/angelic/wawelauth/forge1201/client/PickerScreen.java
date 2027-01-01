@@ -5,7 +5,6 @@ import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 import static net.minecraft.client.resources.language.I18n.get;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import industries.angelic.wawelauth.client.picker.AccountPicker;
@@ -14,16 +13,14 @@ import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.multiplayer.resolver.ServerNameResolver;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
-import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
+import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.LauncherProvider;
 import industries.angelic.wawelauth.wawelclient.LocalProviderTrust;
-import industries.angelic.wawelauth.wawelclient.TrustedProvider;
-import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
 import net.minecraft.Util;
 import industries.angelic.wawelauth.client.gui.PickerPopup;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
-import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 
@@ -33,10 +30,10 @@ public final class PickerScreen extends AccountPickerScreen {
     private final String originalAddress;
     private final AccountPicker.Target target;
     private ChatPolicy chat = ChatPolicy.UNKNOWN;
-    private List<TrustedProvider> providers = List.of();
     private LocalProviderTrust local;
-    private String status = "Checking server providers...";
-    private boolean started, localShortcut, unadvertised;
+    private ServerCapabilities capabilities;
+    private String bound;
+    private boolean started, localShortcut;
     private int queryId;
     private String storageError;
     private AccountPicker picker;
@@ -49,44 +46,24 @@ public final class PickerScreen extends AccountPickerScreen {
         this.target = AccountPicker.Target.JOIN;
     }
 
-    PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server, boolean localShortcut) {
+    PickerScreen(JoinMultiplayerScreen parent, ServerData server, boolean localShortcut) {
         super(parent, Component.translatable("wawelauth.gui.server_picker.heading"));
         this.localShortcut = localShortcut;
         this.originalAddress = server.ip;
         this.target = AccountPicker.Target.SERVER;
         this.server = server;
-        this.join = () -> {
-            // Keep the multiplayer screen's normal join path, including other mods' prompts.
-            if (list.getSelected() instanceof ServerSelectionList.OnlineServerEntry entry
-                && entry.getServerData() == server) parent.joinSelectedServer();
-            else onClose();
-        };
+        this.join = null;
     }
 
-    private record Result(List<TrustedProvider> providers, String message, ChatPolicy chat, LocalProviderTrust local, boolean unadvertised) {
-        Result(String error) {
-            this(List.of(), error, ChatPolicy.UNKNOWN, null, false);
-        }
-    }
+    private record Result(ServerCapabilities capabilities, ChatPolicy chat, LocalProviderTrust local) {}
 
     private static Result query(String address, ProviderProxySettings route) {
         try {
             var discovery = Discovery.query(address, route);
-            var capabilities = discovery.providers();
-            if (!capabilities.isWawelAuthAdvertised()) {
-                return new Result(List.of(), "No Wawel Auth announcement", discovery.chat(), null, true);
-            }
-            var local = LocalProviderTrust.inspect(ClientAccounts.store(), capabilities);
-            var accepted = ClientAccounts.providers().stream().filter(p -> {
-                if (local != null && local.root.equals(p.apiRoot())) {
-                    return local.known != null && local.known.name().equals(p.name());
-                }
-                return p.acceptedBy(capabilities);
-            }).toList();
-            return new Result(accepted, accepted.isEmpty() && local == null ? "No matching trusted provider"
-                : "Choose an account or sign in.", discovery.chat(), local, false);
+            return new Result(discovery.providers(), discovery.chat(),
+                LocalProviderTrust.inspect(ClientAccounts.store(), discovery.providers()));
         } catch (IOException | RuntimeException e) {
-            return new Result("Could not read server providers");
+            return new Result(null, ChatPolicy.UNKNOWN, null);
         }
     }
 
@@ -95,19 +72,15 @@ public final class PickerScreen extends AccountPickerScreen {
         if (!started) {
             started = true;
             int request = ++queryId;
-            providers = List.of();
-            unadvertised = false;
+            capabilities = null;
             chat = ChatPolicy.UNKNOWN;
             local = null;
-            status = "Checking server providers...";
             String address = server.ip;
             var route = ServerProxy.settings(server);
             CompletableFuture.supplyAsync(() -> query(address, route), Util.ioPool()).thenAcceptAsync(result -> {
                 if (request != queryId || minecraft.screen != this || !address.equals(server.ip)) return;
                 local = result.local();
-                providers = result.providers();
-                unadvertised = result.unadvertised();
-                status = result.message();
+                capabilities = result.capabilities();
                 chat = result.chat();
                 rebuildWidgets();
                 if (localShortcut) {
@@ -118,14 +91,11 @@ public final class PickerScreen extends AccountPickerScreen {
         }
         var selected = ClientAccounts.selected(server);
         long id = ClientAccounts.bindingId(server);
-        // A plain server supplies no provider filter. Keep provider sign-in shortcuts announcement-only.
-        picker = unadvertised && !ClientAccounts.unavailable()
-            ? AccountSelection.allAccounts(ClientAccounts.store().manager, target, id)
-            : AccountSelection.picker(ClientAccounts.store(), target, id, providers);
+        var store = ClientAccounts.store();
+        picker = AccountSelection.allAccounts(store == null ? null : store.manager, target, id);
         var popup = new PickerPopup(picker, server.name, this::back,
             ClientAccounts.unavailable() ? null : () -> {
-                started = false;
-                storageError = null;
+                leavingPicker();
                 minecraft.setScreen(new ManagerScreen(this, selected));
             }, row -> choose(row, false), this::manage);
         var user = minecraft.getUser();
@@ -133,32 +103,39 @@ public final class PickerScreen extends AccountPickerScreen {
             : LauncherProvider.forDisplay(ClientAccounts.store().registry.listProviders(), LauncherProvider.overrideHost());
         popup.launcher(AccountPicker.Row.launcher(user.getName(), user.getProfileId(), owner));
         updateFooter(popup, selected != null);
-        if (target == AccountPicker.Target.SERVER) popup.join(join);
         if (!server.isLan() && parent instanceof JoinMultiplayerScreen) {
             popup.dialog("wawelauth.gui.server_picker.server_proxy", this::proxy);
             popup.assistance(() -> "wawelauth.gui.server_login." + PluginControls.mode(server).id, this::cyclePlugin);
         }
-        String localName = local == null || local.known == null ? null : local.known.name();
-        if (local != null) popup.local(localName, true, this::openLocal);
-        for (var provider : providers) {
-            if (provider.name().equals(localName) || BuiltinProviders.isMojangProvider(provider.name())) continue;
-            var oauth = ProviderOAuthClients.resolve(provider.name());
-            if (oauth != null && !oauth.matchesRoot(provider.apiRoot())) continue;
-            popup.signIn("Sign in to " + provider.name() + "...",
-                () -> ClientAccounts.openLogin(this, provider, "", this::loginFinished));
+        if (local != null) {
+            String name = local.known == null ? null : local.known.name();
+            var actions = AccountActionPolicy.forServer(capabilities, name == null ? null : store.registry.getProvider(name));
+            popup.local(name, !local.conflict, this::openLocal);
+            popup.credentials(() -> openLocal(LocalAuthScreen.Action.LOGIN),
+                actions.canRegister() ? () -> openLocal(LocalAuthScreen.Action.REGISTER) : null);
         }
         return popup;
     }
 
-    @Override protected void manage(AccountPicker.Row row) {
+    private void leavingPicker() {
         started = false;
+        queryId++;
         storageError = null;
+        bound = null;
+    }
+
+    @Override protected void manage(AccountPicker.Row row) {
+        leavingPicker();
         super.manage(row);
     }
 
     private void openLocal() {
-        started = false;
-        minecraft.setScreen(new LocalAuthScreen(this, server, local));
+        openLocal(LocalAuthScreen.Action.REVIEW);
+    }
+
+    private void openLocal(LocalAuthScreen.Action action) {
+        leavingPicker();
+        minecraft.setScreen(new LocalAuthScreen(this, server, local, action));
     }
 
     private void cyclePlugin() {
@@ -177,8 +154,7 @@ public final class PickerScreen extends AccountPickerScreen {
                 ((ServerProxy.Entry) server).wawelauth$route(new ServerProxy(original, settings));
                 ((JoinMultiplayerScreen) parent).getServers().save();
             });
-        started = false;
-        queryId++;
+        leavingPicker();
         minecraft.setScreen(new ProxyScreen(this, target));
     }
 
@@ -191,9 +167,9 @@ public final class PickerScreen extends AccountPickerScreen {
             popup.status("Saved account unavailable. Choose again.", WARNING, null);
             return;
         }
-        var notice = providers.isEmpty() && !lacksChatKey ? ChatPolicy.Notice.NONE : chat.notice(lacksChatKey);
+        var notice = chat.notice(lacksChatKey);
         if (notice == ChatPolicy.Notice.NONE) {
-            popup.status(status, TEXT_SECONDARY, null);
+            popup.status(bound, 0xFF55FF55, null);
             return;
         }
         boolean missing = notice == ChatPolicy.Notice.MISSING_KEY;
@@ -228,6 +204,11 @@ public final class PickerScreen extends AccountPickerScreen {
             picker.resumeJoin(live, ClientAccounts.bindingId(server), this::reloadChanged, join);
             return;
         }
+        if (!login) {
+            back();
+            return;
+        }
+        bound = get("wawelauth.gui.server_picker.status.bound", row.name);
         refreshPicker();
     }
 

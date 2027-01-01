@@ -9,22 +9,20 @@ public final class PickerList {
     private final List<AccountPicker.Row> rows;
     private final AccountPicker.Row launcherAccount;
     private final int offset;
-    private final int signIns;
     private int first;
     private int focus;
     private int capacity = 1;
 
     public PickerList(AccountPicker picker) {
-        this(picker, picker.target.isWorld(), 0, null);
+        this(picker, picker.target.isWorld(), null);
     }
 
-    public PickerList(AccountPicker picker, boolean automatic, int signIns, AccountPicker.Row launcher) {
+    public PickerList(AccountPicker picker, boolean automatic, AccountPicker.Row launcher) {
         // Preserve the original row objects for selection validation and the edit action.
         rows = new ArrayList<>(picker.rows);
         launcherAccount = matchingAccount(launcher);
         if (launcherAccount != null) rows.remove(launcherAccount);
         offset = automatic ? 1 : 0;
-        this.signIns = signIns;
         focus = size() == 0 ? -1 : 0;
         for (int i = 0; i < rows.size(); i++) {
             if (rows.get(i).id == picker.selectedId) {
@@ -43,7 +41,7 @@ public final class PickerList {
     }
 
     public int size() {
-        return offset + rows.size() + signIns;
+        return offset + rows.size();
     }
 
     public int first() {
@@ -54,16 +52,10 @@ public final class PickerList {
         return focus;
     }
 
-    /** Non-negative only for a provider sign-in action. */
-    public int signInIndex(int index) {
-        return index - offset - rows.size();
-    }
-
     /** The editable saved account, if any. Activating the leading row still chooses the launcher. */
     public AccountPicker.Row row(int index) {
         if (index < 0 || index >= size()) throw new IndexOutOfBoundsException();
         if (index < offset) return launcherAccount;
-        if (signInIndex(index) >= 0) return null;
         return rows.get(index - offset);
     }
 

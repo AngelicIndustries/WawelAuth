@@ -21,6 +21,9 @@ import net.minecraft.util.FormattedCharSequence;
 
 final class LocalAuthScreen extends AccountPopup {
     private static final String KEY = "wawelauth.gui.local_auth.";
+    enum Action { REVIEW, LOGIN, REGISTER }
+
+    private final Action action;
     private final PickerScreen picker;
     private final ServerData server;
     private final String address;
@@ -31,8 +34,9 @@ final class LocalAuthScreen extends AccountPopup {
     private boolean checking, failed, fits;
     private long copiedUntil;
 
-    LocalAuthScreen(PickerScreen picker, ServerData server, LocalProviderTrust offer) {
+    LocalAuthScreen(PickerScreen picker, ServerData server, LocalProviderTrust offer, Action action) {
         super(picker, get(KEY + "title", server.ip));
+        this.action = action;
         this.picker = picker;
         this.server = server;
         this.address = server.ip;
@@ -58,12 +62,16 @@ final class LocalAuthScreen extends AccountPopup {
                 true, this::verify).active = !checking;
             return;
         }
-        if (register) button(left + w + FORM_GAP, y, w, get(COMMON + "register"), false, () ->
-            minecraft.setScreen(new RegistrationScreen(picker, target, actions, this::current, picker::loginFinished)));
-        button(left + inner - w, y, w, get(COMMON + "login"), true, () -> {
-            if (current()) ClientAccounts.openLogin(picker, target, "", picker::loginFinished);
-            else onClose();
-        });
+        if (register) button(left + w + FORM_GAP, y, w, get(COMMON + "register"), false, () -> open(Action.REGISTER));
+        button(left + inner - w, y, w, get(COMMON + "login"), true, () -> open(Action.LOGIN));
+    }
+
+    private void open(Action intent) {
+        if (!current()) onClose();
+        else if (intent == Action.REGISTER) {
+            if (actions.canRegister())
+                minecraft.setScreen(new RegistrationScreen(picker, target, actions, this::current, picker::loginFinished));
+        } else if (intent == Action.LOGIN) ClientAccounts.openLogin(picker, target, "", picker::loginFinished);
     }
 
     private boolean current() {
@@ -93,7 +101,8 @@ final class LocalAuthScreen extends AccountPopup {
                     failed = true;
                 }
             }
-            rebuildWidgets();
+            if (!failed && (action == Action.LOGIN || action == Action.REGISTER && actions.canRegister())) open(action);
+            else rebuildWidgets();
         }, minecraft);
         if (offer.known == null) rebuildWidgets();
     }

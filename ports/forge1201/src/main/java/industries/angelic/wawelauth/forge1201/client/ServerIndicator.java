@@ -132,7 +132,7 @@ public final class ServerIndicator {
         for (var child : screen.children()) {
             if (child instanceof ServerSelectionList list) {
                 list.setSelected(entry);
-                mc.setScreen(new PickerScreen(screen, list, server, Screen.hasShiftDown()));
+                mc.setScreen(new PickerScreen(screen, server, Screen.hasShiftDown()));
                 return true;
             }
         }

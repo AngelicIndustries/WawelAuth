@@ -61,9 +61,9 @@ The first admitted player keeps the name. Another player with that name gets `_2
 
 ## Forge 1.20.1 client prototype
 
-Install the same remapped jar on the client. In **Multiplayer**, hover over the castle to see the accepted providers. Hold Shift for details. Click the castle to change the server account. Shift-click the castle to review Local Auth, or Shift-click the face to clear the saved account. Pick an existing WA account or sign in. Click the icon beside an account or press Shift+Enter to manage it. The server announcement filters the online providers already configured in WA.
+Install the same remapped jar on the client. In **Multiplayer**, hover over the castle to see the accepted providers. Hold Shift for details. Click the castle to change the server account. Shift-click the castle to review Local Auth, or Shift-click the face to clear the saved account. Select a row to save the choice and return to Multiplayer. To add an account, open **Manage Accounts**, sign in and return to the picker. Click the icon beside an account or press Shift+Enter to manage it.
 
-On servers without a WA announcement the picker shows your saved accounts, including offline profiles. Choose an offline profile only on a server that uses vanilla offline identities. WA checks the returned name and UUID and refuses an online sign-in request for that choice.
+Both versions show Launcher and all saved accounts, including offline profiles. Choose an offline profile only on a server that uses vanilla offline identities. WA checks the returned name and UUID and refuses an online sign-in request for that choice.
 
 For AuthMe or LimboAuth, join with your usual Minecraft identity. **Plugin login forms** in the picker defaults to **Automatic**. A recognized server prompt opens the form. Pause to reopen it or use the plugin controls. The server can log commands, so use a unique password. WA saves the preference per server and sends commands only on confirmation.
 
@@ -237,7 +237,7 @@ Use `--restart` to check both identities across launches. Pick each account, joi
 Use the dedicated server command above with `tests/harness/forge1201_live.py` and add `--game` pointing to a **new, nonexistent** game directory in a Forge 47.4.29 instance. Start the game from the launcher once the server prints its address. The fixture exposes only loopback listeners and also contacts Microsoft's session server for launcher joins. It uses secure chat and vanilla's default IP forwarding setting.
 
 1. Join the saved server with a Microsoft launcher profile, choose **Launcher** if prompted and send `wa-before`.
-2. Disconnect. In the WA picker, choose **Sign in to Second**. The disposable test identity is `WaBeta` with the fixture password `synthetic`. Join and check for an orange skin and blue cape.
+2. Disconnect. Click the castle, open **Manage Accounts**, choose **Second** and click **Login**. The disposable test identity is `WaBeta` with the fixture password `synthetic`. Return to the picker, select **WaBeta**, join and check for an orange skin and blue cape.
 3. Disconnect, select **Launcher**, join again and send `wa-after`.
 
 The fixture checks the two trusted chat broadcasts, intervening provider join and issuer ownership. It exits on success or after `--minutes` (default 30). It removes the world and its temporary provider settings. The launcher instance remains local.

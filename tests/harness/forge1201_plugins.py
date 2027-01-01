@@ -94,7 +94,7 @@ def replay(ui):
     form = PluginWindow(ui)
     bounds, popup, enter, accept, pause = form.bounds, form.popup, form.enter, form.accept, form.pause
     ui.castle()
-    ui.picker_ready(0, 0)
+    ui.picker_ready(0)
     ui.shot("plugin-setting")
     for mode in (b"off", b"authme", b"limboauth", None):
         ui.pick_action(2)
@@ -102,7 +102,7 @@ def replay(ui):
         require((b"wawelPluginForms" in saved) == (mode is not None) and (mode is None or mode in saved),
                 "unexpected plugin setting")
     ui.x("key", "Escape")
-    ui.join_prompt(0, 0)
+    ui.join_prompt(0)
     ui.shot("choose-launcher")
     ui.pick_row(0)
     joined(1)
@@ -191,7 +191,7 @@ def replay(ui):
     wait(lambda: read(ui.log).count("WAStartup left the game") == 3, "logout disconnect", ui.server, 6)
     time.sleep(.8)
     ui.castle()
-    ui.picker_ready(0, 0)
+    ui.picker_ready(0)
     ui.pick_action(2)  # Automatic -> Disabled
     ui.x("key", "Escape")
     ui.x("key", "Escape")
@@ -217,16 +217,15 @@ def replay(ui):
     time.sleep(.6)
     ui.x("key", "Escape")
     ui.castle()
-    ui.picker_ready(1, 0)
+    ui.picker_ready(1)
     ui.pick_row(1)
-    ui.x("key", "Escape")
     saved = game / "servers.dat"
     require(b"wawelAccountId" in saved.read_bytes() and b"wawelLauncher" not in saved.read_bytes(),
             "offline account did not replace Launcher")
     ui.x("mousemove", "--window", ui.window, "676", "108", "keydown", "Shift_L")
     ui.x("click", "1", "keyup", "Shift_L")
     wait(lambda: b"wawelAccountId" not in saved.read_bytes(), "clear offline account", ui.runner, 6)
-    ui.join_prompt(1, 0)
+    ui.join_prompt(1)
     ui.shot("choose-offline")
     ui.pick_row(1)
     wait(lambda: ui.server_events("WorldTest joined the game") == 1, "offline profile", ui.runner, 15)

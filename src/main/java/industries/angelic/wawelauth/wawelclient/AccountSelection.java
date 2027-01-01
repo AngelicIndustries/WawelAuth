@@ -101,21 +101,6 @@ public final class AccountSelection {
         return new AccountPicker(target, selected, rows);
     }
 
-    public static AccountPicker picker(AccountStore store, AccountPicker.Target target, long selected,
-        List<TrustedProvider> accepted) {
-        List<AccountPicker.Row> rows = new ArrayList<>();
-        if (store != null) for (ClientAccount account : store.manager.listAccounts()) {
-            if (account.getProfileUuid() == null || account.getProfileName() == null) continue;
-            if (account.getId() != selected && accepted.stream()
-                .noneMatch(
-                    p -> p.name()
-                        .equals(account.getProviderName())))
-                continue;
-            rows.add(row(account, store.manager.getAccountStatus(account.getId())));
-        }
-        return new AccountPicker(target, selected, rows);
-    }
-
     public static AccountSelection choose(AccountStore store, AccountPicker picker, AccountPicker.Row selected,
         long current, boolean fromLogin) {
         ClientAccount account = store.manager.getAccount(selected.id);

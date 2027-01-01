@@ -366,26 +366,32 @@ class Window:
     def castle(self):
         self.click(728, 108)
 
-    def picker(self, accounts):
+    def picker(self, accounts, *, external=False):
         self.castle()
-        self.picker_ready(accounts)
+        self.picker_ready(accounts, external=external)
 
-    def join_prompt(self, accounts, providers=2):
+    def join_prompt(self, accounts):
         self.click(480, 100)
-        self.click(271, 450)
-        self.picker_ready(accounts, providers)
+        self.join_selected()
+        self.picker_ready(accounts, pending=True)
 
-    def picker_ready(self, accounts, providers=2, *, lan=False, local=False, world=False, saved=False):
-        # Physical pixels at scale 2. Header, list and footer always share the same border.
-        self.account_count, self.signins, self.lan_row = accounts, providers, lan
-        actions = (1 + saved) if world else (2 if lan else 4) + local
-        rows = 1 + accounts + (0 if world else providers)
-        height = (32 if world else 56) + rows * 16 + actions * 21 - 3
+    def join_selected(self):
+        self.click(271, 450)
+
+    def picker_ready(self, accounts, *, lan=False, local=False, world=False, saved=False,
+                     pending=False, external=False, bound=False):
+        # Physical pixels at scale 2. Only saved profiles and Launcher occupy list rows.
+        self.account_count, self.lan_row, self.pending = accounts, lan, pending
+        self.external = external
+        actions = (1 + saved) if world else (1 if lan else 3) + pending + 2 * local
+        rows = 1 + accounts
+        status = not world and (bound or self.args.ncr_server or (external and self.args.chat == "required"))
+        height = (32 if world else 56 if status else 42) + rows * 16 + actions * 21 - 3
         top = (270 - height) // 2 * 2
         self.popup(top, 286)
         self.row_top = top + (44 if world else 64)
         self.status_y = self.row_top + rows * 32 + 12
-        self.action_top = self.row_top + rows * 32 + (8 if world else 36)
+        self.action_top = self.row_top + rows * 32 + (36 if status else 8)
         self.last_action = actions - 1
 
     def pick_row(self, index):
@@ -394,11 +400,8 @@ class Window:
     def pick_action(self, index, x=440):
         self.click(x, self.action_top + index * 42 + 18)
 
-    def pick_join(self):
-        self.pick_action(self.last_action, 580)
-
     def footer(self, launcher=False):
-        if not self.args.chat:
+        if not self.args.ncr_server and (launcher or self.args.chat != "required"):
             return
         # The server announcement and the selected account determine the picker hint.
         warning = not launcher and self.args.chat == "required"
@@ -419,23 +422,44 @@ class Window:
             self.shot("chat-policy")
             self.x("mousemove", "--window", self.window, "820", "185")
 
-    def login(self, name, provider, *, pending=False):
-        self.pick_row(1 + self.account_count + provider)
+    def manager_login(self, name, provider, *, stay=False, merged=False):
+        # Fixture providers sort between Ely.by and LittleSkin, and after Offline.
+        self.pick_action(0)
+        self.click(240, (106, 218)[provider])
+        self.click(384, 482)
         self.login_form()
-        self.x("type", "--delay", "40", name)
+        self.type_input(name)
         self.x("key", "Tab")
         if name == "WaAlpha":
-            self.x("type", "rejected")
+            self.type_input("rejected")
             self.x("key", "Return")
             time.sleep(0.5)
             self.shot("rejected")
-        self.x("type", "--delay", "40", "synthetic")
+        self.type_input("synthetic")
         self.x("key", "Return")
-        if pending:
+        db = self.client_log.parents[1] / "config/wawelauth/client/accounts.db"
+        if self.args.accounts:
+            db = self.client_log.parents[5] / "data/wawelauth/accounts.db"
+
+        def saved():
+            if not db.is_file():
+                return False
+            with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+                return conn.execute("SELECT 1 FROM accounts WHERE profile_name=?", (name,)).fetchone()
+
+        wait(saved, "manager saved " + name, self.runner, 10)
+        if stay:
             return
-        self.picker_ready(self.account_count + 1, self.signins, lan=self.lan_row)
-        self.footer()
-        self.shot("selected-" + name)
+        self.click(780, 482)
+        self.picker_ready(self.account_count + (not merged), lan=self.lan_row, pending=self.pending,
+                          external=self.external)
+        self.shot("saved-" + name)
+
+    def login(self, name, provider):
+        self.manager_login(name, provider)
+        self.pick_row(self.account_count)
+        if not self.pending:
+            self.join_selected()
 
     def server_events(self, text):
         log = read(self.log)
@@ -607,7 +631,7 @@ def dedicated_account(ui):
         ui.shot("dedicated-" + name)
         print("Verified native", name, "upload and manager preview", flush=True)
     ui.x("key", "Escape")
-    ui.picker_ready(1, 0, local=True)
+    ui.picker_ready(1, local=True)
 
 
 def reopen_lan(host, port, count):
@@ -638,7 +662,7 @@ def manage_lan(host, guest, port, providers):
         guest.click(271, 450)
         # Discovered worlds prompt on each join. A saved relay remembers the first choice.
         if not relay or index == 1:
-            guest.picker_ready(1, 1, lan=not relay)
+            guest.picker_ready(1, lan=not relay, pending=True)
             guest.pick_row(1)
         guest.joined(index, "WaBeta", index + 1, "second")
 
@@ -776,9 +800,9 @@ def lan(host, root, args, issuer, providers):
         try:
             guest.click(480, 242)  # Discovered LAN row below the saved server and scanning label
             guest.click(271, 450)
-            guest.picker_ready(0, 1, lan=True)
+            guest.picker_ready(0, lan=True, pending=True)
             guest.shot("lan-picker")
-            guest.login("WaBeta", 0, pending=True)
+            guest.login("WaBeta", 1)
             guest.joined(0, "WaBeta", 1, "second")
             guest.tab(0, ["first", "second"])
             host.tab(0, ["first", "second"])
@@ -1185,12 +1209,9 @@ def manager(ui, issuer):
         return {i for i, pixel in enumerate(struct.iter_unpack("BBB", pixels)) if min(pixel) > 245}
 
     ui.picker(0)
-    # The picker now requests the face before the manager opens. Hold that first request too.
     issuer.hold_hd_skin = threading.Event()
     try:
-        ui.login("WaAlpha", 0)
-        ui.pick_action(ui.last_action, 380)
-        ui.click(928, 30)
+        ui.manager_login("WaAlpha", 0, stay=True)
         first = wait(spinner, "texture spinner", ui.runner, 3)
         ui.shot("loading")
         wait(lambda: spinner() - first, "spinner animation", ui.runner, 2)
@@ -1377,20 +1398,22 @@ def proxies(ui, port, issuer):
             require(b"wawelServerProxy" in (db.parents[3] / "servers.dat").read_bytes(), "server proxy not saved")
             ui.click(695, 438)
             ui.picker_ready(0)
-            require(endpoint.tunnels == 2, "picker did not use saved route")
-            ui.login("WaAlpha", 0)
-            ui.pick_join()
+            wait(lambda: endpoint.tunnels == 2, "picker using saved route", ui.runner, 6)
+            ui.manager_login("WaAlpha", 0)
+            wait(lambda: endpoint.tunnels == 3, "picker refresh after managing accounts", ui.runner, 6)
+            ui.pick_row(1)
+            ui.join_selected()
             ui.joined(0, "WaAlpha", 1, "first")
-            require(endpoint.tunnels == 3, "game did not use saved route")
+            require(endpoint.tunnels == 4, "game did not use saved route")
             ui.disconnect("WaAlpha", 1)
-            wait(lambda: endpoint.tunnels == 4, "server badge through saved route", ui.runner, 6)
+            wait(lambda: endpoint.tunnels == 5, "server badge through saved route", ui.runner, 6)
             ui.x("mousemove", "--window", ui.window, "728", "108")
             time.sleep(.5)
             ui.shot("proxy-castle")
             endpoint.reject = True
             ui.click(480, 100)
             ui.click(271, 450)
-            wait(lambda: endpoint.tunnels == 5, "proxy refusal", ui.runner, 6)
+            wait(lambda: endpoint.tunnels == 6, "proxy refusal", ui.runner, 6)
             time.sleep(2)
             ui.shot("proxy-refused")
             require(read(ui.log).count(" joined the game") == 1, "proxy refusal fell back to direct join")
@@ -1401,7 +1424,7 @@ def proxies(ui, port, issuer):
             worker.join()
 
 
-def drive(ui, args):
+def drive(ui, args, issuer):
     for index, (name, count) in enumerate([("WaAlpha", 1), ("WaBeta", 1), ("WaAlpha", 2)]):
         if index < 2:
             ui.x("mousemove", "--window", ui.window, "728", "108")
@@ -1409,7 +1432,10 @@ def drive(ui, args):
             ui.x("keydown", "Shift_L")
             ui.shot(f"castle-details-{index}")
             ui.x("keyup", "Shift_L")
-        ui.picker(index)
+        before = list(issuer.downloads)
+        ui.picker(index, external=index > 0)
+        if index:
+            ui.footer()
         if index == 0:
             ui.x("key", "Escape")
             ui.join_prompt(0)
@@ -1418,24 +1444,24 @@ def drive(ui, args):
             saved = (ui.client_log.parents[1] / "servers.dat").read_bytes()
             require(b"wawelAccountId" not in saved and b"wawelLauncher" not in saved, "cancel bound an identity")
             ui.join_prompt(0)
-            ui.login(name, 0, pending=True)
+            ui.login(name, 0)
         elif index == 1:
             ui.login(name, 1)
-            ui.pick_action(ui.last_action, 380)  # Done, then use vanilla Join Server.
-            ui.click(271, 450)
         else:
             ui.pick_row(0)
+            ui.picker(2)
             ui.footer(launcher=True)
             ui.shot("launcher")
             ui.pick_row(1)
-            ui.footer()
-            ui.pick_join()
+            ui.join_selected()
         route = "second" if index == 1 else "first"
         ui.joined(index, name, count, route)
         ui.tab(index, [route])
         if args.chat:
             ui.chat_check(index, name)
         ui.disconnect(name, count)
+        if index == 2:
+            require(issuer.downloads == before, "cached rejoin fetched provider metadata or textures again")
     saved = ui.client_log.parents[1] / "servers.dat"
     require(b"wawelAccountId" in saved.read_bytes(), "no binding before Shift-click")
     ui.x("mousemove", "--window", ui.window, "676", "108", "keydown", "Shift_L")
@@ -1458,9 +1484,9 @@ def launcher_hosts(ui, issuer):
             if index == 1:
                 ui.login("WaAlpha", 0)
             else:
-                ui.pick_row(0)
                 ui.shot("back-to-launcher")
-            ui.pick_join()
+                ui.pick_row(0)
+                ui.join_selected()
         name = PLAYERS[route][0]
         ui.joined(index, name, count, route)
         ui.tab(index, [route])
@@ -1472,14 +1498,8 @@ def launcher_hosts(ui, issuer):
                 "launcher account was imported")
     # Deliberately save the same profile. It must share the launcher row, even with two issuers on one host.
     ui.picker(1)
-    ui.pick_row(3)
-    ui.login_form()
-    ui.type_input("WaBeta")
-    ui.x("key", "Tab")
-    ui.type_input("synthetic")
-    ui.x("key", "Return")
-    wait(lambda: issuer.signins == 2, "explicit launcher profile sign-in", ui.runner)
-    ui.picker_ready(1)
+    ui.manager_login("WaBeta", 1, merged=True)
+    require(issuer.signins == 2, "missing explicit launcher profile sign-in")
     ui.check_color(f"16x16+296+{ui.row_top + 8}", COLORS["second"][0], "merged launcher face")
     ui.shot("merged-launcher")
     ui.x("key", "Escape")
@@ -1491,7 +1511,6 @@ def collide(first, second, server):
     for ui, name, route in clients:
         ui.picker(0)
         ui.login("WaAlpha", 0 if route == "first" else 1)
-        ui.pick_join()
         ui.joined(0, name, 1, route)
 
     # The single bedrock layer ends at y=-63. Face the other player, then show their back.
@@ -1531,7 +1550,8 @@ def collide(first, second, server):
     first.quit()
     second.picker(1)
     second.shot("remembered")
-    second.pick_join()
+    second.x("key", "Escape")
+    second.join_selected()
     second.joined(1, "WaAlpha_2", 2, "second")
     second.tab(1, ["second"])
     second.disconnect("WaAlpha_2", 2)
@@ -1568,11 +1588,14 @@ def browser_prompts(root, args):
             ui.picker(0)
             ui.shot("providers")
             for index, provider in enumerate(providers):
-                ui.pick_row(1 + index)
+                ui.pick_action(0)
+                ui.click(240, 78 + index * 28)
+                ui.click(384, 482)
                 ui.popup(142)
                 # Sample the active Copy button, never the code. No screenshots while the form is open.
                 ui.wait_for_copy(provider["name"])
                 ui.click(345, 358)
+                ui.x("key", "Escape")
                 ui.picker_ready(0)
                 print("Verified", provider["name"], "device prompt and cancellation", flush=True)
             ui.shot("cancelled")
@@ -1591,7 +1614,6 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
             if not index:
                 ui.picker(0)
                 ui.login("WaAlpha", 0)
-                ui.pick_join()
             elif index == 1:
                 ui.click(480, 100)
                 ui.click(271, 450)
@@ -1615,7 +1637,6 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
                 ui.shot("launcher")
                 saved = (game / "servers.dat").read_bytes()
                 require(b"wawelAccountId" not in saved and b"wawelLauncher" in saved, "launcher not bound")
-                ui.x("key", "Escape")
             ui.quit()
     require(not issuer.joins and read(log).count(" joined the game") == 3, "unexpected join")
     print("Verified direct rejoin, renewal, explicit launcher and shared account in second game directory", flush=True)
@@ -1730,7 +1751,7 @@ def replay(root, issuer, args):
             elif args.collisions:
                 collide(first, launch("second"), server)
             else:
-                drive(first, args)
+                drive(first, args, issuer)
     entries = json.loads((root / "world/data/wawelauth-names.json").read_text())
     expected = {(name + ("_2" if args.collisions and uid == BETA else ""), name, str(uid), p["apiRoot"] + "/sessionserver")
                 for p, (name, uid) in zip(providers, issuer.players.values())}
@@ -1740,7 +1761,9 @@ def replay(root, issuer, args):
     print("Provider requests", issuer.downloads, flush=True)
     viewers = 2 if args.collisions else 1
     for key in PLAYERS:
-        for path in ("", "skin.png", "cape.png"):
+        # The manager also reads the metadata root to discover the provider's account actions.
+        require(issuer.downloads.count((key, "")) >= viewers, f"missing provider metadata for {key}")
+        for path in ("skin.png", "cape.png"):
             require(issuer.downloads.count((key, path)) == viewers, f"texture cache or download failure {key}/{path}")
 
 

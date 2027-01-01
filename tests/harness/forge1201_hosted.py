@@ -310,7 +310,7 @@ def register_local(ui, invite=None):
     ui.login_form()
     ui.type_input(PASSWORD)
     ui.x("key", "Return")
-    ui.picker_ready(1, 0, local=True)
+    ui.picker_ready(1, local=True, bound=True)
 
 
 def dedicated_factors(ui):
@@ -409,7 +409,7 @@ def dedicated_factors(ui):
 
 def dedicated_replay(ui, refresh, account=None):
     ui.castle()
-    ui.picker_ready(0, 0, local=True)
+    ui.picker_ready(0, local=True)
     ui.pick_action(1)
     ui.popup(130)
     ui.shot("dedicated-review")
@@ -427,7 +427,8 @@ def dedicated_replay(ui, refresh, account=None):
     ui.shot("dedicated-bound")
     if account:
         account(ui)
-    ui.pick_join()
+    ui.x("key", "Escape")
+    ui.join_selected()
     if account:
         ui.joined(0, NAME, 1, "first")
         ui.tab(0, ["first"])
@@ -451,7 +452,7 @@ def local_replay(ui, server):
                                 (server.url,)).fetchall()
 
     def review():
-        ui.picker_ready(0, 0, local=True)
+        ui.picker_ready(0, local=True)
         ui.pick_action(1)
         ui.popup(130)
 
@@ -484,7 +485,7 @@ def local_replay(ui, server):
     ui.click(600, 372)
     wait(lambda: server.probes == 2, "delayed metadata", ui.runner, 6)
     ui.click(350, 372)
-    ui.picker_ready(0, 0, local=True)
+    ui.picker_ready(0, local=True)
     server.release.set()
     time.sleep(.5)
     require(not saved(), "closed review persisted a late result")
@@ -509,7 +510,19 @@ def local_replay(ui, server):
     time.sleep(.5)
     ui.shot("local-closed")
     ui.click(450, 372)  # Register is now gone. The wider Cancel button occupies its former left edge.
-    ui.picker_ready(1, 0, local=True)
+    ui.picker_ready(1, local=True)
+    # The ping still advertises registration. Both shortcuts must verify the current HTTPS policy.
+    ui.pick_action(4, 580)
+    ui.popup(130)
+    wait(lambda: server.probes > before + 1, "recheck registration on shortcut", ui.runner, 6)
+    time.sleep(.5)
+    ui.click(450, 372)
+    ui.picker_ready(1, local=True)
+    ui.pick_action(4, 380)
+    ui.login_form()
+    ui.x("key", "Escape")
+    ui.picker_ready(1, local=True)
+    require(server.events == ["register", "authenticate"], "shortcut submitted without user input")
     require(saved() == expected, "local provider duplicated or replaced")
     print("Verified provider reuse and live registration policy", flush=True)
     ui.x("key", "Escape")

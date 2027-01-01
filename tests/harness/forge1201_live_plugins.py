@@ -63,7 +63,7 @@ def join(ui, prompt):
     ui.click(480, 100)
     ui.click(271, 450)
     if b"wawelLauncher" not in (ui.client_log.parents[1] / "servers.dat").read_bytes():
-        ui.picker_ready(0, 0)
+        ui.picker_ready(0, pending=True)
         ui.pick_row(0)
     response(ui, start, prompt)
     return PluginWindow(ui)

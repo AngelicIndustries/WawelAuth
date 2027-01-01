@@ -60,13 +60,12 @@ public final class PickerPopup extends PopupView {
     private final Consumer<Row> choose, manage;
     private final Runnable back, manager;
     private final List<Action> dialogs = new ArrayList<>();
-    private final List<Action> signIns = new ArrayList<>();
     private final Scrollbar bar = new Scrollbar();
     private String automatic, localName, status, detail, resolving;
     private Row launcher;
     private boolean automaticSelected;
     private int statusColor;
-    private Runnable local, cycle, join, login, register;
+    private Runnable local, cycle, login, register;
     private Supplier<String> assistance;
     private boolean localAvailable;
     private PickerList list;
@@ -99,10 +98,6 @@ public final class PickerPopup extends PopupView {
         automaticSelected = selected;
     }
 
-    public void signIn(String label, Runnable open) {
-        signIns.add(new Action(label, open));
-    }
-
     public void status(String label, int color, String tooltip) {
         status = label == null || label.isEmpty() ? null : label;
         statusColor = color;
@@ -130,18 +125,14 @@ public final class PickerPopup extends PopupView {
         this.cycle = cycle;
     }
 
-    public void join(Runnable connect) {
-        join = connect;
-    }
-
     @Override
     protected void resize() {
-        if (list == null) list = new PickerList(picker, automatic != null, signIns.size(), launcher);
+        if (list == null) list = new PickerList(picker, automatic != null, launcher);
         int rows = 1;
         if (local != null) rows++;
         rows += dialogs.size();
         if (assistance != null) rows++;
-        if (join != null || picker.target == AccountPicker.Target.JOIN) rows++;
+        if (picker.target == AccountPicker.Target.JOIN) rows++;
         if (login != null) rows++;
         box = new StandalonePickerLayout(
             width,
@@ -187,15 +178,13 @@ public final class PickerPopup extends PopupView {
             });
             assistanceButton = controls.get(controls.size() - 1);
         }
-        if (join != null) pair(y += box.stride, tr("gui.done"), back, tr("selectServer.select"), join, false);
-        else if (picker.target == AccountPicker.Target.JOIN) action(y += box.stride, tr("gui.cancel"), back);
+        if (picker.target == AccountPicker.Target.JOIN) action(y += box.stride, tr("gui.cancel"), back);
         if (login != null) pair(
             y + box.stride,
             credentialLabel("login"),
             credential("login", login),
             credentialLabel("register"),
-            credential("register", register),
-            true);
+            credential("register", register));
     }
 
     private String credentialLabel(String key) {
@@ -215,26 +204,19 @@ public final class PickerPopup extends PopupView {
         button(box.left, y, box.width, label, run == null ? Style.DISABLED : Style.NORMAL, run);
     }
 
-    private void pair(int y, String a, Runnable first, String b, Runnable second, boolean primaryFirst) {
+    private void pair(int y, String a, Runnable first, String b, Runnable second) {
         int half = (box.width - FORM_GAP) / 2;
-        button(
-            box.left,
-            y,
-            half,
-            a,
-            first == null ? Style.DISABLED : primaryFirst ? Style.PRIMARY : Style.NORMAL,
-            first);
+        button(box.left, y, half, a, first == null ? Style.DISABLED : Style.PRIMARY, first);
         button(
             box.left + half + FORM_GAP,
             y,
             box.width - half - FORM_GAP,
             b,
-            second == null ? Style.DISABLED : primaryFirst ? Style.NORMAL : Style.PRIMARY,
+            second == null ? Style.DISABLED : Style.NORMAL,
             second);
     }
 
     private String label(int i) {
-        if (list.signInIndex(i) >= 0) return signIns.get(list.signInIndex(i)).label;
         Row row = list.row(i);
         if (i == 0 && automatic != null) return automatic;
         return (row.isLocalTo(localName) ? "§d§o" : "") + (row.name == null ? "?" : row.name);
@@ -245,8 +227,7 @@ public final class PickerPopup extends PopupView {
         Row row = list.row(index);
         if (edit) {
             if (row != null) manage.accept(row);
-        } else if (list.signInIndex(index) >= 0) signIns.get(list.signInIndex(index)).open.run();
-        else choose.accept(index == 0 && launcher != null ? null : row);
+        } else choose.accept(index == 0 && launcher != null ? null : row);
     }
 
     private final class Entry extends Control {

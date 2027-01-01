@@ -49,7 +49,6 @@ public class PickerPopupTest {
     public void launcherMergesOnlyTheSameProviderAndProfileAndKeepsItsEditAction() {
         PickerPopup view = popup(Target.SERVER, 3, 2);
         view.launcher(Row.launcher("Alex", new UUID(0, 2), "P2"));
-        view.signIn("Sign in", () -> events.add("login"));
         view.init(480, 270, () -> {});
         view.key(Key.ENTER, true);
         view.key(Key.ENTER, false);
@@ -57,7 +56,7 @@ public class PickerPopupTest {
             view.key(Key.DOWN, false);
             view.key(Key.ENTER, false);
         }
-        Assert.assertEquals("[edit 2, launcher, select 1, select 3, login]", events.toString());
+        Assert.assertEquals("[edit 2, launcher, select 1, select 3, select 3]", events.toString());
     }
 
     @Test
@@ -75,25 +74,25 @@ public class PickerPopupTest {
     }
 
     @Test
-    public void launcherAndSignInAreDistinctFromAccountActions() {
+    public void manualPickerEndsWithManageAccountsAndJoinPickerAddsOnlyCancel() {
         PickerPopup view = popup(Target.SERVER, 2, 2);
         view.automatic("Launcher", false);
-        view.signIn("Sign in", () -> events.add("login"));
-        view.join(() -> events.add("join"));
         view.init(480, 270, () -> {});
         view.key(Key.ENTER, true);
         view.key(Key.ENTER, false);
         view.key(Key.HOME, false);
         view.key(Key.ENTER, true);
         view.key(Key.ENTER, false);
-        view.key(Key.END, false);
-        view.key(Key.ENTER, true);
-        view.key(Key.ENTER, false);
-        view.key(Key.TAB, false);
-        view.key(Key.TAB, true);
         view.key(Key.TAB, true);
         view.key(Key.ENTER, false);
-        Assert.assertEquals("[edit 2, select 2, launcher, login, join]", events.toString());
+        Assert.assertEquals("[edit 2, select 2, launcher, manager]", events.toString());
+        PickerPopup pending = popup(Target.JOIN, 2, 2);
+        pending.automatic("Launcher", false);
+        pending.init(480, 270, () -> {});
+        Assert.assertEquals(view.controls.size() + 1, pending.controls.size());
+        pending.key(Key.TAB, true);
+        pending.key(Key.ENTER, false);
+        Assert.assertEquals("back", events.get(events.size() - 1));
     }
 
     @Test
