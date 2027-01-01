@@ -1330,7 +1330,17 @@ def proxies(ui, port, issuer):
 
 def drive(ui, args):
     for index, (name, count) in enumerate([("WaAlpha", 1), ("WaBeta", 1), ("WaAlpha", 2)]):
-        ui.picker(index)
+        # Saved server entry at GUI scale 2. Keep the keyboard-accessible button covered too.
+        if index < 2:
+            ui.x("mousemove", "--window", ui.window, "728", "108")
+            ui.shot(f"castle-{index}")
+            ui.x("keydown", "Shift_L")
+            ui.shot(f"castle-details-{index}")
+            ui.x("keyup", "Shift_L")
+            ui.click(728, 108)
+            ui.picker_ready(index)
+        else:
+            ui.picker(index)
         if index == 0:
             ui.login(name, 0)
             ui.pick_join()
@@ -1351,6 +1361,14 @@ def drive(ui, args):
         if args.chat:
             ui.chat_check(index, name)
         ui.disconnect(name, count)
+    saved = ui.client_log.parents[1] / "servers.dat"
+    require(b"wawelAccountId" in saved.read_bytes(), "no binding before Shift-click")
+    ui.x("mousemove", "--window", ui.window, "676", "108", "keydown", "Shift_L")
+    ui.shot("account-clear")
+    ui.x("click", "1", "keyup", "Shift_L")
+    wait(lambda: b"wawelAccountId" not in saved.read_bytes(), "Shift-click clear binding", ui.runner, 6)
+    ui.x("mousemove", "--window", ui.window, "728", "108")
+    ui.shot("castle-cleared")
     ui.quit()
 
 

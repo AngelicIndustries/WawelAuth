@@ -1,8 +1,6 @@
 package industries.angelic.wawelauth.mixins.early.minecraft;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
@@ -11,7 +9,6 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ServerListEntryNormal;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.ResourceLocation;
 
 import org.lwjgl.opengl.GL11;
@@ -29,7 +26,7 @@ import industries.angelic.wawelauth.api.WawelTextureResolver;
 import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
-import industries.angelic.wawelauth.client.gui.LoadingSpinner;
+import industries.angelic.wawelauth.client.gui.ServerBadge;
 import industries.angelic.wawelauth.client.gui.ServerTooltipText;
 import industries.angelic.wawelauth.client.gui.StatusColors;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
@@ -58,20 +55,13 @@ public class MixinServerListEntryNormal {
     @Final
     private Minecraft field_148300_d; // ServerListEntryNormal.mc
 
-    private static final int ICON_WIDTH = 16;
-    private static final int ICON_HEIGHT = 17;
-    private static final int ICON_OFFSET_FROM_RIGHT = 34; // width + 18 px gap to ping icon
-    private static final int ICON_Y_OFFSET = 10;
-    private static final int ACCOUNT_HEAD_SIZE = 12;
-    private static final int ACCOUNT_STATUS_SIZE = 8;
-    private static final int ACCOUNT_DECORATION_GAP = 2;
+    @Unique
+    private final ServerBadge wawelauth$badge = new ServerBadge();
     private static final float AUTOMATIC_ACCOUNT_HEAD_ALPHA = 0.55F;
 
     private static final ResourceLocation ICON_AUTHED = new ResourceLocation("wawelauth", "textures/authed.png");
     private static final ResourceLocation ICON_UNAUTHED = new ResourceLocation("wawelauth", "textures/unauthed.png");
     private static final ResourceLocation ICON_OUTLINE = new ResourceLocation("wawelauth", "textures/outline.png");
-
-    private int lastListWidth;
 
     @Inject(method = "drawEntry", at = @At("RETURN"))
     private void wawelauth$drawIndicator(int slotIndex, int x, int y, int listWidth, int slotHeight,
@@ -79,11 +69,11 @@ public class MixinServerListEntryNormal {
 
         if (field_148301_e == null) return;
 
-        this.lastListWidth = listWidth;
+        wawelauth$badge.layout(x, y, listWidth);
 
         IServerDataExt ext = (IServerDataExt) field_148301_e;
-        int iconX = x + listWidth - ICON_OFFSET_FROM_RIGHT;
-        int iconY = y + ICON_Y_OFFSET;
+        int iconX = wawelauth$badge.x;
+        int iconY = wawelauth$badge.y;
 
         ServerCapabilities caps = ext.getWawelCapabilities();
         long accountId = ext.getWawelAccountId();
@@ -112,17 +102,11 @@ public class MixinServerListEntryNormal {
             }
         }
 
-        int statusX = iconX - ACCOUNT_DECORATION_GAP - ACCOUNT_STATUS_SIZE;
-        int statusY = iconY + (ICON_HEIGHT - ACCOUNT_STATUS_SIZE) / 2;
-        int headX = statusX - ACCOUNT_DECORATION_GAP - ACCOUNT_HEAD_SIZE;
-        int headY = iconY + (ICON_HEIGHT - ACCOUNT_HEAD_SIZE) / 2;
-
-        boolean iconHovering = isMouseWithin(mouseX, mouseY, iconX, iconY, ICON_WIDTH, ICON_HEIGHT);
+        int headX = wawelauth$badge.headX, headY = wawelauth$badge.headY;
+        boolean iconHovering = wawelauth$badge.castle(mouseX, mouseY);
         if (!iconHovering) wawelauth$tooltip = null;
-        boolean statusHovering = selectedAccount != null
-            && isMouseWithin(mouseX, mouseY, statusX, statusY, ACCOUNT_STATUS_SIZE, ACCOUNT_STATUS_SIZE);
-        boolean headHovering = selectedAccount != null
-            && isMouseWithin(mouseX, mouseY, headX, headY, ACCOUNT_HEAD_SIZE, ACCOUNT_HEAD_SIZE);
+        boolean statusHovering = selectedAccount != null && wawelauth$badge.status(mouseX, mouseY);
+        boolean headHovering = selectedAccount != null && wawelauth$badge.head(mouseX, mouseY);
         boolean shiftDown = GuiScreen.isShiftKeyDown();
 
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -136,8 +120,8 @@ public class MixinServerListEntryNormal {
                     iconY,
                     0,
                     0,
-                    ICON_WIDTH,
-                    ICON_HEIGHT - 1,
+                    ServerBadge.ICON_WIDTH,
+                    ServerBadge.ICON_HEIGHT - 1,
                     16.0f,
                     16.0f);
             }
@@ -148,15 +132,12 @@ public class MixinServerListEntryNormal {
                 iconY,
                 0,
                 0,
-                ICON_WIDTH,
-                ICON_HEIGHT,
+                ServerBadge.ICON_WIDTH,
+                ServerBadge.ICON_HEIGHT,
                 16.0f,
                 16.0f);
             if (wawelAuthLoading) {
-                LoadingSpinner.draw(
-                    Gui::drawRect,
-                    iconX + ICON_WIDTH - LoadingSpinner.SIZE,
-                    iconY + ICON_HEIGHT - LoadingSpinner.SIZE);
+                wawelauth$badge.spinner(Gui::drawRect);
             }
         } finally {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
@@ -164,7 +145,7 @@ public class MixinServerListEntryNormal {
         }
 
         if (selectedAccount != null) {
-            drawStatusSquare(statusX, statusY, selectedStatus);
+            wawelauth$badge.statusSquare(Gui::drawRect, selectedStatus);
             drawSelectedAccountHead(
                 headX,
                 headY,
@@ -173,27 +154,17 @@ public class MixinServerListEntryNormal {
                 client,
                 automaticAccount != null ? AUTOMATIC_ACCOUNT_HEAD_ALPHA : 1.0F);
             if (shiftDown && headHovering && automaticAccount == null) {
-                Gui.drawRect(headX, headY, headX + ACCOUNT_HEAD_SIZE, headY + ACCOUNT_HEAD_SIZE, 0x55FF0000);
+                Gui.drawRect(headX, headY, headX + ServerBadge.HEAD, headY + ServerBadge.HEAD, 0x55FF0000);
             }
         }
 
         if (headHovering && selectedAccount != null) {
-            List<String> tooltipLines = new ArrayList<>();
-            tooltipLines
-                .add(EnumChatFormatting.WHITE + resolveAccountDisplayName(selectedAccount, selectedAccount.getId()));
-            if (automaticAccount != null) {
-                tooltipLines.add(EnumChatFormatting.GRAY + automaticReason(automaticAccount));
-                tooltipLines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.server_tooltip.choose_account"));
-            }
-            if (shiftDown && selectedAccount.getProfileUuid() != null) {
-                tooltipLines.add(
-                    EnumChatFormatting.GRAY + selectedAccount.getProfileUuid()
-                        .toString());
-            }
-            if (shiftDown && automaticAccount == null) {
-                tooltipLines.add(EnumChatFormatting.RED + GuiText.tr("wawelauth.gui.server_tooltip.unselect_account"));
-            }
-            field_148303_c.func_146793_a(joinTooltipLines(tooltipLines));
+            field_148303_c.func_146793_a(
+                ServerTooltipText.head(
+                    resolveAccountDisplayName(selectedAccount, selectedAccount.getId()),
+                    selectedAccount.getProfileUuid(),
+                    automaticAccount == null ? null : automaticReason(automaticAccount),
+                    shiftDown));
             return;
         }
 
@@ -233,7 +204,7 @@ public class MixinServerListEntryNormal {
                 wawelAuthLoading,
                 localShortcut,
                 shiftDown,
-                field_148300_d.fontRenderer,
+                GuiText::ellipsizeToPixelWidth,
                 Math.max(60, mouseX - 22),
                 field_148303_c.height));
     }
@@ -247,16 +218,8 @@ public class MixinServerListEntryNormal {
 
         IServerDataExt ext = (IServerDataExt) field_148301_e;
         long accountId = ext.getWawelAccountId();
-        int indicatorRelX = lastListWidth - ICON_OFFSET_FROM_RIGHT;
-        int statusRelX = indicatorRelX - ACCOUNT_DECORATION_GAP - ACCOUNT_STATUS_SIZE;
-        int headRelX = statusRelX - ACCOUNT_DECORATION_GAP - ACCOUNT_HEAD_SIZE;
         boolean shiftDown = GuiScreen.isShiftKeyDown();
-
-        if (shiftDown && accountId >= 0
-            && relX >= headRelX
-            && relX < headRelX + ACCOUNT_HEAD_SIZE
-            && relY >= ICON_Y_OFFSET + (ICON_HEIGHT - ACCOUNT_HEAD_SIZE) / 2
-            && relY < ICON_Y_OFFSET + (ICON_HEIGHT - ACCOUNT_HEAD_SIZE) / 2 + ACCOUNT_HEAD_SIZE) {
+        if (shiftDown && accountId >= 0 && wawelauth$badge.head(mouseX, mouseY)) {
             ext.setWawelAccountId(-1L);
             ext.setWawelProviderName(null);
             ServerBindingPersistence.markServerBindingOrigin(field_148301_e);
@@ -265,10 +228,7 @@ public class MixinServerListEntryNormal {
             return;
         }
 
-        if (relX >= indicatorRelX && relX < indicatorRelX + ICON_WIDTH
-            && relY >= ICON_Y_OFFSET
-            && relY < ICON_Y_OFFSET + ICON_HEIGHT) {
-
+        if (wawelauth$badge.castle(mouseX, mouseY)) {
             if (shiftDown
                 && isLocalAuthAvailable(ServerBindingPersistence.getEffectiveLocalAuthCapabilities(field_148301_e))) {
                 AccountNavigator.openForLocalAuth(field_148301_e);
@@ -301,16 +261,6 @@ public class MixinServerListEntryNormal {
         return GuiText.tr("wawelauth.gui.server_tooltip.account_fallback", Long.valueOf(accountId));
     }
 
-    private static void drawStatusSquare(int x, int y, AccountStatus status) {
-        Gui.drawRect(x, y, x + ACCOUNT_STATUS_SIZE, y + ACCOUNT_STATUS_SIZE, 0xFF000000);
-        Gui.drawRect(
-            x + 1,
-            y + 1,
-            x + ACCOUNT_STATUS_SIZE - 1,
-            y + ACCOUNT_STATUS_SIZE - 1,
-            StatusColors.getColor(status));
-    }
-
     private static String automaticReason(SessionBridge.AutomaticAccount automatic) {
         return GuiText.tr(
             automatic.isDefault ? "wawelauth.gui.server_tooltip.automatic_default"
@@ -330,7 +280,7 @@ public class MixinServerListEntryNormal {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
-            WawelFaceRendererClient.drawFace(skin, x, y, ACCOUNT_HEAD_SIZE, ACCOUNT_HEAD_SIZE, alpha);
+            WawelFaceRendererClient.drawFace(skin, x, y, ServerBadge.HEAD, ServerBadge.HEAD, alpha);
         } finally {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             GL11.glPopAttrib();
@@ -363,20 +313,5 @@ public class MixinServerListEntryNormal {
     private static boolean notBlank(String value) {
         return value != null && !value.trim()
             .isEmpty();
-    }
-
-    private static String joinTooltipLines(List<String> lines) {
-        StringBuilder builder = new StringBuilder();
-        for (int i = 0; i < lines.size(); i++) {
-            if (i > 0) {
-                builder.append('\n');
-            }
-            builder.append(lines.get(i));
-        }
-        return builder.toString();
-    }
-
-    private static boolean isMouseWithin(int mouseX, int mouseY, int x, int y, int width, int height) {
-        return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
     }
 }

@@ -21,6 +21,7 @@ ProviderForms.java
 ProviderProfiles.java
 ProviderRegistry.java
 ServerCapabilities.java
+ServerTooltip.java
 TextureUploadSupport.java
 TrustedProvider.java
 WorldAuthSettings.java

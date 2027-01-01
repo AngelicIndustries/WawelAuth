@@ -17,6 +17,8 @@ client/gui/PreviewLayout.java
 client/gui/PreviewBackMode.java
 client/gui/StandaloneManagerSelection.java
 client/gui/StatusColors.java
+client/gui/ServerTooltipText.java
+client/gui/ServerBadge.java
 client/gui/AccountActionIcon.java
 client/gui/ProviderDisplayName.java
 client/gui/PopupPalette.java

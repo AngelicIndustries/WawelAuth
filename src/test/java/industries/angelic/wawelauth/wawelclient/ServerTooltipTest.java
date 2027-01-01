@@ -3,6 +3,7 @@ package industries.angelic.wawelauth.wawelclient;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -10,9 +11,55 @@ import org.junit.Test;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import industries.angelic.wawelauth.client.gui.ServerBadge;
+import industries.angelic.wawelauth.client.gui.ServerTooltipText;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
 public class ServerTooltipTest {
+
+    @Test
+    public void badgeTargetsRemainDistinctWhenScrolledAndResized() {
+        ServerBadge badge = new ServerBadge();
+        for (int i : new int[] { 0, 17, 80 }) {
+            badge.layout(10, 100 - i, 300 + i);
+            Assert.assertTrue(badge.castle(276 + i, 110 - i));
+            Assert.assertFalse(badge.castle(292 + i, 110 - i));
+            Assert.assertTrue(badge.head(252 + i, 112 - i));
+            Assert.assertFalse(badge.head(264 + i, 112 - i));
+            Assert.assertTrue(badge.status(266 + i, 114 - i));
+            Assert.assertFalse(badge.status(274 + i, 114 - i));
+        }
+    }
+
+    @Test
+    public void serverTextCannotInjectExtraLinesAndDetailsStayOptional() {
+        UUID id = UUID.randomUUID();
+        String name = "A\nB§4";
+        Assert.assertEquals("§fA B 4", ServerTooltipText.head(name, id, null, false));
+        Assert.assertTrue(
+            ServerTooltipText.head(name, id, null, true)
+                .contains(id.toString()));
+        ServerTooltip tooltip = new ServerTooltip(
+            ping("'acceptedAuthServerUrls':['" + AUTH + "']"),
+            null,
+            Collections.emptyList());
+        for (boolean shift : new boolean[] { true, false }) {
+            String label = ServerTooltipText.format(
+                tooltip,
+                name,
+                id,
+                null,
+                null,
+                false,
+                false,
+                shift,
+                (line, width) -> line.substring(0, Math.min(line.length(), width)),
+                100,
+                240);
+            Assert.assertEquals("§fA B 4", label.split("\n")[1]);
+            Assert.assertEquals(shift, label.contains(AUTH));
+        }
+    }
 
     private static final String AUTH = "https://authserver.mojang.com";
 

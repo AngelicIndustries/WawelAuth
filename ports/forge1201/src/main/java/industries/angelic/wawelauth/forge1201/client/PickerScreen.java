@@ -40,13 +40,18 @@ public final class PickerScreen extends AccountPickerScreen {
     private List<TrustedProvider> providers = List.of();
     private LocalProviderTrust local;
     private String status = "Checking server providers...";
-    private boolean started;
+    private boolean started, localShortcut;
     private int queryId;
     private String storageError;
     private AccountPicker picker;
 
     private PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server) {
+        this(parent, list, server, false);
+    }
+
+    PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server, boolean localShortcut) {
         super(parent, Component.translatable("wawelauth.gui.server_picker.heading"));
+        this.localShortcut = localShortcut;
         this.server = server;
         this.join = () -> {
             // Keep the multiplayer screen's normal join path, including other mods' prompts.
@@ -130,6 +135,10 @@ public final class PickerScreen extends AccountPickerScreen {
                 status = result.message();
                 chat = result.chat();
                 rebuildWidgets();
+                if (localShortcut) {
+                    localShortcut = false;
+                    if (local != null) openLocal();
+                }
             }, minecraft);
         }
         var selected = ClientAccounts.selected(server);
@@ -148,10 +157,7 @@ public final class PickerScreen extends AccountPickerScreen {
             popup.assistance(() -> "wawelauth.gui.server_login." + PluginControls.mode(server).id, this::cyclePlugin);
         }
         String localName = local == null || local.known == null ? null : local.known.name();
-        if (local != null) popup.local(localName, true, () -> {
-            started = false;
-            minecraft.setScreen(new LocalAuthScreen(this, server, local));
-        });
+        if (local != null) popup.local(localName, true, this::openLocal);
         for (var provider : providers) {
             if (provider.name().equals(localName) || BuiltinProviders.isMojangProvider(provider.name())) continue;
             var oauth = ProviderOAuthClients.resolve(provider.name());
@@ -166,6 +172,11 @@ public final class PickerScreen extends AccountPickerScreen {
         started = false;
         storageError = null;
         super.manage(row);
+    }
+
+    private void openLocal() {
+        started = false;
+        minecraft.setScreen(new LocalAuthScreen(this, server, local));
     }
 
     private void cyclePlugin() {

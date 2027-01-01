@@ -1,37 +1,49 @@
 package industries.angelic.wawelauth.client.gui;
 
-import static net.minecraft.util.EnumChatFormatting.AQUA;
-import static net.minecraft.util.EnumChatFormatting.GOLD;
-import static net.minecraft.util.EnumChatFormatting.GRAY;
-import static net.minecraft.util.EnumChatFormatting.ITALIC;
-import static net.minecraft.util.EnumChatFormatting.LIGHT_PURPLE;
-import static net.minecraft.util.EnumChatFormatting.WHITE;
+import static industries.angelic.wawelauth.wawelclient.platform.ClientPlatform.tr;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import net.minecraft.client.gui.FontRenderer;
-import net.minecraft.util.EnumChatFormatting;
-
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.ServerTooltip;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 
 /** Text for the castle. The first line is the title and the second shares a row with the account face. */
 public final class ServerTooltipText {
+
+    private static final String WHITE = "§f", GRAY = "§7", ITALIC = "§o", LIGHT_PURPLE = "§d", GOLD = "§6", AQUA = "§b";
+
+    @FunctionalInterface
+    public interface Fit {
+
+        String clip(String text, int width);
+    }
 
     private static final String PREFIX = "wawelauth.gui.server_tooltip.";
 
     private ServerTooltipText() {}
 
-    public static String format(ServerTooltip server, String name, UUID profile, AccountStatus status, String automatic,
-        boolean checking, boolean localShortcut, boolean shift, FontRenderer font, int width, int height) {
+    public static String head(String name, UUID id, String automatic, boolean shift) {
         List<String> lines = new ArrayList<>();
-        String local = ITALIC + GuiText.tr(PREFIX + "local");
-        lines.add(WHITE + WawelAuth.MODNAME);
+        lines.add(WHITE + clean(name));
+        if (automatic != null) {
+            lines.add(GRAY + automatic);
+            lines.add(GRAY + tr(PREFIX + "choose_account"));
+        }
+        if (shift && id != null) lines.add(GRAY + id.toString());
+        if (shift && automatic == null) lines.add("§c" + tr(PREFIX + "unselect_account"));
+        return String.join("\n", lines);
+    }
+
+    public static String format(ServerTooltip server, String name, UUID profile, AccountStatus status, String automatic,
+        boolean checking, boolean localShortcut, boolean shift, Fit font, int width, int height) {
+        List<String> lines = new ArrayList<>();
+        String local = ITALIC + tr(PREFIX + "local");
+        lines.add(WHITE + WawelCore.NAME);
         if (name == null) {
-            lines.add(GRAY + GuiText.tr("wawelauth.gui.common.no_account_selected"));
+            lines.add(GRAY + tr("wawelauth.gui.common.no_account_selected"));
         } else {
             String provider = "";
             if (server.accountProvider != null) {
@@ -43,18 +55,18 @@ public final class ServerTooltipText {
             String square = status == null ? "" : statusColorCode(status) + "\u25a0 ";
             lines.add(square + WHITE + clean(name) + provider);
             if (automatic != null) lines.add(GRAY + automatic);
-            if (shift && profile != null) lines.add(GRAY + GuiText.tr(PREFIX + "uuid", profile.toString()));
+            if (shift && profile != null) lines.add(GRAY + tr(PREFIX + "uuid", profile.toString()));
             if (shift && server.accountRoot != null) {
-                lines.add(GRAY + GuiText.tr("wawelauth.gui.common.api_root_label") + WHITE + server.accountRoot);
+                lines.add(GRAY + tr("wawelauth.gui.common.api_root_label") + WHITE + clean(server.accountRoot));
             }
         }
 
         lines.add("");
         boolean details = profile != null || server.accountRoot != null || localShortcut;
         if (checking || server.providers.isEmpty()) {
-            lines.add(GRAY + GuiText.tr(PREFIX + (checking ? "checking" : "not_advertised")));
+            lines.add(GRAY + tr(PREFIX + (checking ? "checking" : "not_advertised")));
         } else {
-            lines.add(WHITE + GuiText.tr(PREFIX + "accepted_providers"));
+            lines.add(WHITE + tr(PREFIX + "accepted_providers"));
             for (ServerTooltip.Provider provider : server.providers) {
                 String label = provider.local ? LIGHT_PURPLE + local
                     : (provider.selected ? GOLD : AQUA) + clean(ProviderDisplayName.displayName(provider.name));
@@ -62,20 +74,19 @@ public final class ServerTooltipText {
                 lines.add(marker + label);
                 if (provider.endpoint != null) {
                     details = true;
-                    if (shift) lines.add(GRAY + "  " + provider.endpoint);
+                    if (shift) lines.add(GRAY + "  " + clean(provider.endpoint));
                 }
             }
         }
         lines.add("");
-        lines.add(WHITE + GuiText.tr(PREFIX + (name == null ? "choose" : "change")));
-        if (shift && localShortcut)
-            lines.add(GRAY + GuiText.tr(PREFIX + "shift_local_auth", LIGHT_PURPLE + local + GRAY));
-        if (!shift && details) lines.add(GRAY + GuiText.tr(PREFIX + "more"));
+        lines.add(WHITE + tr(PREFIX + (name == null ? "choose" : "change")));
+        if (shift && localShortcut) lines.add(GRAY + tr(PREFIX + "shift_local_auth", LIGHT_PURPLE + local + GRAY));
+        if (!shift && details) lines.add(GRAY + tr(PREFIX + "more"));
         return fit(lines, font, width, height);
     }
 
     // A ping can include long URLs and arbitrary provider names. Keep the title, account and actions visible.
-    private static String fit(List<String> lines, FontRenderer font, int width, int height) {
+    private static String fit(List<String> lines, Fit font, int width, int height) {
         int maxLines = Math.max(6, (height - 14) / 10);
         if (lines.size() > maxLines) {
             lines.subList(maxLines - 3, lines.size() - 2)
@@ -84,10 +95,7 @@ public final class ServerTooltipText {
         }
         for (int i = 0; i < lines.size(); i++) {
             int available = i == 1 ? width - 12 : width;
-            String line = lines.get(i);
-            if (font.getStringWidth(line) > available) {
-                lines.set(i, font.trimStringToWidth(line, available - font.getStringWidth("...")) + "...");
-            }
+            lines.set(i, font.clip(lines.get(i), available));
         }
         return String.join("\n", lines);
     }
@@ -98,19 +106,19 @@ public final class ServerTooltipText {
             .replace('\u00a7', ' ');
     }
 
-    private static EnumChatFormatting statusColorCode(AccountStatus status) {
+    private static String statusColorCode(AccountStatus status) {
         switch (status) {
             case VALID:
             case REFRESHED:
-                return EnumChatFormatting.GREEN;
+                return "§a";
             case UNVERIFIED:
-                return EnumChatFormatting.YELLOW;
+                return "§e";
             case UNAUTHED:
-                return EnumChatFormatting.GRAY;
+                return GRAY;
             case EXPIRED:
-                return EnumChatFormatting.RED;
+                return "§c";
             default:
-                return EnumChatFormatting.GRAY;
+                return GRAY;
         }
     }
 }

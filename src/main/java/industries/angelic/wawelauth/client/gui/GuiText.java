@@ -17,7 +17,7 @@ public final class GuiText {
         return StatCollector.translateToLocalFormatted(key, args);
     }
 
-    static String ellipsizeToPixelWidth(String text, int width) {
+    public static String ellipsizeToPixelWidth(String text, int width) {
         if (text == null || width <= 0) return "";
         Minecraft mc = Minecraft.getMinecraft();
         FontRenderer font = mc == null ? null : mc.fontRenderer;
