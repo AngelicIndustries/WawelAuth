@@ -93,8 +93,12 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
         graphics.fill(x, y, right, bottom, color);
     }
 
+    public String fit(String label, int w) {
+        return font.width(label) <= w ? label : font.plainSubstrByWidth(label, w - font.width("...")) + "...";
+    }
+
     @Override public void text(String label, int x, int y, int w, int color, boolean centered) {
-        String value = font.width(label) <= w ? label : font.plainSubstrByWidth(label, w - font.width("...")) + "...";
+        String value = fit(label, w);
         if (centered) x += (w - font.width(value)) / 2;
         graphics.drawString(font, value, x, y, color, false);
     }

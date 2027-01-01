@@ -127,6 +127,11 @@ abstract class LegacyFormScreen extends LegacyPopupScreen implements FormPopup.H
     }
 
     @Override
+    public String fit(String text, int width) {
+        return GuiText.ellipsizeToPixelWidth(text, width);
+    }
+
+    @Override
     public List<String> wrap(String text, int width) {
         return fontRendererObj.listFormattedStringToWidth(text, width);
     }

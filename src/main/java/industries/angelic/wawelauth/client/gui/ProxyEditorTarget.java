@@ -28,7 +28,7 @@ public abstract class ProxyEditorTarget {
     final String testing;
     final String secondaryIdle;
 
-    private ProxyEditorTarget(boolean provider, ProviderProxySettings settings, String idle, String... subjectLines) {
+    ProxyEditorTarget(boolean provider, ProviderProxySettings settings, String idle, String... subjectLines) {
         this.provider = provider;
         this.subjectLines = subjectLines;
         initial = ProxyEditor.from(settings);

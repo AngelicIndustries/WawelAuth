@@ -39,6 +39,8 @@ public abstract class FormPopup extends PopupView {
 
         List<String> wrap(String text, int width);
 
+        String fit(String text, int width);
+
         void scaled(String text, int x, float y, float scale, int color);
 
         default void small(String text, int x, float y) {
@@ -136,7 +138,11 @@ public abstract class FormPopup extends PopupView {
     }
 
     final void placeAt(Field field, int y, int w) {
-        field.x = left;
+        placeAt(field, left, y, w);
+    }
+
+    final void placeAt(Field field, int x, int y, int w) {
+        field.x = x;
         field.y = y;
         field.width = w;
         visible.add(field);

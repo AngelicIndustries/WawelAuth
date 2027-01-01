@@ -295,6 +295,15 @@ def replay(actor, args, registered=False):
     expect("VanillaProviderSettingsScreen", "provider_settings")
     click(0)
     expect(PROXY, "provider_proxy")
+    actor.append("type 127.0.0.1")
+    actor.append("key 15")  # Tab to the separate port field
+    actor.append("type 0")
+    actor.append("key 28")
+    actor.append("wait 4")
+    expect(PROXY, "proxy_invalid_port")
+    proxy_buttons(True)
+    click(4)
+    proxy_buttons(False)
     escape(MANAGER)
     escape("menu")
 
@@ -306,6 +315,7 @@ def replay(actor, args, registered=False):
     click(manage + 1)  # Server Proxy
     expect(PROXY, "server_proxy")
     proxy_buttons(False)
+    actor.append("type 127.0.0.1:1080")
     click(0)
     expect(PROXY, "proxy_draft")
     proxy_buttons(True)

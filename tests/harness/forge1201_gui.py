@@ -1260,7 +1260,12 @@ def proxies(ui, port, issuer):
         try:
             def configure(game):
                 ui.popup(62)
-                ui.x("type", f"{HOST}:{endpoint.server_address[1]}")
+                if game:
+                    ui.x("type", HOST)
+                    ui.x("key", "Tab")
+                    ui.x("type", str(endpoint.server_address[1]))
+                else:
+                    ui.x("type", f"{HOST}:{endpoint.server_address[1]}")
                 ui.click(320, 176)  # enabled
                 if game:
                     ui.click(624, 176)  # SOCKS to HTTP

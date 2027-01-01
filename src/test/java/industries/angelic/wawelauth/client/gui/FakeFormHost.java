@@ -40,6 +40,11 @@ public class FakeFormHost implements FormPopup.Host {
     }
 
     @Override
+    public String fit(String text, int width) {
+        return text.substring(0, Math.min(text.length(), width));
+    }
+
+    @Override
     public List<String> wrap(String text, int width) {
         return Arrays.asList(text.split("\n"));
     }

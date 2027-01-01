@@ -6,7 +6,7 @@ import industries.angelic.wawelauth.wawelclient.ProviderRegistry.ProbeOutcome;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
-/** Both renderers poll on the game thread. Editing while a test runs invalidates its result. */
+/** Poll on the game thread. Editing while a test runs invalidates its result. */
 public final class ProxyForm {
 
     private static final String KEY = ProxyEditorTarget.MANAGER;
@@ -32,19 +32,6 @@ public final class ProxyForm {
 
     public boolean busy() {
         return pending != null;
-    }
-
-    public int header() {
-        return 14 + target.subjectLines.length * 10 + PopupPalette.FORM_GAP;
-    }
-
-    public int body() {
-        return 4 * PopupPalette.CONTROL_HEIGHT + 3 * PopupPalette.FORM_GAP
-            + (target.provider ? 16 : PopupPalette.FORM_GAP);
-    }
-
-    public int height() {
-        return header() + body() + 27 + PopupPalette.FORM_GAP + PopupPalette.CONTROL_HEIGHT;
     }
 
     public String status(boolean secondary) {

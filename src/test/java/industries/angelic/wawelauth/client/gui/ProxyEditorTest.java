@@ -47,7 +47,10 @@ public class ProxyEditorTest {
         IllegalArgumentException error = Assert
             .assertThrows(IllegalArgumentException.class, () -> draft.settings(false, "localized error"));
         Assert.assertEquals("localized error", error.getMessage());
-        Assert.assertThrows(IllegalArgumentException.class, () -> parse("[::1]:0", ""));
+        Assert.assertEquals(
+            "invalid",
+            Assert.assertThrows(IllegalArgumentException.class, () -> parse("[::1]:0", ""))
+                .getMessage());
         Assert.assertThrows(IllegalArgumentException.class, () -> parse("proxy.test:65536", ""));
         Assert.assertThrows(IllegalArgumentException.class, () -> parse("proxy.test:bad", "8080"));
     }

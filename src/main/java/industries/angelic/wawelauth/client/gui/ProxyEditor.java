@@ -76,7 +76,7 @@ public final class ProxyEditor {
     private static Integer parsePort(String text, String invalidPortMessage) {
         try {
             int port = Integer.parseInt(text.trim());
-            if (port < 1 || port > 65535) throw new IllegalArgumentException("Proxy port must be between 1 and 65535.");
+            if (port < 1 || port > 65535) throw new IllegalArgumentException(invalidPortMessage);
             return port;
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(invalidPortMessage);
