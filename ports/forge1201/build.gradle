@@ -110,6 +110,8 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/client/auth/Plugin*Test.java'
     include 'industries/angelic/wawelauth/client/auth/LimboAuth*Test.java'
     include 'industries/angelic/wawelauth/client/picker/ServerLoginBindingTest.java'
+    include 'industries/angelic/wawelauth/client/picker/AccountPickerTest.java'
+    include 'industries/angelic/wawelauth/client/picker/PickerListTest.java'
     include 'industries/angelic/wawelauth/client/gui/PluginSessionTest.java'
     include 'industries/angelic/wawelauth/client/gui/AuthenticatorQrTest.java'
     include 'industries/angelic/wawelauth/client/auth/ProviderFormTest.java'
