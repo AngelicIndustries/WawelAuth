@@ -37,10 +37,10 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
             () -> leave(AccountNavigator::openAccounts),
             row -> target.select(row, false, this::close, this::leave),
             row -> leave(() -> AccountNavigator.openForProvider(row.provider, row.id)));
+        WawelClient client = WawelClient.instance();
         if (world) popup.automatic(target.automaticLabel(), target.picker.selectedId < 0);
-        else popup.launcher(
-            WawelClient.instance()
-                .getSessionBridge()
+        else if (client != null) popup.launcher(
+            client.getSessionBridge()
                 .launcherName());
         if (target.worldDirectory != null) popup
             .dialog(LanAccessPopup.KEY + "button", () -> AccountNavigator.openDialog(target, PickerTarget.Dialog.LAN));
@@ -55,7 +55,6 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
         if (target.showLocalActions) popup
             .credentials(() -> localAction(false), target.localActions.canRegister() ? () -> localAction(true) : null);
         popup.status(status, 0xFF55FF55, null);
-        WawelClient client = WawelClient.instance();
         if (client != null) for (AccountPicker.Row row : target.picker.rows) {
             if (!providers.containsKey(row.provider))
                 providers.put(row.provider, client.resolveProviderByName(row.provider));

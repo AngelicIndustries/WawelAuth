@@ -47,8 +47,7 @@ public final class NewWorldFace {
         WawelClient client = WawelClient.instance();
         if (client == null) return;
         ClientAccount picked = NewWorldAccount.get(client.getAccountManager());
-        LegacyWorldAccounts.WorldAccount fallback = picked == null ? LegacyWorldAccounts.resolveAccount(null, client)
-            : null;
+        LegacyWorldAccounts.WorldAccount fallback = picked == null ? WorldRowIcons.account(null) : null;
         boolean hovered = isOver(screen.width, mouseX, mouseY);
 
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -77,8 +76,7 @@ public final class NewWorldFace {
         WawelClient client = WawelClient.instance();
         if (client == null || !isOver(screen.width, mouseX, mouseY)) return null;
         ClientAccount picked = NewWorldAccount.get(client.getAccountManager());
-        LegacyWorldAccounts.WorldAccount fallback = picked == null ? LegacyWorldAccounts.resolveAccount(null, client)
-            : null;
+        LegacyWorldAccounts.WorldAccount fallback = picked == null ? WorldRowIcons.account(null) : null;
         ClientAccount account = picked != null ? picked : fallback != null ? fallback.account : null;
         boolean shift = GuiScreen.isShiftKeyDown();
 

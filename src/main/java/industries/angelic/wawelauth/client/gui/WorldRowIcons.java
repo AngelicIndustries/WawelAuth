@@ -174,12 +174,15 @@ public final class WorldRowIcons {
             || account.source == LegacyWorldAccounts.AccountSource.DEFAULT);
     }
 
-    private static LegacyWorldAccounts.WorldAccount account(String folder) {
+    /** A null folder is the new-world preview. Only drawing may use this short-lived cache. */
+    static LegacyWorldAccounts.WorldAccount account(String folder) {
         long now = System.currentTimeMillis();
         Cached cached = ACCOUNTS.get(folder);
         if (cached == null || now - cached.readAt > ACCOUNT_CACHE_MS) {
             cached = new Cached(
-                LegacyWorldAccounts.resolveAccount(LegacyWorldAccounts.worldDirectory(folder), WawelClient.instance()),
+                LegacyWorldAccounts.resolveAccount(
+                    folder == null ? null : LegacyWorldAccounts.worldDirectory(folder),
+                    WawelClient.instance()),
                 now);
             ACCOUNTS.put(folder, cached);
         }
