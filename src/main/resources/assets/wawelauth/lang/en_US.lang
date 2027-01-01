@@ -265,6 +265,7 @@ wawelauth.gui.plugin_login.disconnected=Disconnected. Finish entering your passw
 wawelauth.gui.plugin_login.reconnect=Reconnect
 wawelauth.gui.plugin_login.ready=Reconnected. Confirm registration below.
 wawelauth.gui.plugin_login.waiting=Waiting for the server...
+wawelauth.gui.plugin_login.refused=Could not send this plugin command. Check the server requirements.
 wawelauth.gui.plugin_login.wrong_password=Incorrect password. Try again.
 wawelauth.gui.plugin_login.not_registered=This name is not registered. Choose Register.
 wawelauth.gui.plugin_login.password_length=Password too short or too long.

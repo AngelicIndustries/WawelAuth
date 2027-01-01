@@ -342,7 +342,7 @@ class Window:
     def picker(self, index):
         self.click(480, 100)
         self.click(850, 30)
-        self.popup(110 - index * 24)
+        self.popup(86 - index * 24)
 
     def footer(self, top, launcher=False):
         if not self.args.chat:
@@ -361,7 +361,7 @@ class Window:
                        for pixel in struct.iter_unpack("BBB", pixels)) > 50
 
         wait(visible, f"picker footer {color}", self.runner, 5)
-        if top == 86 and self.args.shots and (self.args.ncr_server or warning):
+        if top == 62 and self.args.shots and (self.args.ncr_server or warning):
             self.x("mousemove", "--window", self.window, "315", str(y + 6))
             self.shot("chat-policy")
             self.x("mousemove", "--window", self.window, "820", "185")
@@ -619,8 +619,8 @@ def manager(ui, issuer):
     review = "SELECT count(*) FROM providers WHERE name='Review'"
     renamed = "SELECT count(*) FROM providers WHERE name='Renamed'"
     ui.picker(0)
-    ui.login("WaAlpha", 260, 86)
-    ui.click(333, 415)
+    ui.login("WaAlpha", 284, 62)
+    ui.click(333, 439)
 
     def spinner():
         pixels = subprocess.check_output(["import", "-window", ui.window, "-crop", "14x14+420+236",
@@ -703,12 +703,12 @@ def manager(ui, issuer):
     require(count(renamed) == 0 and count(accounts) == 1, "provider removal failed")
     ui.x("key", "Escape")
     ui.picker(1)
-    ui.click(600, 143)
+    ui.click(600, 119)
     time.sleep(.6)
     ui.shot("bound")
     ui.check_color("102x154+472+84", COLORS["first"][0], "unchanged account selection")
     ui.x("key", "Escape")
-    ui.popup(86)
+    ui.popup(62)
     ui.x("key", "Escape")
     require(not issuer.joins and " joined the game" not in read(ui.log), "manager triggered a join")
     ui.quit()
@@ -785,14 +785,14 @@ def proxies(ui, port, issuer):
             ui.x("key", "Escape")
             ui.x("key", "Escape")
             ui.picker(0)
-            ui.click(334, 164)
+            ui.click(334, 140)
             configure(True)
             require(b"wawelServerProxy" in (db.parents[3] / "servers.dat").read_bytes(), "server proxy not saved")
             ui.click(695, 438)
-            ui.popup(110)
+            ui.popup(86)
             require(endpoint.tunnels == 2, "picker did not use saved route")
-            ui.login("WaAlpha", 260, 86)
-            ui.click(600, 415)
+            ui.login("WaAlpha", 284, 62)
+            ui.click(600, 439)
             ui.joined(0, "WaAlpha", 1, "first")
             require(endpoint.tunnels == 3, "game did not use saved route")
             ui.disconnect("WaAlpha", 1)
@@ -814,19 +814,19 @@ def drive(ui, args):
     for index, (name, count) in enumerate([("WaAlpha", 1), ("WaBeta", 1), ("WaAlpha", 2)]):
         ui.picker(index)
         if index == 0:
-            ui.login(name, 260, 86)
-            ui.click(600, 415)
+            ui.login(name, 284, 62)
+            ui.click(600, 439)
         elif index == 1:
-            ui.login(name, 332, 62)
-            ui.click(333, 438)  # Done, then use vanilla Join Server.
+            ui.login(name, 356, 38)
+            ui.click(333, 462)  # Done, then use vanilla Join Server.
             ui.click(271, 450)
         else:
-            ui.click(430, 158)
-            ui.footer(62, launcher=True)
+            ui.click(430, 182)
+            ui.footer(38, launcher=True)
             ui.shot("launcher")
-            ui.click(430, 207)
-            ui.footer(62)
-            ui.click(598, 436)
+            ui.click(430, 231)
+            ui.footer(38)
+            ui.click(598, 460)
         route = "second" if index == 1 else "first"
         ui.joined(index, name, count, route)
         ui.tab(index, [route])
@@ -841,11 +841,11 @@ def launcher_hosts(ui, issuer):
     for index, (route, count) in enumerate((("second", 1), ("first", 1), ("second", 2))):
         ui.picker(int(index == 2))
         if index == 1:
-            ui.login("WaAlpha", 260, 86)
+            ui.login("WaAlpha", 284, 62)
         elif index == 2:
-            ui.click(430, 182)
+            ui.click(430, 206)
             ui.shot("back-to-launcher")
-        ui.click(600, 390 if index == 0 else 415)
+        ui.click(600, 414 if index == 0 else 439)
         name = PLAYERS[route][0]
         ui.joined(index, name, count, route)
         ui.tab(index, [route])
@@ -862,8 +862,8 @@ def collide(first, second, server):
     clients = [(first, "WaAlpha", "first"), (second, "WaAlpha_2", "second")]
     for ui, name, route in clients:
         ui.picker(0)
-        ui.login("WaAlpha", 260 if route == "first" else 308, 86)
-        ui.click(600, 415)
+        ui.login("WaAlpha", 284 if route == "first" else 332, 62)
+        ui.click(600, 439)
         ui.joined(0, name, 1, route)
 
     # The single bedrock layer ends at y=-63. Face the other player, then show their back.
@@ -903,7 +903,7 @@ def collide(first, second, server):
     first.quit()
     second.picker(1)
     second.shot("remembered")
-    second.click(600, 415)
+    second.click(600, 439)
     second.joined(1, "WaAlpha_2", 2, "second")
     second.tab(1, ["second"])
     second.disconnect("WaAlpha_2", 2)
@@ -940,12 +940,12 @@ def browser_prompts(root, args):
             ui.picker(0)
             ui.shot("providers")
             for index, provider in enumerate(providers):
-                ui.click(440, 260 + 48 * index)
+                ui.click(440, 284 + 48 * index)
                 ui.popup(142)
                 # Sample the active Copy button, never the code. No screenshots while the form is open.
                 ui.wait_for_copy(provider["name"])
                 ui.click(345, 358)
-                ui.popup(110)
+                ui.popup(86)
                 print("Verified", provider["name"], "device prompt and cancellation", flush=True)
             ui.shot("cancelled")
             ui.x("key", "Escape")
@@ -962,8 +962,8 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
             game = ui.client_log.parents[1]
             if not index:
                 ui.picker(0)
-                ui.login("WaAlpha", 260, 86)
-                ui.click(600, 415)
+                ui.login("WaAlpha", 284, 62)
+                ui.click(600, 439)
             elif index == 1:
                 ui.click(480, 100)
                 ui.click(271, 450)
@@ -971,8 +971,8 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
                 ui.picker(1)
                 ui.shot("shared")
                 require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "binding leaked")
-                ui.click(430, 238)
-                ui.click(600, 415)
+                ui.click(430, 262)
+                ui.click(600, 439)
             ui.joined(0, "WaAlpha", index + 1, "first")
             ui.tab(0, ["first"])
             ui.disconnect("WaAlpha", index + 1)
@@ -983,7 +983,7 @@ def shared_accounts(root, args, issuer, port, providers, server, log):
                     "invalid server binding")
             if index == 1:
                 ui.picker(1)
-                ui.click(430, 182)
+                ui.click(430, 206)
                 ui.shot("launcher")
                 require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "launcher retained binding")
                 ui.x("key", "Escape")
@@ -1009,6 +1009,13 @@ def replay(root, issuer, args):
     if args.api_hosts:
         args.launcher_root = providers[1]["apiRoot"]
     port = prepare(root, args, servers, gui=True)
+    if args.plugin_forms:
+        import forge1201_plugins
+        forge1201_plugins.install(root, args.java)
+        with running(root, args.java, 1, wa=False) as (server, log):
+            with client(root, args, port, providers, "first", server, log) as ui:
+                forge1201_plugins.replay(ui)
+        return
     if args.chat:
         with (root / "server.properties").open("a") as properties:
             properties.write("enforce-secure-profile=" + str(args.chat == "required").lower() + "\n")
@@ -1081,6 +1088,7 @@ def main():
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
     parser.add_argument("--api-hosts", action="store_true", help="switch between a custom authlib environment and WA")
     parser.add_argument("--proxies", action="store_true", help="check provider and game proxy forms against loopback")
+    parser.add_argument("--plugin-forms", action="store_true", help="client-side AuthMe and LimboAuth dialogs with synthetic commands")
     parser.add_argument("--local-auth", action="store_true", help="review a local provider from the server picker")
     parser.add_argument("--hosted", action="store_true", help="exercise hosted accounts and two-step verification over loopback HTTPS")
     parser.add_argument("--textures", action="store_true", help="exercise native image dialogs and the cape editor")
@@ -1091,14 +1099,14 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    forms = (args.textures, args.manager, args.proxies, args.hosted, args.local_auth)
+    forms = (args.textures, args.manager, args.proxies, args.hosted, args.local_auth, args.plugin_forms)
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
         parser.error("--api-hosts is a separate launcher check")
     if sum(forms) > 1:
         parser.error("choose one GUI replay")
     if any(forms) and (args.accounts or args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
-        parser.error("--manager, --proxies, --hosted, --local-auth and --textures run separately from the sign-in and join checks")
+        parser.error("--manager, --proxies, --hosted, --local-auth, --plugin-forms and --textures run separately from the sign-in and join checks")
     if args.accounts and (args.browser_prompts or args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
@@ -1116,7 +1124,7 @@ def main():
             print("PASS: Forge 1.20.1 browser prompts")
             return
         replay(root, issuer, args)
-    modes = {"local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+    modes = {"plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")

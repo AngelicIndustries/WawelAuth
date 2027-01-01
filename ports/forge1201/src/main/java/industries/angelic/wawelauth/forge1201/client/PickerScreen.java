@@ -22,6 +22,7 @@ import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
@@ -153,11 +154,11 @@ public final class PickerScreen extends AccountPopup {
                 () -> ClientAccounts.openLogin(this, provider, "", this::loginFinished), false));
         }
         int step = CONTROL_HEIGHT + FORM_GAP;
-        int perPage = Math.max(1, (height - 96) / step);
+        int perPage = Math.max(1, (height - 120) / step);
         page = Math.min(page, (rows.size() - 1) / perPage);
         int start = page * perPage, end = Math.min(rows.size(), start + perPage);
         boolean pages = rows.size() > perPage;
-        frame(68 + (end - start) * step);
+        frame(92 + (end - start) * step);
         button(left, top + 10, inner - 110, Component.translatable("wawelauth.gui.server_picker.server_proxy").getString(),
             false, this::proxy);
         if (!ClientAccounts.unavailable()) {
@@ -168,7 +169,14 @@ public final class PickerScreen extends AccountPopup {
                     minecraft.setScreen(new ManagerScreen(this, selected));
                 });
         }
-        int y = top + 32;
+        var mode = PluginControls.mode(server);
+        var forms = button(left, top + 32, inner, get("wawelauth.gui.server_login." + mode.id), false, () -> {
+            ((PluginControls.Entry) server).wawelauth$forms(mode.next().bind(server.ip));
+            ((JoinMultiplayerScreen) parent).getServers().save();
+            rebuildWidgets();
+        });
+        forms.setTooltip(Tooltip.create(Component.translatable("wawelauth.gui.server_login.tooltip")));
+        int y = top + 56;
         for (var row : rows.subList(start, end)) {
             button(left, y, inner, (row.active ? "> " : "") + row.label, row.active, row.action);
             y += step;

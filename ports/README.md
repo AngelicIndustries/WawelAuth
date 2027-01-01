@@ -37,6 +37,8 @@ The first admitted player keeps the name. Another player with that name gets `_2
 
 Install the same remapped jar on the client. In **Multiplayer**, select a saved server and open **Wawel Auth**. Pick an existing WA account or sign in. The server announcement filters the online providers already configured in WA.
 
+For AuthMe or LimboAuth, join with your usual Minecraft identity. **Plugin login forms** in the picker defaults to **Automatic**. A recognized server prompt opens the form. Pause to reopen it or use the plugin controls. The server can log commands, so use a unique password. WA saves the preference per server and sends commands only on confirmation.
+
 If the server advertises **Manage Local Auth**, check its HTTPS address and compare the SHA-256 fingerprint with the server owner. **Trust** verifies and adds the provider. Register or log in to bind an account to this server. Reopen **Manage Local Auth** to refresh registration availability.
 
 Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this file private. It contains session and refresh tokens. To isolate an instance, set `useOsConfigDir` to `false` in `config/wawelauth/local.json` before launching. This uses `config/wawelauth/client/accounts.db` and `config/wawelauth/default-providers/`.
@@ -124,6 +126,8 @@ python3 -B tests/harness/forge1201_gui.py \
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
 
 Pass `--textures` to test drag and drop, native file selection, model choice, GIF and APNG playback, cape creation, export and resets with a disposable offline account. This Linux replay needs Zenity, xclip, Python GTK 3 bindings and Pillow.
+
+Pass `--plugin-forms` to test client-only plugin dialogs, an interrupted registration and the pause controls. The runner uses a loopback Forge server with a small test mod accepting only fixed synthetic commands. It requires a JDK 17 with `javac` beside `java`.
 
 Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 

@@ -150,7 +150,7 @@ def join(port, issuer, name, identity, route, refusal=None):
 
 
 @contextmanager
-def running(root, java, generation):
+def running(root, java, generation, *, wa=True):
     log = root / f"server-{generation}.log"
     cmd = [java, "-Xms256M", "-Xmx1400M", "-XX:ActiveProcessorCount=3", "-Duser.home=" + str(root),
            "-Djava.io.tmpdir=" + str(root), "@" + ARGS, "nogui"]
@@ -159,7 +159,7 @@ def running(root, java, generation):
                                    start_new_session=True, text=True, env={"HOME": str(root), "PATH": os.environ["PATH"]})
     try:
         wait(lambda: "Done (" in read(log), "Forge 1.20.1 startup", process, 120)
-        require("Wawel Auth provider verification active" in read(log), "WA did not initialize")
+        require(("Wawel Auth provider verification active" in read(log)) == wa, "unexpected WA server state")
         print("Forge 1.20.1 ready", generation, flush=True)
         yield process, log
     finally:

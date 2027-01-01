@@ -9,7 +9,7 @@ import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 
 /** The otpauth label reserves ':' for the account separator. Preserve the port and path in both issuer fields. */
-final class AuthenticatorQr {
+public final class AuthenticatorQr {
 
     private AuthenticatorQr() {}
 
@@ -22,14 +22,14 @@ final class AuthenticatorQr {
         return forServer(root.substring("https://".length()), user, key);
     }
 
-    static BitMatrix forServer(String address, String user, String key)
+    public static BitMatrix forServer(String address, String user, String key)
         throws UnsupportedEncodingException, WriterException {
         String issuer = encode(address.replace(":", " - "));
         String uri = "otpauth://totp/" + issuer + ":" + encode(user) + "?secret=" + key + "&issuer=" + issuer;
         return new QRCodeWriter().encode(uri, BarcodeFormat.QR_CODE, 1, 1);
     }
 
-    static void drawQr(GuiFill fill, BitMatrix qr, int centerX, int centerY, int size) {
+    public static void drawQr(GuiFill fill, BitMatrix qr, int centerX, int centerY, int size) {
         if (qr == null || qr.getWidth() > size) return;
         int n = qr.getWidth(), scale = size / n;
         int x0 = centerX - n * scale / 2, y0 = centerY - n * scale / 2;

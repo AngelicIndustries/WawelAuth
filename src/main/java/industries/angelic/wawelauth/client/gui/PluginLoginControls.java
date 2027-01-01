@@ -34,37 +34,23 @@ public final class PluginLoginControls {
         Hints wawelauth$pluginLoginHints();
     }
 
-    public static final class Hints {
+    public static final class Hints extends PluginSession {
 
         private final ServerData server;
         private final String address;
         private final Session session;
-        private final boolean manual;
-        private final PluginPrompts prompts;
-
-        private final boolean limboTools;
 
         public Hints(Minecraft mc, ServerData server, Assistance mode, Hints previous) {
+            super(
+                Minecraft.getSystemTime(),
+                mode,
+                previous != null && previous.server == server
+                    && previous.session == mc.getSession()
+                    && server.serverIP.equals(previous.address)
+                    && previous.hasLimboTools());
             this.server = server;
             address = server.serverIP;
             session = mc.getSession();
-            manual = mode == Assistance.AUTHME;
-            LoginPlugin selected = switch (mode) {
-                case AUTHME -> LoginPlugin.AUTHME;
-                case LIMBOAUTH -> LoginPlugin.LIMBOAUTH;
-                default -> null;
-            };
-            prompts = new PluginPrompts(Minecraft.getSystemTime(), selected);
-            // Preserve only the proxy tools shortcut on this handler, never a pending form or signed-in state.
-            limboTools = mode == Assistance.LIMBOAUTH || (mode == Assistance.AUTO && previous != null
-                && previous.server == server
-                && previous.session == session
-                && address.equals(previous.address)
-                && previous.hasLimboTools());
-        }
-
-        boolean hasLimboTools() {
-            return limboTools || prompts.completedLimboLogin();
         }
 
         public boolean receive(IChatComponent message) {
@@ -177,7 +163,7 @@ public final class PluginLoginControls {
     }
 
     static boolean canManage(Minecraft mc, Hints hints) {
-        return hints != null && current(mc) == hints && hints.hasLimboTools() && hints.prompts.suggestion() == null;
+        return hints != null && current(mc) == hints && hints.canManage();
     }
 
     static boolean current(Minecraft mc, PluginPrompts prompts) {
@@ -186,7 +172,7 @@ public final class PluginLoginControls {
     }
 
     private static boolean enabled(Hints hints) {
-        return hints != null && (hints.manual || hints.prompts.canLogOut() || hints.prompts.suggestion() != null);
+        return hints != null && hints.hasForm();
     }
 
     // Only the explicit reconnect button may carry a matching draft across one connection attempt.

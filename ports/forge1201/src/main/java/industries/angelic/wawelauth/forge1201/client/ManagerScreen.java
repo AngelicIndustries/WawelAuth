@@ -54,7 +54,7 @@ public final class ManagerScreen extends Screen {
         .orElseThrow().getModInfo().getVersion();
     private static final ResourceLocation LOGO = icon("textures/gui/logo_2_outline.png");
     private static final ResourceLocation GEAR = icon("textures/gui/gears-sodium.png");
-    private static final ResourceLocation ACTIONS = icon("textures/" + AccountActionIcon.PATH + ".png");
+    static final ResourceLocation ACTIONS = icon("textures/" + AccountActionIcon.PATH + ".png");
     private static final PanoramaRenderer PANORAMA = new PanoramaRenderer(
         new CubeMap(ResourceLocation.fromNamespaceAndPath("minecraft", "textures/gui/title/background/panorama")));
 

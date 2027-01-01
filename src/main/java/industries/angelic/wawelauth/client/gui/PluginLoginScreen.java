@@ -177,23 +177,26 @@ public final class PluginLoginScreen extends PluginPromptScreen {
             mc.displayGuiScreen(null);
             return;
         }
-        if (awaitingReply && action == PluginAction.LOGIN && prompts.suggestion() == PluginAction.CODE) {
-            awaitingReply = false;
-            select(PluginAction.CODE);
-        }
-        if (awaitingReply && !prompts.waiting(Minecraft.getSystemTime())) {
-            String problem = prompts.errorKey();
-            if (problem == null) {
-                // Success or a custom response. Leave chat visible and never retry automatically.
-                mc.displayGuiScreen(null);
-                return;
+        if (awaitingReply) {
+            switch (PluginSession.reply(prompts, action, Minecraft.getSystemTime())) {
+                case CODE:
+                    awaitingReply = false;
+                    select(PluginAction.CODE);
+                    break;
+                case CLOSE:
+                    mc.displayGuiScreen(null);
+                    return;
+                case REJECTED:
+                    status = GuiText.tr(prompts.errorKey());
+                    prompts.clearSubmission();
+                    awaitingReply = false;
+                    secret.setFocused(true);
+                    confirmation.setFocused(false);
+                    initGui();
+                    break;
+                case WAIT:
+                    break;
             }
-            prompts.clearSubmission();
-            awaitingReply = false;
-            status = GuiText.tr(problem);
-            secret.setFocused(true);
-            confirmation.setFocused(false);
-            initGui();
         }
         secret.updateCursorCounter();
         confirmation.updateCursorCounter();

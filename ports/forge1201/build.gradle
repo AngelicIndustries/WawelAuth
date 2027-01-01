@@ -42,9 +42,8 @@ sourceSets.main.java {
     srcDir '../../src/main/java'
     include 'industries/angelic/wawelauth/forge1201/**'
     def wa = 'industries/angelic/wawelauth'
-    include "${wa}/client/auth/AccountForm.java", "${wa}/client/auth/LoginFlow.java", "${wa}/client/auth/LoginStep.java"
+    include "$wa/client/auth/**", "$wa/client/picker/ManualServerLogin.java"
     include "$wa/wawelclient/GameplayProxyChannel.java"
-    include "$wa/client/auth/ProviderDiscovery.java", "$wa/client/auth/ProviderEditor.java"
     file('../manager-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
     file('../account-sources.txt').eachLine { pattern -> include "$wa/wawelclient/$pattern" }
     def core = 'industries/angelic/wawelauth/wawelcore'
@@ -76,6 +75,10 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/client/render/animatedcape/AnimatedCapeDecodeTest.java'
     include 'industries/angelic/wawelauth/client/auth/AccountFormTest.java'
     include 'industries/angelic/wawelauth/client/auth/PasswordChangeTest.java'
+    include 'industries/angelic/wawelauth/client/auth/Plugin*Test.java'
+    include 'industries/angelic/wawelauth/client/auth/LimboAuth*Test.java'
+    include 'industries/angelic/wawelauth/client/picker/ServerLoginBindingTest.java'
+    include 'industries/angelic/wawelauth/client/gui/PluginSessionTest.java'
     include 'industries/angelic/wawelauth/client/gui/AuthenticatorQrTest.java'
     include 'industries/angelic/wawelauth/client/auth/ProviderFormTest.java'
     include 'industries/angelic/wawelauth/wawelclient/AccountStoreTest.java'
@@ -112,7 +115,7 @@ tasks.processResources {
             def entries = target.exists() ? new groovy.json.JsonSlurper().parse(target) : [:]
             source.eachLine('UTF-8') { line ->
                 int at = line.indexOf('=')
-                if (at > 0 && line =~ /^wawelauth\.gui\.(account_manager|server_picker|server_tooltip|common|status|add_provider|login|register|credentials|factor|plugin_login|local_auth|cape_creator|drop|file_picker)\./)
+                if (at > 0 && line =~ /^wawelauth\.gui\.(account_manager|server_picker|server_tooltip|common|status|add_provider|login|register|credentials|factor|plugin_login|server_login|limbo|authme|local_auth|cape_creator|drop|file_picker)\./)
                     entries[line.substring(0, at)] = line.substring(at + 1)
             }
             target.parentFile.mkdirs()

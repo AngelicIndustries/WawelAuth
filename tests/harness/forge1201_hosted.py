@@ -290,8 +290,8 @@ def local_replay(ui, server):
                                 (server.url,)).fetchall()
 
     def review():
-        ui.popup(134)
-        ui.click(480, 284)
+        ui.popup(110)
+        ui.click(480, 308)
         ui.popup(130)
 
     ui.click(480, 100)
@@ -321,7 +321,7 @@ def local_replay(ui, server):
     ui.click(600, 372)
     wait(lambda: server.probes == 2, "delayed metadata", ui.runner, 6)
     ui.click(350, 372)
-    ui.popup(134)
+    ui.popup(110)
     server.release.set()
     time.sleep(.5)
     require(not saved(), "closed review persisted a late result")
@@ -342,20 +342,20 @@ def local_replay(ui, server):
     ui.popup(132)
     ui.x("type", PASSWORD)
     ui.x("key", "Return")
-    ui.popup(110)
+    ui.popup(86)
     require(server.events == ["register", "authenticate"], "unexpected login flow")
     require(b"wawelAccountId" in (game / "servers.dat").read_bytes(), "local account not bound")
     ui.shot("local-bound")
     print("Verified local provider review, cancellation, stale announcement, invite registration and binding", flush=True)
     server.registration = "CLOSED"
     before = server.probes
-    ui.click(480, 308)
+    ui.click(480, 332)
     ui.popup(130)
     wait(lambda: server.probes > before, "refresh local account actions", ui.runner, 6)
     time.sleep(.5)
     ui.shot("local-closed")
     ui.click(450, 372)  # Register is now gone. The wider Cancel button occupies its former left edge.
-    ui.popup(110)
+    ui.popup(86)
     require(saved() == expected, "local provider duplicated or replaced")
     print("Verified provider reuse and live registration policy", flush=True)
     ui.x("key", "Escape")
