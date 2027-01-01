@@ -62,25 +62,43 @@ final class ProviderTextures {
         }
     }
 
-    static List<Asset> resolve(String issuer, UUID id, String name, Property property) throws Exception {
-        if (!property.hasSignature()) return List.of();
+    static boolean accepts(String issuer, UUID id, String name, Property replacement) {
+        try {
+            var authority = authority(issuer);
+            return authority != null && authority.verifiedPayload(id, name, replacement) != null;
+        } catch (Exception failure) {
+            return false;
+        }
+    }
+
+    private static ProviderTextures authority(String issuer) throws Exception {
         for (var provider : ClientAccounts.providers()) {
             if (!provider.issuer().equals(issuer)) continue;
             var key = new Authority(provider.name(), provider.apiRoot(), provider.localFingerprint());
-            var authority = authorities.get(key, () -> new ProviderTextures(provider,
+            return authorities.get(key, () -> new ProviderTextures(provider,
                 json(fetch(key.name(), key.root(), URI.create(key.root() + "/"), 128 * 1024))));
-            return authority.verify(id, name, property);
         }
-        return List.of();
+        return null;
     }
 
-    List<Asset> verify(UUID id, String name, Property property) {
-        if (!PropertyVerifier.verify(property.getValue(), property.getSignature(), key)) return List.of();
+    static List<Asset> resolve(String issuer, UUID id, String name, Property property) throws Exception {
+        if (!property.hasSignature()) return List.of();
+        var authority = authority(issuer);
+        return authority == null ? List.of() : authority.verify(id, name, property);
+    }
+
+    private JsonObject verifiedPayload(UUID id, String name, Property property) {
+        if (!PropertyVerifier.verify(property.getValue(), property.getSignature(), key)) return null;
         var payload = json(Base64Decoding.decode(property.getValue()));
         String profileId = payload.get("profileId").getAsString();
         if (!(id.toString().equalsIgnoreCase(profileId) || id.toString().replace("-", "").equalsIgnoreCase(profileId))
-            || !name.equals(payload.get("profileName").getAsString())) return List.of();
-        var textures = payload.getAsJsonObject("textures");
+            || !name.equals(payload.get("profileName").getAsString())) return null;
+        return payload.getAsJsonObject("textures");
+    }
+
+    List<Asset> verify(UUID id, String name, Property property) {
+        var textures = verifiedPayload(id, name, property);
+        if (textures == null) return List.of();
         var assets = new ArrayList<Asset>();
         for (Type type : List.of(Type.SKIN, Type.CAPE)) {
             if (!textures.has(type.name())) continue;

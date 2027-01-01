@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.UUID;
 import java.util.Map;
 import java.util.Set;
 
@@ -13,6 +15,7 @@ import javax.imageio.ImageIO;
 
 import industries.angelic.wawelauth.api.SkinImageUtil;
 import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture;
 import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -23,6 +26,7 @@ import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.client.render.animatedcape.CapeAnimation;
 import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 import net.minecraft.Util;
+import net.minecraft.network.Connection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.HttpTexture;
@@ -43,7 +47,41 @@ public final class PlayerTextures {
     private static final AccountTextures local = new AccountTextures();
     private static final Set<ResourceLocation> live = new HashSet<>();
 
+    public interface Appearance {
+        void wawelauth$resetTextures();
+    }
+
+    private static final Map<UUID, Property> pending = new HashMap<>();
+
     private PlayerTextures() {}
+
+    public static void release(ResourceLocation location) {
+        if (live.remove(location)) Minecraft.getInstance().getTextureManager().release(location);
+    }
+
+    public static void refresh(Connection source, UUID id, Property replacement) {
+        var mc = Minecraft.getInstance();
+        var connection = mc.getConnection();
+        if (connection == null || connection.getConnection() != source) return;
+        var player = connection.getPlayerInfo(id);
+        if (player == null) return;
+        var profile = player.getProfile();
+        String issuer = ServerProfile.issuer(profile);
+        String original = ServerProfile.original(profile, WawelForge.assignedNames(source));
+        if (issuer == null || original == null) return;
+        pending.put(id, replacement);
+        Util.ioPool().execute(() -> {
+            boolean accepted = ProviderTextures.accepts(issuer, id, original, replacement);
+            mc.execute(() -> {
+                if (pending.get(id) != replacement) return;
+                pending.remove(id);
+                if (!accepted || mc.getConnection() != connection || connection.getPlayerInfo(id) != player) return;
+                profile.getProperties().removeAll("textures");
+                profile.getProperties().put("textures", replacement);
+                ((Appearance) player).wawelauth$resetTextures();
+            });
+        });
+    }
 
     public static boolean register(GameProfile profile, SkinManager.SkinTextureCallback callback) {
         if (profile.getId() == null || callback == null) return false;
@@ -71,7 +109,8 @@ public final class PlayerTextures {
                     try {
                         var data = decode(asset.type(), asset.pixels());
                         mc.execute(() -> {
-                            if (connection == mc.getConnection() && connection.getPlayerInfo(id) == player) {
+                            if (connection == mc.getConnection() && connection.getPlayerInfo(id) == player
+                                && properties.size() == 1 && properties.iterator().next() == property) {
                                 var location = upload(mc, asset.type(), data);
                                 if (location == null) return;
                                 live.add(location);
@@ -159,6 +198,7 @@ public final class PlayerTextures {
         var textures = Minecraft.getInstance().getTextureManager();
         live.forEach(textures::release);
         live.clear();
+        pending.clear();
         local.close();
     }
 }

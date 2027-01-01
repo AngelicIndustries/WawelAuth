@@ -407,7 +407,7 @@ def dedicated_factors(ui):
     print("Verified two-step removal and password sign-in on the original UUID", flush=True)
 
 
-def dedicated_replay(ui, account=None):
+def dedicated_replay(ui, refresh, account=None):
     ui.click(480, 100)
     ui.click(850, 30)
     ui.picker_ready(0, 0, local=True)
@@ -437,6 +437,7 @@ def dedicated_replay(ui, account=None):
         wait(lambda: "Connected to a modded server" in read(ui.client_log), "native local play", ui.runner)
         time.sleep(2)
         ui.shot("dedicated-play")
+    refresh()
     ui.disconnect(NAME, 1)
     ui.quit()
 

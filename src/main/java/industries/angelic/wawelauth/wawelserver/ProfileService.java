@@ -136,7 +136,7 @@ public class ProfileService {
         return profile;
     }
 
-    private ProfileProperty buildTexturesProperty(WawelProfile profile, boolean signed) {
+    ProfileProperty buildTexturesProperty(WawelProfile profile, boolean signed) {
         String apiRoot = config.getEffectiveApiRoot();
 
         TextureData textureData = new TextureData(System.currentTimeMillis(), profile.getUuid(), profile.getName());

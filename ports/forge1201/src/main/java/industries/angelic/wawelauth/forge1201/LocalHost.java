@@ -5,6 +5,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -24,6 +25,7 @@ import industries.angelic.wawelauth.wawelserver.LocalAuthService;
 import industries.angelic.wawelauth.wawelserver.LocalAdmin;
 import io.netty.channel.Channel;
 import net.minecraft.network.Connection;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Dedicated-server lifetime of the local provider. No second listening socket. */
 final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
@@ -65,8 +67,7 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
                     + "out of config/wawelauth/data before restarting. Clients will need to review the new certificate.");
             });
             database.initialize();
-            // 1.20.1 sends profile properties at login. It has no live skin invalidation packet yet.
-            service = new LocalAuthService(data.toFile(), database, config, version, id -> {}, this::debug);
+            service = new LocalAuthService(data.toFile(), database, config, version, this::invalidate, this::debug);
             HttpsContextProvider.startMonitoring();
             workers = LocalAuthService.newHttpWorkerPool();
         } catch (RuntimeException | Error failure) {
@@ -74,6 +75,19 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
             database.close();
             throw failure;
         }
+    }
+
+    // Read and enqueue in order even if a skin upload and a cape deletion finish together.
+    private synchronized void invalidate(UUID id) {
+        var server = ServerLifecycleHooks.getCurrentServer();
+        var directory = WawelForge.directory();
+        if (server == null || directory == null || !directory.localOwner(this, id)) return;
+        var property = service.signedTextures(id);
+        if (property == null) return;
+        var update = new TextureUpdate(id, property.getValue(), property.getSignature());
+        server.execute(() -> {
+            if (WawelForge.directory() == directory) update.publish(server, sessionUrl);
+        });
     }
 
     void admin(LocalAdmin.Reply reply, String sender, boolean console, String[] args) {

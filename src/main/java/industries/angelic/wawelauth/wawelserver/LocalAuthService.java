@@ -14,6 +14,7 @@ import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.crypto.KeyManager;
 import industries.angelic.wawelauth.wawelcore.crypto.PropertySigner;
+import industries.angelic.wawelauth.wawelcore.data.ProfileProperty;
 import industries.angelic.wawelauth.wawelcore.storage.InviteDAO;
 import industries.angelic.wawelauth.wawelcore.storage.ProfileDAO;
 import industries.angelic.wawelauth.wawelcore.storage.SessionDAO;
@@ -65,6 +66,7 @@ public final class LocalAuthService {
     final ProfileDAO profileDAO;
     final TokenDAO tokenDAO;
     final InviteDAO inviteDAO;
+    private final ProfileService profileService;
     private final SessionService sessionService;
     final FactorStore factorStore;
     final TextureFileStore textureFileStore;
@@ -92,7 +94,7 @@ public final class LocalAuthService {
         sweepOrphanedTextures();
 
         // Services
-        ProfileService profileService = new ProfileService(signer, config);
+        profileService = new ProfileService(signer, config);
         rateLimiter = new RequestRateLimiter();
         factorStore = new FactorStore(database, stateDir.toPath());
         AuthService authService = new AuthService(
@@ -147,6 +149,12 @@ public final class LocalAuthService {
 
     public Map<String, Object> consumeLocalHasJoinedProfile(String username, String serverId, String ip) {
         return sessionService.consumeLocalHasJoinedProfile(username, serverId, ip);
+    }
+
+    /** Read after a committed upload or deletion, on the host's HTTP worker. */
+    public ProfileProperty signedTextures(UUID id) {
+        var profile = profileDAO.findByUuid(id);
+        return profile == null ? null : profileService.buildTexturesProperty(profile, true);
     }
 
     private void sweepOrphanedTextures() {

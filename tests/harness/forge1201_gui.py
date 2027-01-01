@@ -294,16 +294,17 @@ class Window:
             subprocess.run(["import", "-window", self.window, str(self.args.shots / (self.prefix + name + ".png"))],
                            check=True, env=self.env, timeout=6)
 
-    def check_color(self, region, color, label):
+    def check_color(self, region, color, label, *, present=True):
         # World lighting scales the RGB values. Check the hue over a patch of the rendered player.
         target = bytes.fromhex(color)
 
         def visible():
             pixels = subprocess.check_output(["import", "-window", self.window, "-crop", region, "-depth", "8", "rgb:-"],
                                              env=self.env, timeout=6)
-            return sum(max(pixel) > 70 and all(abs(a / max(pixel) - b / max(target)) < 0.1
-                                                 for a, b in zip(pixel, target))
-                       for pixel in struct.iter_unpack("BBB", pixels)) >= 100
+            count = sum(max(pixel) > 70 and all(abs(a / max(pixel) - b / max(target)) < 0.1
+                                                for a, b in zip(pixel, target))
+                        for pixel in struct.iter_unpack("BBB", pixels))
+            return (count >= 100) == present
 
         wait(visible, label, self.runner, 5)
 
@@ -507,6 +508,50 @@ def image_dialog(ui, file, save=False):
     wait(lambda: window not in find(), "native dialog closed", ui.runner, 7)
     ui.x("mousemove", "--window", ui.window, "460", "100")
     time.sleep(.8)
+
+def live_textures(ui, root, port):
+    """Update the synthetic fixture through its account API while the same player stays in the world."""
+    import http.client
+    import ssl
+    from forge1201_hosted import NAME, PASSWORD
+    context = ssl.create_default_context(cafile=str(root / "issuer.pem"))
+
+    def request(method, path, body=None, **headers):
+        with closing(http.client.HTTPSConnection(HOST, port, context=context, timeout=10)) as conn:
+            conn.request(method, "/auth/" + path, body, headers=headers)
+            response = conn.getresponse()
+            data = response.read()
+            require(response.status == (200 if method == "POST" else 204), f"{method} returned {response.status}")
+            return json.loads(data) if data else None
+
+    login = request("POST", "authserver/authenticate", json.dumps(dict(username=NAME, password=PASSWORD)),
+                    **{"Content-Type": "application/json"})
+    route = "api/user/profile/" + login["selectedProfile"]["id"] + "/"
+    headers = {"Authorization": "Bearer " + login["accessToken"]}
+    skin, cape = COLORS["second"]
+    ui.x("key", "F5")
+    try:
+        for kind, color, height in [("skin", skin, 64), ("cape", cape, 32)]:
+            body = (b'--wa-test\r\nContent-Disposition: form-data; name="file"; filename="fixture.png"\r\n'
+                    b'Content-Type: image/png\r\n\r\n' + texture_png(color, height) + b'\r\n--wa-test--\r\n')
+            request("PUT", route + kind, body, **headers, **{"Content-Type": "multipart/form-data; boundary=wa-test"})
+        ui.check_color("70x55+445+240", skin, "live skin")
+        ui.check_color("70x95+445+295", cape, "live cape")
+        ui.shot("live-textures")
+        ui.tab("live", ["second"])
+        request("DELETE", route + "cape", **headers)
+        ui.check_color("70x95+445+295", cape, "removed cape", present=False)
+        ui.check_color("70x55+445+240", skin, "retained skin")
+        ui.shot("live-skin")
+        request("DELETE", route + "skin", **headers)
+        ui.check_color("70x55+445+240", skin, "removed skin", present=False)
+        ui.shot("live-reset")
+    finally:
+        ui.x("key", "F5")
+        ui.x("key", "F5")
+    require(ui.server_events(NAME + " joined the game") == 1, "unexpected reconnect")
+    print("Verified live Local Auth uploads, Tab face and removal without reconnecting", flush=True)
+
 
 def dedicated_account(ui):
     from forge1201_hosted import dedicated_factors
@@ -1561,7 +1606,7 @@ def replay(root, issuer, args):
         with running(root, args.java, 1) as (server, log):
             with client(root, args, port, providers, "first", server, log) as ui:
                 try:
-                    dedicated_replay(ui, account=dedicated_account if args.dedicated_account else None)
+                    dedicated_replay(ui, lambda: live_textures(ui, root, port), account=dedicated_account if args.dedicated_account else None)
                 except Exception:
                     if not args.dedicated_account:
                         ui.shot("last")
