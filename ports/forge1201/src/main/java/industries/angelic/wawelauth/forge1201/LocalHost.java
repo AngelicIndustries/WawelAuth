@@ -1,0 +1,113 @@
+package industries.angelic.wawelauth.forge1201;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
+import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
+import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
+import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
+import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
+import industries.angelic.wawelauth.wawelnet.HttpRouter;
+import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
+import industries.angelic.wawelauth.wawelnet.ProtocolSwitchHandler;
+import industries.angelic.wawelauth.wawelserver.LocalAuthService;
+import io.netty.channel.Channel;
+import net.minecraft.network.Connection;
+
+/** Dedicated-server lifetime of the local provider. No second listening socket. */
+final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
+    private final ServerConfig config;
+    private final SqliteDatabase database;
+    private final LocalAuthService service;
+    private final ExecutorService workers;
+    final String sessionUrl;
+
+    static ServerConfig settings(Path path) throws IOException {
+        if (Files.notExists(path)) return null;
+        ServerConfig config = new Gson().fromJson(Files.readString(path), ServerConfig.class);
+        if (config == null) throw new IOException("Empty server.json");
+        if (!config.isWawelAuthEnabled() || !config.isLocalAuthEnabled()) return null;
+        config.validateOrThrow();
+        if (config.getRegistrationPolicy() == null) throw new IOException("Unknown Local Auth registration policy");
+        String root = ProviderEndpoint.key(config.getEffectiveApiRoot());
+        if (!config.getHttp().isHttpsEnabled() || root == null || !root.startsWith("https://")) {
+            throw new IOException("Local Auth requires HTTPS, an HTTPS publicBaseUrl and a relative apiRoot");
+        }
+        URI origin = URI.create(config.getPublicBaseUrl());
+        if (!origin.getRawPath().isEmpty() || origin.getPort() == 0 || origin.getPort() > 65535
+                || root.contains("?") || root.contains("#")) {
+            throw new IOException("Use an HTTPS origin for publicBaseUrl and a plain path for apiRoot");
+        }
+        config.ensureApiRootInSkinDomains();
+        return config;
+    }
+
+    LocalHost(Path directory, ServerConfig config, String version) throws IOException {
+        this.config = config;
+        sessionUrl = ProviderEndpoint.sessionKeyFromRoot(config.getEffectiveApiRoot());
+        Path data = Files.createDirectories(directory.resolve("data"));
+        database = new SqliteDatabase(data.resolve("wawelauth.db").toFile());
+        try {
+            HttpsContextProvider.prepareForStartup(config, directory.toFile(), message -> {
+                throw new IllegalStateException("The stored HTTPS certificate needs new hostnames. "
+                    + "Restore the previous server address or back up and move https-cert.der and https-private.der "
+                    + "out of config/wawelauth/data before restarting. Clients will need to review the new certificate.");
+            });
+            database.initialize();
+            // 1.20.1 sends profile properties at login. It has no live skin invalidation packet yet.
+            service = new LocalAuthService(data.toFile(), database, config, version, id -> {}, this::debug);
+            HttpsContextProvider.startMonitoring();
+            workers = LocalAuthService.newHttpWorkerPool();
+        } catch (RuntimeException | Error failure) {
+            HttpsContextProvider.shutdown();
+            database.close();
+            throw failure;
+        }
+    }
+
+    JsonObject advertisement() {
+        return WawelPingPayload.buildServerPayload(config, service.getKeyManager().getPublicKeyBase64());
+    }
+
+    SessionVerifier.Local verifier(String ip) {
+        return (name, serverId) -> service.consumeLocalHasJoinedProfile(name, serverId, ip);
+    }
+
+    void install(Channel channel, List<Connection> connections) {
+        ProtocolSwitchHandler.install(channel, connections, Connection.class, config.getHttp(), true,
+            () -> new HttpRequestHandler(this));
+    }
+
+    @Override public HttpRouter getRouter() { return service.getRouter(); }
+    @Override public ExecutorService getHttpWorkerPool() { return workers; }
+    @Override public String getApiLocationHeaderValue() {
+        String prefix = config.getApiRoutePrefix();
+        return prefix.isEmpty() ? "/" : prefix;
+    }
+
+    @Override public void debug(String message) { WawelCore.LOG.debug(message); }
+
+    @Override
+    public void close() {
+        HttpsContextProvider.shutdown();
+        workers.shutdown();
+        try {
+            if (!workers.awaitTermination(10, TimeUnit.SECONDS)) workers.shutdownNow();
+        } catch (InterruptedException interrupted) {
+            workers.shutdownNow();
+            Thread.currentThread().interrupt();
+        } finally {
+            database.close();
+        }
+    }
+}

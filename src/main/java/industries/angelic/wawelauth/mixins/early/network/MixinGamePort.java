@@ -1,6 +1,7 @@
 // Adapted from AngelLib MixinNetworkSystemPortUnification (2157406, LGPL-3.0).
 package industries.angelic.wawelauth.mixins.early.network;
 
+import net.minecraft.network.NetworkManager;
 import net.minecraft.network.NetworkSystem;
 
 import org.spongepowered.asm.mixin.Final;
@@ -12,7 +13,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelnet.GameNetwork;
+import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
 import industries.angelic.wawelauth.wawelnet.ProtocolSwitchHandler;
+import industries.angelic.wawelauth.wawelserver.WawelServer;
 import io.netty.channel.Channel;
 
 /**
@@ -35,11 +38,12 @@ public abstract class MixinGamePort {
             return;
         }
 
-        channel.pipeline()
-            .addFirst(
-                "wawelauth_protocol_switch",
-                new ProtocolSwitchHandler(
-                    ((AccessorNetworkSystem) this.networkSystem).wawelauth$getNetworkManagers(),
-                    http));
+        ProtocolSwitchHandler.install(
+            channel,
+            ((AccessorNetworkSystem) this.networkSystem).wawelauth$getNetworkManagers(),
+            NetworkManager.class,
+            http,
+            false,
+            () -> new HttpRequestHandler(WawelServer.instance()));
     }
 }

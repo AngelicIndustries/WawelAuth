@@ -3,6 +3,11 @@ package industries.angelic.wawelauth.wawelserver;
 import java.io.File;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import industries.angelic.wawelauth.wawelcore.WawelCore;
@@ -26,6 +31,27 @@ import industries.angelic.wawelauth.wawelnet.HttpRouter;
  * Local Yggdrasil routes for one server. The host owns the database, HTTP workers and game events.
  */
 public final class LocalAuthService {
+
+    private static final int HTTP_WORKER_THREADS = 8;
+    private static final int HTTP_WORKER_QUEUE_CAPACITY = 128;
+
+    public static ExecutorService newHttpWorkerPool() {
+        // Bounded pool keeps blocking route handlers (PBKDF2, fallback proxy, ImageIO)
+        // off the Netty event loops shared with player connections.
+        AtomicInteger threadIndex = new AtomicInteger(1);
+        return new ThreadPoolExecutor(
+            HTTP_WORKER_THREADS,
+            HTTP_WORKER_THREADS,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new LinkedBlockingQueue<>(HTTP_WORKER_QUEUE_CAPACITY),
+            runnable -> {
+                Thread thread = new Thread(runnable, "WawelAuth-HTTP-Worker-" + threadIndex.getAndIncrement());
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    }
 
     private final KeyManager keyManager;
     private final HttpRouter router;

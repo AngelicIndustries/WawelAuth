@@ -1,7 +1,5 @@
 package industries.angelic.wawelauth.wawelnet;
 
-import java.util.ArrayList;
-
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -14,7 +12,11 @@ import io.netty.handler.codec.http.HttpServerCodec;
 public class ProtocolSwitchHandlerTest {
 
     private final ServerConfig.Http config = new ServerConfig.Http();
-    private final ProtocolSwitchHandler handler = new ProtocolSwitchHandler(new ArrayList<>(), config);
+    private final ProtocolSwitchHandler handler = new ProtocolSwitchHandler(
+        config,
+        false,
+        () -> {},
+        () -> new HttpRequestHandler(null));
 
     @Test
     public void fragmentedGameHandshakeReachesTheOriginalPipelineIntact() {
@@ -34,6 +36,22 @@ public class ProtocolSwitchHandlerTest {
             data.release();
             channel.finish();
         }
+    }
+
+    @Test
+    public void httpsOnlyHostClosesPlainHttpBeforeDispatch() {
+        EmbeddedChannel channel = new EmbeddedChannel(
+            new ProtocolSwitchHandler(
+                config,
+                true,
+                () -> Assert.fail("Unexpected connection handoff"),
+                () -> new HttpRequestHandler(null)));
+        channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { 'P', 'O' }));
+        Assert.assertFalse(channel.isOpen());
+        Assert.assertNull(
+            channel.pipeline()
+                .get(HttpServerCodec.class));
+        channel.finish();
     }
 
     @Test

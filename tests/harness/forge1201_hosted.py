@@ -280,6 +280,50 @@ def local_status(hosted):
             worker.join()
 
 
+def register_local(ui, invite=None):
+    ui.click(480, 372)
+    ui.popup(84)
+    values = [NAME, PASSWORD, PASSWORD]
+    if invite:
+        values.append(invite)
+    for index, value in enumerate(values):
+        ui.click(350, 186 + index * 48)
+        ui.type_input(value)
+    ui.x("key", "Return")
+    ui.popup(132)
+    ui.type_input(PASSWORD)
+    ui.x("key", "Return")
+    ui.popup(86)
+
+
+def dedicated_replay(ui):
+    ui.click(480, 100)
+    ui.click(850, 30)
+    ui.popup(110)
+    ui.click(480, 308)
+    ui.popup(130)
+    ui.shot("dedicated-review")
+    ui.click(600, 372)
+    db = ui.client_log.parents[1] / "config/wawelauth/client/accounts.db"
+
+    def saved():
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT count(*) FROM providers WHERE manual_added=0 AND api_root LIKE 'https://127.0.0.1:%'").fetchone()[0] == 1
+
+    wait(saved, "native local provider", ui.runner, 8)
+    time.sleep(.5)
+    ui.shot("dedicated-trusted")
+    register_local(ui)
+    ui.shot("dedicated-bound")
+    ui.click(600, 414)
+    wait(lambda: NAME + " joined the game" in read(ui.log), "native local join", ui.server, 25)
+    wait(lambda: "Connected to a modded server" in read(ui.client_log), "native local play", ui.runner)
+    time.sleep(2)
+    ui.shot("dedicated-play")
+    ui.disconnect(NAME, 1)
+    ui.quit()
+
+
 def local_replay(ui, server):
     game = ui.client_log.parents[1]
     db = game / "config/wawelauth/client/accounts.db"
@@ -333,16 +377,7 @@ def local_replay(ui, server):
     require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "trust created a binding")
     time.sleep(.4)
     ui.shot("local-trusted")
-    ui.click(480, 372)
-    ui.popup(84)
-    for index, value in enumerate((NAME, PASSWORD, PASSWORD, INVITE)):
-        ui.click(350, 186 + index * 48)
-        ui.x("type", value)
-    ui.x("key", "Return")
-    ui.popup(132)
-    ui.x("type", PASSWORD)
-    ui.x("key", "Return")
-    ui.popup(86)
+    register_local(ui, INVITE)
     require(server.events == ["register", "authenticate"], "unexpected login flow")
     require(b"wawelAccountId" in (game / "servers.dat").read_bytes(), "local account not bound")
     ui.shot("local-bound")

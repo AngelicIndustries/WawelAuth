@@ -33,26 +33,52 @@ public class LoginDirectoryTest {
 
     @Test
     public void optInIsRequiredAndManagedWorldRequiresConfiguration() throws IOException {
-        assertNull(LoginDirectory.open(config, world, true));
+        assertNull(LoginDirectory.open(config, world, true, "test"));
         assertFalse(Files.exists(names));
         configure(ISSUER);
-        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, false));
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, false, "test"));
         assertFalse(Files.exists(names));
-        assertNotNull(LoginDirectory.open(config, world, true));
+        assertNotNull(LoginDirectory.open(config, world, true, "test"));
         Files.delete(config);
-        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
+    }
+
+    @Test
+    public void localHostRequiresExplicitOptInAndAValidOriginBeforeWritingState() throws IOException {
+        Path settings = config.resolveSibling("server.json");
+        Files.writeString(settings, "{}");
+        assertNull(LoginDirectory.open(config, world, true, "test"));
+        Files.writeString(settings, "{\"wawelAuthEnabled\":true,\"enableLocalAuth\":false}");
+        assertNull(LoginDirectory.open(config, world, true, "test"));
+        String enable = "{\"wawelAuthEnabled\":true,\"publicBaseUrl\":\"https://example.org\"";
+        for (String invalid : new String[]{
+                "{\"wawelAuthEnabled\":true}",
+                "{\"wawelAuthEnabled\":true,\"publicBaseUrl\":\"http://example.org\"}",
+                enable + ",\"apiRoot\":\"https://example.org/auth\"}",
+                enable + ",\"registration\":{\"policy\":\"INVALID\"}}",
+                enable + ",\"http\":{\"httpsEnabled\":false}}"
+        }) {
+            Files.writeString(settings, invalid);
+            assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
+        }
+        Files.writeString(settings, enable + "}");
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, false, "test"));
+        configure("https://example.org/auth/sessionserver/");
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
+        assertFalse(Files.exists(names));
+        assertFalse(Files.exists(config.resolveSibling("data")));
     }
 
     @Test
     public void invalidOrAmbiguousProvidersFailBeforeCreatingTheDirectory() throws IOException {
         configure();
-        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
         for (String url : new String[]{"", "http://example.org", ISSUER + "?test", ISSUER + "#test"}) {
             configure(url);
-            assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+            assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
         }
         configure(ISSUER, "EXAMPLE.ORG/sessionserver/");
-        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
         assertFalse(Files.exists(names));
     }
 
@@ -61,16 +87,16 @@ public class LoginDirectoryTest {
         configure(ISSUER);
         UUID id = UUID.randomUUID();
         Files.createFile(Files.createDirectory(world.resolve("playerdata")).resolve(id + ".dat"));
-        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
         assertFalse(Files.exists(names));
         Files.createDirectories(names.getParent());
         Files.writeString(names, "[]");
-        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
         var directory = new ServerNames(new WorldNames(names));
         try (var reservation = directory.reserve(id, ISSUER, "Alex")) {
             reservation.admit();
         }
-        assertNotNull(LoginDirectory.open(config, world, true));
+        assertNotNull(LoginDirectory.open(config, world, true, "test"));
         var reloaded = new ServerNames(new WorldNames(names));
         assertEquals(id, reloaded.find("alex").id);
         assertThrows(IllegalStateException.class, () -> reloaded.reserve(id, "https://other.example", "Alex"));
@@ -106,7 +132,7 @@ public class LoginDirectoryTest {
             + "\",\"original\":\"Alex\",\"name\":\"Alex\"}";
         for (String stored : new String[]{"", "[{}]", "[" + row + "," + row + "]"}) {
             Files.writeString(names, stored);
-            assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true));
+            assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
             assertEquals(stored, Files.readString(names));
         }
     }

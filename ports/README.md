@@ -7,19 +7,19 @@ Run each build from the checkout root. The wrapper is shared. Each project owns 
 | Minecraft 1.7.10, GTNH build | `./gradlew build` | `build/libs/` |
 | Minecraft 1.20.1, Forge 47.4.29, Java 17 | `./gradlew -p ports/forge1201 build` | `ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar` |
 
-The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for a real server. The jar ending in `-unobfuscated.jar` contains development names. Each `clean` affects only its own project.
+The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for a real server. The jars ending in `-thin.jar` and `-unobfuscated.jar` are build intermediates. Each `clean` affects only its own project.
 
 ## Sharing code
 
 The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects use the same account store, provider registry, picker model, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
 
-The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-sources.txt) without Minecraft or Forge. The legacy server uses this service. Forge 1.20.1 runs it in tests with its matching Netty HTTP codec. The modern jar does not host Local Auth yet.
+The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-sources.txt) without Minecraft or Forge. Both dedicated servers use the same service and HTTPS implementation. Forge 1.20.1 packages its matching Netty HTTP codec, Java OTP and Bouncy Castle in private packages.
 
 Keep loader events, mixin targets, Minecraft types and rendering in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
 ## Forge 1.20.1 server prototype
 
-Use a fresh dedicated server with `online-mode=true`. With no provider config or managed world, login follows Minecraft's normal path. To opt in, create `config/wawelauth/fallback-servers.json` before starting the server.
+Use a fresh dedicated server with `online-mode=true`. With no provider config or managed world, login follows Minecraft's normal path. To accept external accounts, create `config/wawelauth/fallback-servers.json` before starting the server.
 
 ```json
 {
@@ -30,6 +30,22 @@ Use a fresh dedicated server with `online-mode=true`. With no provider config or
 ```
 
 List every trusted provider, including Microsoft if wanted. WA checks enabled session servers in order and accepts the first positive response. Use HTTPS. Loopback HTTP is supported for tests. Provider details are public through marked server-list pings. Minecraft's optional IP check forwards the client address to each queried provider.
+
+To host accounts on the Minecraft port, create `config/wawelauth/server.json` with the public HTTPS origin and your registration policy. This example allows anyone to register. The default policy is `INVITE_ONLY`. Local Auth works alone or alongside the external providers above, with local joins checked first.
+
+```json
+{
+  "wawelAuthEnabled": true,
+  "enableLocalAuth": true,
+  "publicBaseUrl": "https://mc.example.org:25565",
+  "http": { "useExternalCertificate": true },
+  "registration": { "policy": "OPEN" }
+}
+```
+
+Put the certificate chain and matching unencrypted private key in `config/wawelauth/https/fullchain.pem` and `privkey.pem`. WA watches for renewals. For isolated tests, omitting `useExternalCertificate` generates a self-signed certificate. Clients must already trust that certificate for HTTPS. The picker separately checks the provider signing key.
+
+Back up `config/wawelauth/data/` privately with the world. It contains the account database, signing keys and textures. The modern host serves the account API only. Skin changes reach players at the next login. The legacy web and administration pages remain on 1.7.10.
 
 Back up `world/data/wawelauth-names.json` with the world. The server refuses to load a managed world without its config or player files without matching ownership records. A conflicting issuer for the same UUID is refused.
 
@@ -112,7 +128,7 @@ python3 -B tests/harness/forge1201.py \
   --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
 ```
 
-The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. It does not exercise a graphical client or chat.
+The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. Add `--local-auth` to register and join over same-port HTTPS, then restart with a second issuer and check both logins.
 
 
 ### Graphical replay
@@ -145,6 +161,8 @@ To run stock plugins with WA only on the client, point `--runtime` at a director
 See `tests/harness/{authme_totp,limboauth,proxy_fixture,forge1201_live_plugins}.py` for filenames and SHA-256 checks. Paper can use a cached `mojang_1.21.11.jar` and downloads plugin libraries at startup. The Velocity replay requires `zbarimg` for local QR decoding and runs two vanilla backends to check transfers.
 
 Use `--live-plugin limboauth-veto` with the same Velocity jars and a full JDK 25 to test a refusal after two-step verification. This variant compiles McHarness’s `probe/server/LimboVeto.java`. The first login must end on the disconnect screen without reaching either backend. The next login must ask for both factors and reach the first backend. The regular `limboauth` run keeps the proxy free of test plugins and exercises a registration timeout.
+
+Pass `--dedicated-local` to register, sign in and join a real Forge server through the picker. The harness issues a temporary certificate trusted only by the disposable client.
 
 Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 

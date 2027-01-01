@@ -162,7 +162,7 @@ def launch_args(args, game):
         for key, suffix in (("auth", "authserver"), ("account", "api"),
                             ("session", "sessionserver"), ("services", "minecraftservices")):
             options.append(f"-Dminecraft.api.{key}.host={args.launcher_root}/{suffix}")
-    if args.hosted or args.local_auth:
+    if getattr(args, "fixture_trust", None):
         options.append("-Djavax.net.ssl.trustStore=" + str(args.fixture_trust))
     return [str(args.java), "-XX:ActiveProcessorCount=4", "-Xmx1700m", "-Duser.home=" + str(game.parent),
             *options, "-cp", ":".join(classpath.values()), forge["mainClass"], *forge["arguments"]["game"],
@@ -1115,6 +1115,25 @@ def replay(root, issuer, args):
                 saved["providerRules"]["disableCapeUpload"] = ["["]
                 config.write_text(json.dumps(saved))
         return
+    if args.dedicated_local:
+        from types import SimpleNamespace
+        from https_fixture import loopback_certificate
+        from forge1201_hosted import dedicated_replay
+        port = prepare(root, args, [], gui=True)
+        config = root / "config/wawelauth"
+        args.fixture_trust, provision = loopback_certificate(root)
+        provision(SimpleNamespace(db=config / "data/wawelauth.db"))
+        (config / "server.json").write_text(json.dumps(dict(
+            wawelAuthEnabled=True, publicBaseUrl=f"https://{HOST}:{port}",
+            http={"useExternalCertificate": True}, registration={"policy": "OPEN"})))
+        with running(root, args.java, 1) as (server, log):
+            with client(root, args, port, providers, "first", server, log) as ui:
+                try:
+                    dedicated_replay(ui)
+                except Exception:
+                    ui.shot("last")
+                    raise
+        return
     if args.hosted or args.local_auth:
         import forge1201_hosted
         with ExitStack() as stack:
@@ -1213,6 +1232,7 @@ def main():
     parser.add_argument("--server-java", type=lambda value: Path(value).resolve(strict=True),
                         help="Java executable for Paper or Velocity")
     parser.add_argument("--plugin-forms", action="store_true", help="client-side AuthMe and LimboAuth dialogs with synthetic commands")
+    parser.add_argument("--dedicated-local", action="store_true", help="register and join a real WA dedicated host")
     parser.add_argument("--local-auth", action="store_true", help="review a local provider from the server picker")
     parser.add_argument("--hosted", action="store_true", help="exercise hosted accounts and two-step verification over loopback HTTPS")
     parser.add_argument("--textures", action="store_true", help="exercise native image dialogs and the cape editor")
@@ -1224,7 +1244,7 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    forms = (args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
+    forms = (args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
         parser.error("--api-hosts is a separate launcher check")
@@ -1257,7 +1277,7 @@ def main():
                 root, args, endpoint.port, providers, "first", endpoint.process, endpoint.log))
         else:
             replay(root, issuer, args)
-    modes = {"settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+    modes = {"dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = args.live_plugin or next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")

@@ -2,14 +2,13 @@ package industries.angelic.wawelauth.wawelnet;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
-import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.compat.angellib.AngelLibBridge;
-import industries.angelic.wawelauth.wawelserver.WawelServer;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFutureListener;
@@ -39,17 +38,29 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping()
         .create();
 
+    public interface Host {
+
+        HttpRouter getRouter();
+
+        ExecutorService getHttpWorkerPool();
+
+        String getApiLocationHeaderValue();
+
+        default boolean forward(ChannelHandlerContext ctx, FullHttpRequest request) {
+            return false;
+        }
+
+        default void debug(String message) {}
+    }
+
+    private final Host server;
+
+    public HttpRequestHandler(Host server) {
+        this.server = server;
+    }
+
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest request) {
-        WawelAuth.debug(
-            "HTTP " + request.getMethod()
-                + " "
-                + request.getUri()
-                + " from "
-                + ctx.channel()
-                    .remoteAddress());
-
-        WawelServer server = WawelServer.instance();
         if (server == null) {
             sendJson(
                 ctx,
@@ -61,9 +72,10 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
         HttpRouter router = server.getRouter();
         String path = new QueryStringDecoder(request.getUri()).path();
 
+        server.debug("HTTP " + request.getMethod() + " " + path);
         HttpRouter.MatchResult match = router.match(request.getMethod(), path);
         if (match == null) {
-            if (GameNetwork.usesAngelLib() && AngelLibBridge.forward(ctx, request)) {
+            if (server.forward(ctx, request)) {
                 return;
             }
             sendJson(
@@ -104,7 +116,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
                 });
         } catch (RejectedExecutionException e) {
             request.release();
-            WawelAuth.LOG.warn(
+            WawelCore.LOG.warn(
                 "HTTP worker pool saturated, rejecting {} {} from {}",
                 request.getMethod(),
                 path,
@@ -117,7 +129,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
         }
     }
 
-    private static void dispatch(ChannelHandlerContext ctx, FullHttpRequest request, HttpRouter.MatchResult match,
+    private void dispatch(ChannelHandlerContext ctx, FullHttpRequest request, HttpRouter.MatchResult match,
         RequestContext reqCtx, String path) {
         try {
             Object result = match.getHandler()
@@ -131,7 +143,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
                 sendJson(ctx, HttpResponseStatus.OK, GSON.toJson(result));
             }
         } catch (NetException e) {
-            WawelAuth.debug(
+            server.debug(
                 "HTTP " + e.getHttpStatus()
                     .code() + " " + e.getErrorType() + ": " + e.getErrorMessage());
             Map<String, String> errorBody = new LinkedHashMap<>();
@@ -139,7 +151,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
             errorBody.put("errorMessage", e.getErrorMessage());
             sendJson(ctx, e.getHttpStatus(), GSON.toJson(errorBody));
         } catch (Exception e) {
-            WawelAuth.LOG.warn(
+            WawelCore.LOG.warn(
                 "Unhandled exception in route handler for {} {}: {}",
                 request.getMethod(),
                 path,
@@ -154,7 +166,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
 
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
-        WawelAuth.LOG.warn(
+        WawelCore.LOG.warn(
             "HTTP handler exception from {}: {}",
             ctx.channel()
                 .remoteAddress(),
@@ -169,7 +181,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
         }
     }
 
-    private static void sendJson(ChannelHandlerContext ctx, HttpResponseStatus status, String body) {
+    private void sendJson(ChannelHandlerContext ctx, HttpResponseStatus status, String body) {
         ByteBuf content = Unpooled.copiedBuffer(body, CharsetUtil.UTF_8);
         FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, status, content);
         response.headers()
@@ -183,7 +195,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
             .addListener(ChannelFutureListener.CLOSE);
     }
 
-    private static void sendNoContent(ChannelHandlerContext ctx) {
+    private void sendNoContent(ChannelHandlerContext ctx) {
         FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.NO_CONTENT);
         response.headers()
             .set(HttpHeaders.Names.CACHE_CONTROL, "no-store");
@@ -192,7 +204,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
             .addListener(ChannelFutureListener.CLOSE);
     }
 
-    private static void sendBinary(ChannelHandlerContext ctx, BinaryResponse binary) {
+    private void sendBinary(ChannelHandlerContext ctx, BinaryResponse binary) {
         ByteBuf content = Unpooled.wrappedBuffer(binary.getData());
         FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK, content);
         response.headers()
@@ -209,8 +221,7 @@ public class HttpRequestHandler extends SimpleChannelInboundHandler<FullHttpRequ
             .addListener(ChannelFutureListener.CLOSE);
     }
 
-    private static void setCommonHeaders(FullHttpResponse response) {
-        WawelServer server = WawelServer.instance();
+    private void setCommonHeaders(FullHttpResponse response) {
         String aliLocation = server != null ? server.getApiLocationHeaderValue() : "/";
         response.headers()
             .set(HttpHeaders.Names.CONNECTION, HttpHeaders.Values.CLOSE);

@@ -1,5 +1,8 @@
+wawelnet/HttpRequestHandler.java
 wawelnet/HttpRouter.java
+wawelnet/HttpsContextProvider.java
 wawelnet/NetException.java
+wawelnet/ProtocolSwitchHandler.java
 wawelnet/RequestContext.java
 wawelnet/RouteHandler.java
 wawelserver/AuthService.java

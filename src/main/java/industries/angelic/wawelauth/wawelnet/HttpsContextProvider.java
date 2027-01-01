@@ -37,6 +37,7 @@ import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -55,9 +56,7 @@ import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.ContentSigner;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
-import cpw.mods.fml.common.StartupQuery;
-import industries.angelic.wawelauth.Config;
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.util.HexUtil;
 import industries.angelic.wawelauth.wawelcore.util.OwnerOnlyFileIO;
@@ -84,19 +83,26 @@ public final class HttpsContextProvider {
 
     private HttpsContextProvider() {}
 
-    public static synchronized void prepareForStartup() {
+    private static ServerConfig config;
+    private static File directory;
+
+    public static synchronized void prepareForStartup(ServerConfig settings, File configDir,
+        Consumer<String> confirmRegeneration) {
         if (active != null) return;
+        config = settings;
+        directory = configDir;
         try {
-            if (Config.server()
-                .getHttp()
+            if (config.getHttp()
                 .usesExternalCertificate()) {
                 install(loadExternal(null));
             } else {
-                install(loadOrGenerate(new File(Config.getConfigDir(), "data")));
+                install(loadOrGenerate(new File(directory, "data"), confirmRegeneration));
             }
-        } catch (StartupQuery.AbortedException e) {
+        } catch (RuntimeException e) {
+            shutdown();
             throw e;
         } catch (Exception e) {
+            shutdown();
             throw new RuntimeException("Failed to initialize same-port HTTPS", e);
         }
     }
@@ -138,6 +144,8 @@ public final class HttpsContextProvider {
         if (monitor != null) monitor.shutdownNow();
         monitor = null;
         active = null;
+        config = null;
+        directory = null;
         nextFailureLog = Instant.MIN;
     }
 
@@ -150,7 +158,7 @@ public final class HttpsContextProvider {
                 nextFailureLog = Instant.MIN;
             } catch (Exception e) {
                 if (!now.isBefore(nextFailureLog)) {
-                    WawelAuth.LOG.warn(
+                    WawelCore.LOG.warn(
                         "HTTPS reload failed ({}). Keeping the active certificate and retrying. Check fullchain.pem and privkey.pem.",
                         e.getClass()
                             .getSimpleName());
@@ -171,13 +179,10 @@ public final class HttpsContextProvider {
     }
 
     private static HttpsCertificate loadExternal(byte[] installedDigest) throws Exception {
-        URI origin = new URI(
-            Config.server()
-                .getPublicBaseUrl());
+        URI origin = new URI(config.getPublicBaseUrl());
         if (!"https".equalsIgnoreCase(origin.getScheme()) || origin.getHost() == null)
             throw new IOException("External HTTPS requires an HTTPS publicBaseUrl");
-        HttpsCertificate loaded = HttpsCertificate
-            .readPem(new File(Config.getConfigDir(), "https").toPath(), installedDigest);
+        HttpsCertificate loaded = HttpsCertificate.readPem(new File(directory, "https").toPath(), installedDigest);
         if (loaded == null) return null;
         if (!containsSubjectAltName(loaded.chain[0].getSubjectAlternativeNames(), subjectAltName(origin.getHost())))
             throw new IOException("External HTTPS certificate does not cover " + origin.getHost());
@@ -188,7 +193,7 @@ public final class HttpsContextProvider {
         Active candidate = new Active(loaded);
         active = candidate;
         nextFailureLog = Instant.MIN;
-        WawelAuth.LOG.info(
+        WawelCore.LOG.info(
             "Same-port HTTPS enabled with {} certificate fingerprint SHA-256 {}",
             loaded.pemDigest != null ? "external" : "self-signed",
             candidate.fingerprint);
@@ -214,11 +219,12 @@ public final class HttpsContextProvider {
 
         void warnIfExpiring(Instant now) {
             String warning = expiry.warning(now);
-            if (warning != null) WawelAuth.LOG.warn(warning);
+            if (warning != null) WawelCore.LOG.warn(warning);
         }
     }
 
-    private static HttpsCertificate loadOrGenerate(File stateDir) throws Exception {
+    private static HttpsCertificate loadOrGenerate(File stateDir, Consumer<String> confirmRegeneration)
+        throws Exception {
         if (!stateDir.exists() && !stateDir.mkdirs()) {
             throw new IOException("Failed to create state directory: " + stateDir);
         }
@@ -241,11 +247,12 @@ public final class HttpsContextProvider {
             List<SubjectAltName> requiredNames = collectSubjectAltNames();
             List<SubjectAltName> missingNames = missingSubjectAltNames(certificate, requiredNames);
             if (!missingNames.isEmpty()) {
-                confirmCertificateRegeneration(stateDir, keyFile, certFile, certificate, requiredNames, missingNames);
+                confirmRegeneration
+                    .accept(regenerationMessage(stateDir, keyFile, certFile, certificate, requiredNames, missingNames));
                 File backupDir = backupExistingCertificateFiles(stateDir, keyFile, certFile);
                 certificate = createSelfSignedCertificate(privateKey, certificate.getPublicKey(), requiredNames);
                 writeCertificateAtomically(certFile, certificate.getEncoded());
-                WawelAuth.LOG.warn(
+                WawelCore.LOG.warn(
                     "Regenerated same-port HTTPS certificate with updated SANs. Previous certificate backup: {}",
                     backupDir.getAbsolutePath());
             }
@@ -262,7 +269,7 @@ public final class HttpsContextProvider {
             pair.getPrivate()
                 .getEncoded());
         writeCertificateAtomically(certFile, certificate.getEncoded());
-        WawelAuth.LOG.info("Generated same-port HTTPS certificate in {}", stateDir.getAbsolutePath());
+        WawelCore.LOG.info("Generated same-port HTTPS certificate in {}", stateDir.getAbsolutePath());
         return new HttpsCertificate(pair.getPrivate(), certificate);
     }
 
@@ -337,7 +344,6 @@ public final class HttpsContextProvider {
         hosts.add("127.0.0.1");
         hosts.add("::1");
 
-        ServerConfig config = Config.server();
         addHost(hosts, config.getPublicBaseUrl());
         addHost(hosts, config.getEffectiveApiRoot());
         addHost(hosts, config.getServerAddress());
@@ -451,9 +457,8 @@ public final class HttpsContextProvider {
         return false;
     }
 
-    private static void confirmCertificateRegeneration(File stateDir, File keyFile, File certFile,
-        X509Certificate certificate, List<SubjectAltName> requiredNames, List<SubjectAltName> missingNames)
-        throws GeneralSecurityException {
+    private static String regenerationMessage(File stateDir, File keyFile, File certFile, X509Certificate certificate,
+        List<SubjectAltName> requiredNames, List<SubjectAltName> missingNames) throws GeneralSecurityException {
         String fingerprint = sha256Fingerprint(certificate.getEncoded());
         String message = "WawelAuth same-port HTTPS certificate does not cover the current configured hostnames.\n\n"
             + "Certificate: "
@@ -477,36 +482,13 @@ public final class HttpsContextProvider {
             + "and regenerate the self-signed certificate using the existing HTTPS private key.\n"
             + "Cancel to abort server startup.";
 
-        WawelAuth.LOG.error("============================================================");
-        WawelAuth.LOG.error("WawelAuth same-port HTTPS certificate SANs are stale.");
-        WawelAuth.LOG.error("Certificate: {}", certFile.getAbsolutePath());
-        WawelAuth.LOG.error("Current certificate fingerprint SHA-256: {}", fingerprint);
-        WawelAuth.LOG.error("Missing SAN entries: {}", formatSubjectAltNames(missingNames));
-        WawelAuth.LOG.error("Required SAN entries: {}", formatSubjectAltNames(requiredNames));
-        WawelAuth.LOG.error("Confirm the FML prompt to regenerate, or cancel to abort startup.");
-        WawelAuth.LOG.error("============================================================");
-
-        if (!confirmStartupQuery(message)) {
-            WawelAuth.LOG.error("WawelAuth HTTPS certificate regeneration was cancelled; aborting server startup.");
-            StartupQuery.abort();
-        }
-    }
-
-    private static boolean confirmStartupQuery(String message) {
-        String queryResult = System.getProperty("fml.queryResult");
-        if (queryResult != null) {
-            WawelAuth.LOG.info(
-                "Using fml.queryResult={} to answer WawelAuth HTTPS certificate regeneration prompt.",
-                queryResult);
-            if ("confirm".equalsIgnoreCase(queryResult)) {
-                return true;
-            }
-            if ("cancel".equalsIgnoreCase(queryResult)) {
-                return false;
-            }
-            WawelAuth.LOG.warn("Invalid fml.queryResult value '{}'; expected confirm or cancel.", queryResult);
-        }
-        return StartupQuery.confirm(message);
+        WawelCore.LOG.error("============================================================");
+        WawelCore.LOG.error("WawelAuth same-port HTTPS certificate SANs are stale.");
+        WawelCore.LOG.error("Certificate: {}", certFile.getAbsolutePath());
+        WawelCore.LOG.error("Current certificate fingerprint SHA-256: {}", fingerprint);
+        WawelCore.LOG.error("Missing SAN entries: {}", formatSubjectAltNames(missingNames));
+        WawelCore.LOG.error("Required SAN entries: {}", formatSubjectAltNames(requiredNames));
+        return message;
     }
 
     private static File backupExistingCertificateFiles(File stateDir, File keyFile, File certFile) throws IOException {

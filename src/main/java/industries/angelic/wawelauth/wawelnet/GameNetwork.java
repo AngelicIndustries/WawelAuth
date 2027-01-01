@@ -9,6 +9,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.StartupQuery;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.compat.angellib.AngelLibBridge;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
@@ -44,6 +45,30 @@ public final class GameNetwork {
 
     public static boolean usesAngelLib() {
         return angelLib;
+    }
+
+    public static void confirmRegeneration(String message) {
+        if (!confirmStartupQuery(message)) {
+            WawelAuth.LOG.error("WawelAuth HTTPS certificate regeneration was cancelled. Aborting server startup.");
+            StartupQuery.abort();
+        }
+    }
+
+    private static boolean confirmStartupQuery(String message) {
+        String queryResult = System.getProperty("fml.queryResult");
+        if (queryResult != null) {
+            WawelAuth.LOG.info(
+                "Using fml.queryResult={} to answer WawelAuth HTTPS certificate regeneration prompt.",
+                queryResult);
+            if ("confirm".equalsIgnoreCase(queryResult)) {
+                return true;
+            }
+            if ("cancel".equalsIgnoreCase(queryResult)) {
+                return false;
+            }
+            WawelAuth.LOG.warn("Invalid fml.queryResult value '{}'; expected confirm or cancel.", queryResult);
+        }
+        return StartupQuery.confirm(message);
     }
 
     public static void startHttp(ServerConfig.Http config) {

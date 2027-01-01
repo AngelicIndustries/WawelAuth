@@ -15,6 +15,7 @@ import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
 import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
+import industries.angelic.wawelauth.wawelserver.WawelServer;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.FullHttpRequest;
 
@@ -35,8 +36,10 @@ public final class AngelLibBridge {
     }
 
     public static void installHttp(ServerConfig.Http http) {
-        HttpPortUnification
-            .setRequestHandler(HttpRequestHandler::new, http.getReadTimeoutSeconds(), http.getMaxContentLengthBytes());
+        HttpPortUnification.setRequestHandler(
+            () -> new HttpRequestHandler(WawelServer.instance()),
+            http.getReadTimeoutSeconds(),
+            http.getMaxContentLengthBytes());
         if (http.isHttpsEnabled()) {
             HttpPortUnification
                 .setHttpsSupport(HttpsContextProvider::newServerEngine, http.getTlsHandshakeTimeoutSeconds());

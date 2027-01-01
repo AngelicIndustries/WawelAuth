@@ -3,11 +3,12 @@ package industries.angelic.wawelauth.wawelnet;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-
-import net.minecraft.network.NetworkManager;
+import java.util.function.Supplier;
 
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.ByteToMessageDecoder;
@@ -22,12 +23,30 @@ public final class ProtocolSwitchHandler extends ByteToMessageDecoder {
     static final String TIMEOUT_HANDLER_NAME = "http_timeout";
     static final String SSL_HANDLER_NAME = "https_ssl";
 
-    private final List<?> networkManagers;
     private final ServerConfig.Http http;
+    private final Runnable detach;
+    private final Supplier<HttpRequestHandler> handler;
+    private final boolean httpsOnly;
 
-    public ProtocolSwitchHandler(List<?> networkManagers, ServerConfig.Http http) {
-        this.networkManagers = networkManagers;
+    public static void install(Channel channel, List<?> connections, Class<? extends ChannelHandler> connectionType,
+        ServerConfig.Http http, boolean httpsOnly, Supplier<HttpRequestHandler> handler) {
+        ChannelHandler manager = channel.pipeline()
+            .get(connectionType);
+        if (manager == null) throw new IllegalStateException("Missing Minecraft connection in game pipeline");
+        channel.pipeline()
+            .addFirst("wawelauth_protocol_switch", new ProtocolSwitchHandler(http, httpsOnly, () -> {
+                synchronized (connections) {
+                    connections.remove(manager);
+                }
+            }, handler));
+    }
+
+    ProtocolSwitchHandler(ServerConfig.Http http, boolean httpsOnly, Runnable detach,
+        Supplier<HttpRequestHandler> handler) {
         this.http = http;
+        this.httpsOnly = httpsOnly;
+        this.detach = detach;
+        this.handler = handler;
     }
 
     @Override
@@ -39,7 +58,8 @@ public final class ProtocolSwitchHandler extends ByteToMessageDecoder {
         if (tls && !http.isHttpsEnabled()) {
             ctx.close();
         } else if (tls || isHttp(first, second)) {
-            switchToHttp(ctx, tls);
+            if (httpsOnly && !tls) ctx.close();
+            else switchToHttp(ctx, tls);
         } else {
             ctx.pipeline()
                 .remove(this);
@@ -58,13 +78,8 @@ public final class ProtocolSwitchHandler extends ByteToMessageDecoder {
 
     private void switchToHttp(ChannelHandlerContext ctx, boolean https) {
         ChannelPipeline pipeline = ctx.pipeline();
-        NetworkManager manager = pipeline.get(NetworkManager.class);
-        if (manager != null) {
-            // No game packets will arrive on this connection. Retire it from NetworkSystem.networkTick.
-            synchronized (networkManagers) {
-                networkManagers.remove(manager);
-            }
-        }
+        // No game packets will arrive. Retire the connection from the host's tick list.
+        detach.run();
         for (String name : pipeline.names()) {
             if (pipeline.get(name) != null && pipeline.get(name) != this) pipeline.remove(name);
         }
@@ -77,7 +92,7 @@ public final class ProtocolSwitchHandler extends ByteToMessageDecoder {
         }
         pipeline.addLast("http_codec", new HttpServerCodec());
         pipeline.addLast("http_aggregator", new HttpObjectAggregator(http.getMaxContentLengthBytes()));
-        pipeline.addLast("http_handler", new HttpRequestHandler());
+        pipeline.addLast("http_handler", handler.get());
 
         // Removing ourselves makes ByteToMessageDecoder.handlerRemoved() fire
         // the buffered bytes into the next handler.

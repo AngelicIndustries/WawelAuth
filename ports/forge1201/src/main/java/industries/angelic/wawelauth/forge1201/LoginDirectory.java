@@ -22,18 +22,22 @@ import industries.angelic.wawelauth.wawelcore.ping.ProviderStatus;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import io.netty.channel.Channel;
+import net.minecraft.network.Connection;
 
-public final class LoginDirectory {
+public final class LoginDirectory implements AutoCloseable {
     private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
     private final SessionVerifier sessions = SessionVerifier.forProxy(ignored -> {});
     private final List<FallbackServer> providers;
     private final ServerNames names;
     private final JsonObject advertisement;
+    private final LocalHost host;
 
-    private LoginDirectory(List<FallbackServer> providers, WorldNames store) {
+    private LoginDirectory(List<FallbackServer> providers, WorldNames store, LocalHost host) {
+        this.host = host;
         this.providers = List.copyOf(providers);
         this.names = new ServerNames(store);
-        this.advertisement = WawelPingPayload.buildExternalPayload(this.providers);
+        this.advertisement = host == null ? WawelPingPayload.buildExternalPayload(this.providers) : host.advertisement();
     }
 
     public String status(String cachedStatus) {
@@ -44,16 +48,20 @@ public final class LoginDirectory {
         return name != null && USERNAME.matcher(name).matches();
     }
 
-    static LoginDirectory open(Path config, Path world, boolean online) throws IOException {
+    static LoginDirectory open(Path config, Path world, boolean online, String version) throws IOException {
         Path file = world.resolve("data/wawelauth-names.json");
-        if (Files.notExists(config) && Files.notExists(file)) return null;
+        var local = LocalHost.settings(config.resolveSibling("server.json"));
+        if (local == null && Files.notExists(config) && Files.notExists(file)) return null;
         if (!online) throw new IOException("Wawel Auth requires online-mode=true");
-        if (!Files.isRegularFile(config)) throw new IOException("Missing provider configuration for managed world");
-        var settings = new Gson().fromJson(Files.readString(config), FallbackServersConfig.class);
-        if (settings == null) throw new IOException("Empty provider configuration");
-        var providers = settings.getEnabledFallbackServers();
-        if (providers.isEmpty()) throw new IOException("No enabled session providers");
+        List<FallbackServer> providers = List.of();
+        if (!Files.notExists(config)) {
+            var settings = new Gson().fromJson(Files.readString(config), FallbackServersConfig.class);
+            if (settings == null) throw new IOException("Empty provider configuration");
+            providers = settings.getEnabledFallbackServers();
+        }
+        if (local == null && providers.isEmpty()) throw new IOException("No enabled session providers");
         Set<String> issuers = new HashSet<>();
+        if (local != null) issuers.add(ProviderEndpoint.sessionKeyFromRoot(local.getEffectiveApiRoot()));
         for (FallbackServer server : providers) {
             String key = ProviderEndpoint.configuredKey(server.getSessionServerUrl());
             if (key == null || !issuers.add(key)) throw new IOException("Missing, invalid or repeated session server");
@@ -80,14 +88,33 @@ public final class LoginDirectory {
                 }
             }
         }
-        store.initialize();
-        return new LoginDirectory(providers, store);
+        if (local != null) local.setFallbackServers(providers);
+        LocalHost host = local == null ? null : new LocalHost(config.toAbsolutePath().getParent(), local, version);
+        try {
+            LoginDirectory directory = new LoginDirectory(providers, store, host);
+            store.initialize();
+            return directory;
+        } catch (IOException | RuntimeException | Error failure) {
+            if (host != null) host.close();
+            throw failure;
+        }
+    }
+
+    public void install(Channel channel, List<Connection> connections) {
+        if (host != null) host.install(channel, connections);
+    }
+
+    @Override
+    public void close() {
+        if (host != null) host.close();
     }
 
     /** Only the vanilla authentication worker performs blocking provider I/O. */
     public GameProfile verify(String name, String serverId, InetAddress address) {
         if (!validName(name)) return null;
-        var hit = sessions.verifyFallbacks(name, serverId, providers, address == null ? null : address.getHostAddress());
+        String ip = address == null ? null : address.getHostAddress();
+        var hit = sessions.verify(name, serverId, host == null ? null : host.verifier(ip),
+            host == null ? null : host.sessionUrl, providers, ip);
         if (hit == null || !validName(hit.profile.name) || !name.equalsIgnoreCase(hit.profile.name)) return null;
         return new VerifiedProfile(hit);
     }

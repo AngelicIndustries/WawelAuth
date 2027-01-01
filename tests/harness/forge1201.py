@@ -2,6 +2,9 @@
 import argparse
 from contextlib import contextmanager
 import hashlib
+import http.client
+import secrets
+import ssl
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
 import json
@@ -105,7 +108,7 @@ def check_status(port, providers):
     return plain
 
 
-def join(port, issuer, name, identity, route, refusal=None):
+def join(port, issuer, name, identity, route, refusal=None, *, local_join=None):
     # A fresh protocol 763 client and a single synthetic issuer response, local to this run.
     with socket.create_connection((HOST, port), timeout=15) as sock, sock.makefile("rb") as stream:
         send(sock, b"\x00\xfb\x05" + field(HOST.encode()) + port.to_bytes(2, "big") + b"\x02")
@@ -118,7 +121,9 @@ def join(port, issuer, name, identity, route, refusal=None):
         digest = hashlib.sha1(server_id + secret + public).digest()
         token = format(int.from_bytes(digest, "big", signed=True), "x")
         issuer.lookups.clear()
-        if route:
+        if local_join:
+            local_join(token)
+        elif route:
             issuer.joins[(f"/{route}/session/minecraft/hasJoined", name, token)] = identity
 
         def encrypted(value):
@@ -140,11 +145,15 @@ def join(port, issuer, name, identity, route, refusal=None):
         else:
             require(kind == 2, f"expected login success for {name}, received packet {kind}")
             require(UUID(bytes=result.read(16)) == identity and block(result).decode() == name, "wrong identity")
-            require(varint(result) == 1 and block(result) == b"waFixture" and block(result) == b"example",
-                    "lost profile properties")
+            if local_join:
+                require(varint(result) > 0 and block(result) == b"textures" and block(result)
+                        and result.read(1) == b"\x01" and block(result), "missing signed local textures")
+            else:
+                require(varint(result) == 1 and block(result) == b"waFixture" and block(result) == b"example",
+                        "lost profile properties")
             require(block(Response()), "expected play traffic")
         require(not issuer.joins, "provider did not receive the matching join")
-        expected = ["first"] if route == "first" else ["first", "second"]
+        expected = [] if local_join else (["first"] if route == "first" else ["first", "second"])
         require(issuer.lookups == [f"/{slug}/session/minecraft/hasJoined" for slug in expected], "provider order")
         print("Verified", name, refusal or "login and play traffic", flush=True)
 
@@ -225,6 +234,75 @@ def replay(root, args, issuer):
         wait(lambda: "WaAlpha joined the game" in read(log), "returning player", process)
 
 
+def replay_local(root, args, issuer):
+    """Real WA account routes share the TCP port with Minecraft, including after restart."""
+    port = prepare(root, args, [])
+    config = root / "config/wawelauth"
+    fallback = config / "fallback-servers.json"
+    fallback.unlink()
+    origin = f"https://{HOST}:{port}"
+    settings = dict(wawelAuthEnabled=True, enableLocalAuth=True, publicBaseUrl=origin,
+                    apiRoot="accounts", registration={"policy": "OPEN"})
+    (config / "server.json").write_text(json.dumps(settings))
+    properties = root / "server.properties"
+    properties.write_text(read(properties).replace("white-list=true", "white-list=false"))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    user = dict(username="WaLocal", password=secrets.token_urlsafe())
+
+    def request(path, body=None, expected=200):
+        conn = http.client.HTTPSConnection(HOST, port, context=context, timeout=15)
+        try:
+            conn.request("POST" if body else "GET", "/accounts" + path, json.dumps(body) if body else None,
+                         headers={"Content-Type": "application/json"})
+            response = conn.getresponse()
+            raw = response.read()
+            require(response.status == expected, f"{path} returned {response.status}")
+            require(response.getheader("X-Authlib-Injector-API-Location") == "/accounts", "wrong API location")
+            return json.loads(raw) if raw else None
+        finally:
+            conn.close()
+
+    def play(process, log, identity):
+        login = request("/authserver/authenticate", user)
+        require(UUID(login["selectedProfile"]["id"]) == identity, "wrong selected profile")
+
+        def local_join(server_id):
+            request("/sessionserver/session/minecraft/join",
+                    dict(accessToken=login["accessToken"], selectedProfile=identity.hex, serverId=server_id), 204)
+
+        join(port, issuer, user["username"], identity, None, local_join=local_join)
+        wait(lambda: "WaLocal left the game" in read(log), "local player release", process)
+
+    def announcement():
+        require("angellib" not in status(port, False), "ordinary ping received WA data")
+        payload = status(port, True)["angellib"]["wawelauth"]
+        require(payload["localAuthSupported"] and payload["localAuthApiRoot"] == origin + "/accounts",
+                "missing local issuer")
+        metadata = request("/")
+        require(payload["localAuthPublicKeyBase64"] in metadata["signaturePublickey"], "wrong local signing key")
+        require(metadata["meta"]["wawelauth"]["factorVersion"] == 1, "missing factor support")
+        return payload
+
+    with running(root, args.java, 1) as (process, log):
+        context.load_verify_locations(cadata=(config / "data/https-cert.der").read_bytes())
+        first = announcement()
+        identity = UUID(request("/api/wawelauth/register", user)["id"])
+        play(process, log, identity)
+    names = root / "world/data/wawelauth-names.json"
+    require(json.loads(read(names))[0]["issuer"] == "local", "lost local issuer")
+    require((root / "world/playerdata" / f"{identity}.dat").is_file(), "missing local player save")
+    provider = dict(name="first", sessionServerUrl=f"http://{HOST}:{issuer.server_port}/first")
+    fallback.write_text(json.dumps({"fallbackServers": [provider]}))
+    with running(root, args.java, 2) as (process, log):
+        second = announcement()
+        require(first["localAuthPublicKeyBase64"] == second["localAuthPublicKeyBase64"], "changed signing key")
+        require(second["acceptedProviderDescriptors"][0]["name"] == "first", "missing external issuer")
+        play(process, log, identity)
+        join(port, issuer, "WaExternal", ALPHA, "first")
+        wait(lambda: "WaExternal joined the game" in read(log), "external player", process)
+    require(len(json.loads(read(names))) == 2, "incorrect mixed owner count")
+
+
 def arguments(parser):
     for option in ("runtime", "eula", "wa", "java"):
         parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
@@ -251,9 +329,11 @@ def fixture(handler):
 
 
 def main():
-    args = arguments(argparse.ArgumentParser(description=__doc__))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local-auth", action="store_true", help="host Local Auth on the game port")
+    args = arguments(parser)
     with fixture(Provider) as (root, issuer):
-        replay(root, args, issuer)
+        (replay_local if args.local_auth else replay)(root, args, issuer)
     print("PASS: Forge 1.20.1 joins, ownership and cleanup")
 
 

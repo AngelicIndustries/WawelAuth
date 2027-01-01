@@ -1,5 +1,6 @@
 plugins {
     id 'java'
+    id 'com.gradleup.shadow' version '9.6.1' apply false
     id 'net.minecraftforge.gradle' version '7.0.41'
     id 'net.minecraftforge.renamer' version '1.1.8'
 }
@@ -26,7 +27,7 @@ repositories {
     mavenCentral()
 }
 
-configurations { embedded }
+configurations { embedded; hostLibraries }
 def versions = new Properties()
 file('../../gradle.properties').withInputStream { versions.load(it) }
 dependencies {
@@ -35,9 +36,11 @@ dependencies {
     implementation files(configurations.embedded)
     implementation minecraft.dependency('net.minecraftforge:forge:1.20.1-47.4.29')
     testImplementation 'junit:junit:4.13.2'
-    testImplementation('io.netty:netty-codec-http:4.1.82.Final') { transitive = false }
-    testImplementation 'com.eatthepath:java-otp:0.4.0'
-    testImplementation "org.bouncycastle:bcprov-jdk15to18:${versions.bouncyCastleVersion}"
+    // Minecraft supplies the rest of Netty. Keep the HTTP codec on its exact ABI.
+    hostLibraries('io.netty:netty-codec-http:4.1.82.Final') { transitive = false }
+    hostLibraries('com.eatthepath:java-otp:0.4.0') { transitive = false }
+    hostLibraries "org.bouncycastle:bcpkix-jdk15to18:${versions.bouncyCastleVersion}"
+    implementation files(configurations.hostLibraries)
 }
 
 // Keep all platform types out of the shared session and name-allocation code.
@@ -49,12 +52,18 @@ sourceSets.main.java {
     include "$wa/wawelclient/GameplayProxyChannel.java"
     file('../manager-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
     file('../account-sources.txt').eachLine { pattern -> include "$wa/wawelclient/$pattern" }
+    file('../host-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
+    include "$wa/wawelnet/BinaryResponse.java", "$wa/wawelnet/HttpsCertificate.java", "$wa/wawelnet/CertificateExpiry.java"
+    include "$wa/wawelserver/TextureFileStore.java"
     def core = 'industries/angelic/wawelauth/wawelcore'
+    include "$core/data/**", "$core/storage/*DAO.java", "$core/storage/memory/**", "$core/storage/sqlite/**"
+
     for (def name : [
         'WawelCore', 'crypto/PropertyVerifier', 'util/AddressDiagnostics',
-        'config/JsonConfigIO', 'config/ClientRestrictions', 'config/LocalConfig', 'storage/sqlite/SqliteDatabase', 'storage/sqlite/EnumUtil', 'data/SkinModel',
-        'data/TextureType', 'util/NetworkAddress', 'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
-        'data/AccountActions', 'data/ProfileProperty', 'data/UuidUtil', 'identity/ServerNames',
+        'config/JsonConfigIO', 'config/ClientRestrictions', 'config/LocalConfig', 'config/ServerConfig',
+        'crypto/KeyManager', 'crypto/PropertySigner', 'crypto/PasswordHasher', 'util/OwnerOnlyFileIO',
+        'util/NetworkAddress', 'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
+        'identity/ServerNames',
         'ping/AccountActionMetadata', 'ping/ProviderAdvertisement', 'ping/ProviderStatus', 'ping/WawelPingPayload',
         'session/SessionProfile', 'session/SessionVerifier',
         'util/Base64Decoding', 'util/HexUtil', 'util/JsonUtil', 'util/ProviderEndpoint', 'util/StringUtil'
@@ -66,21 +75,8 @@ sourceSets.main.java {
 sourceSets.test.java {
     srcDir '../../src/test/java'
 
-    // Exercise the host on modern Netty before enabling the dedicated server adapter.
-    srcDir '../../src/main/java'
     def wa = 'industries/angelic/wawelauth'
-    file('../host-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
-    include "$wa/wawelnet/BinaryResponse.java", "$wa/wawelserver/TextureFileStore.java"
-    for (def name : [
-        'config/ServerConfig', 'crypto/KeyManager', 'crypto/PropertySigner', 'crypto/PasswordHasher',
-        'util/OwnerOnlyFileIO', 'data/PendingSession', 'data/StoredTexture', 'data/TextureData',
-        'data/TokenState', 'data/Wawel*', 'storage/memory/InMemorySessionDAO', 'storage/SessionDAO'
-    ]) {
-        include "$wa/wawelcore/${name}.java"
-    }
-    for (def name : ['Invite', 'Profile', 'User', 'Token']) {
-        include "$wa/wawelcore/storage/${name}DAO.java", "$wa/wawelcore/storage/sqlite/Sqlite${name}DAO.java"
-    }
+    include "$wa/wawelnet/ProtocolSwitchHandlerTest.java", "$wa/wawelnet/HttpsContextProviderTest.java"
     for (def name : ['LocalAuthService', 'FactorService', 'YggdrasilMetadataTextureLimits', 'FallbackProxyServiceCache']) {
         include "$wa/wawelserver/${name}Test.java"
     }
@@ -151,13 +147,22 @@ tasks.processResources {
     filesMatching('META-INF/mods.toml') { expand(modVersion: project.version) }
 }
 
-tasks.jar {
-    from({ configurations.embedded.collect { zipTree(it) } }) {
+tasks.jar { archiveClassifier = 'thin' }
+
+// Keep private libraries out of other Forge mods' packages and the shared Netty modules.
+def distribution = tasks.register('distributionJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    from sourceSets.main.output
+    configurations = [project.configurations.hostLibraries]
+    exclude 'META-INF/versions/**', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class'
+    for (def pkg : ['io.netty.handler.codec.http', 'org.bouncycastle', 'com.eatthepath.otp']) {
+        relocate pkg, "industries.angelic.wawelauth.internal.$pkg"
+    }
+    from({ project.configurations.embedded.collect { zipTree(it) } }) {
         include 'org/sqlite/**', 'com/google/zxing/**', 'META-INF/maven/org.xerial/sqlite-jdbc/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*'
     }
     archiveClassifier = 'unobfuscated'
     manifest.attributes('MixinConfigs': 'wawelauth.forge1201.mixins.json')
 }
 renamer.mappings.from minecraft.dependency.toSrgFile
-renamer.classes(tasks.named('jar', Jar)) { archiveClassifier = '' }
-tasks.assemble { dependsOn tasks.renameJar }
+renamer.classes(distribution) { archiveClassifier = '' }
+tasks.assemble { dependsOn tasks.renameDistributionJar }

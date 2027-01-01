@@ -12,6 +12,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.network.NetworkHooks;
@@ -46,7 +47,8 @@ public final class WawelForge {
         Path config = FMLPaths.CONFIGDIR.get().resolve("wawelauth/fallback-servers.json");
         Path world = server.getWorldPath(LevelResource.ROOT);
         try {
-            directory = LoginDirectory.open(config, world, server.usesAuthentication());
+            String version = ModList.get().getModContainerById("wawelauth").orElseThrow().getModInfo().getVersion().toString();
+            directory = LoginDirectory.open(config, world, server.usesAuthentication(), version);
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot load Wawel Auth server identities", e);
         }
@@ -54,6 +56,8 @@ public final class WawelForge {
     }
 
     private void stopped(ServerStoppedEvent event) {
+        var current = directory;
         directory = null;
+        if (current != null) current.close();
     }
 }

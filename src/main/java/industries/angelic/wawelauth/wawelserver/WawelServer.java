@@ -3,15 +3,12 @@ package industries.angelic.wawelauth.wawelserver;
 import java.io.File;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.Tags;
 import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.compat.angellib.AngelLibBridge;
 import industries.angelic.wawelauth.packet.PacketHandler;
 import industries.angelic.wawelauth.packet.SkinInvalidatePacket;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
@@ -26,17 +23,18 @@ import industries.angelic.wawelauth.wawelcore.storage.UserListProviderBindingDAO
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserListProviderBindingDAO;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
+import industries.angelic.wawelauth.wawelnet.GameNetwork;
+import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.handler.codec.http.FullHttpRequest;
 
 /**
  * Singleton composition root for the Yggdrasil server module.
  * <p>
  * Initializes database, crypto, DAOs, services, and the HTTP router.
  */
-public class WawelServer {
-
-    private static final int HTTP_WORKER_THREADS = 8;
-    private static final int HTTP_WORKER_QUEUE_CAPACITY = 128;
+public class WawelServer implements HttpRequestHandler.Host {
 
     private static WawelServer instance;
 
@@ -53,20 +51,7 @@ public class WawelServer {
     private WawelServer(File stateDir, File world, File root) {
         WawelAuth.LOG.info("Starting Wawel Auth server module...");
 
-        // Bounded pool keeps blocking route handlers (PBKDF2, fallback proxy, ImageIO)
-        // off the Netty event loops shared with player connections.
-        AtomicInteger threadIndex = new AtomicInteger(1);
-        httpWorkerPool = new ThreadPoolExecutor(
-            HTTP_WORKER_THREADS,
-            HTTP_WORKER_THREADS,
-            0L,
-            TimeUnit.MILLISECONDS,
-            new LinkedBlockingQueue<>(HTTP_WORKER_QUEUE_CAPACITY),
-            runnable -> {
-                Thread thread = new Thread(runnable, "WawelAuth-HTTP-Worker-" + threadIndex.getAndIncrement());
-                thread.setDaemon(true);
-                return thread;
-            });
+        httpWorkerPool = LocalAuthService.newHttpWorkerPool();
 
         if (!stateDir.exists() && !stateDir.mkdirs()) {
             throw new RuntimeException("Failed to create state directory: " + stateDir.getAbsolutePath());
@@ -178,6 +163,16 @@ public class WawelServer {
 
     String previewNames() throws java.io.IOException {
         return LegacyNameMigration.preview(database, serverConfig, stateDir, world, root, LegacyStorageNames.rules());
+    }
+
+    @Override
+    public boolean forward(ChannelHandlerContext ctx, FullHttpRequest request) {
+        return GameNetwork.usesAngelLib() && AngelLibBridge.forward(ctx, request);
+    }
+
+    @Override
+    public void debug(String message) {
+        WawelAuth.debug(message);
     }
 
     public HttpRouter getRouter() {

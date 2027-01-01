@@ -68,12 +68,17 @@ public final class SessionVerifier {
     /** Try the embedded service once, then the configured session servers in order. */
     public Verified verify(String username, String serverId, Local local, String localUrl,
         List<FallbackServer> servers) {
+        return verify(username, serverId, local, localUrl, servers, null);
+    }
+
+    public Verified verify(String username, String serverId, Local local, String localUrl, List<FallbackServer> servers,
+        String clientIp) {
         if (username == null || username.isEmpty() || serverId == null || serverId.isEmpty()) return null;
         if (local != null) {
             SessionProfile profile = SessionProfile.local(local.consume(username, serverId), username);
             if (profile != null) return new Verified(serverId, profile, "local", localUrl, "local");
         }
-        return verifyFallbacks(username, serverId, servers);
+        return verifyFallbacks(username, serverId, servers, clientIp);
     }
 
     public Verified verifyFallbacks(String username, String serverId, List<FallbackServer> servers) {

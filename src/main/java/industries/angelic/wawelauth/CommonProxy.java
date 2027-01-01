@@ -106,7 +106,7 @@ public class CommonProxy {
         }
 
         if (httpConfig.isHttpsEnabled()) {
-            HttpsContextProvider.prepareForStartup();
+            HttpsContextProvider.prepareForStartup(config, Config.getConfigDir(), GameNetwork::confirmRegeneration);
         }
         GameNetwork.startHttp(httpConfig);
     }
