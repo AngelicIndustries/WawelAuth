@@ -164,6 +164,8 @@ Use `--live-plugin limboauth-veto` with the same Velocity jars and a full JDK 25
 
 Pass `--dedicated-local` to register, sign in and join a real Forge server through the picker. The harness issues a temporary certificate trusted only by the disposable client.
 
+Pass `--dedicated-account` for the full Local Auth replay. It uses the manager to enroll a synthetic account, sign in with a fresh authenticator code and a recovery code, turn off two-step verification, and upload a skin and cape. It checks the manager preview, F5 and Tab. This replay needs xclip and native image dialogs. It uses McHarness’s private display for clipboard operations and skips screenshots during two-step verification.
+
 Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 
 Pass `--api-hosts` to launch with four custom authlib URLs, join through Launcher, sign in with a different WA provider and switch back. The replay checks both identities and their textures, and verifies that only the explicit WA account is saved.

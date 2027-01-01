@@ -6,6 +6,7 @@ from contextlib import closing, contextmanager
 from http.server import HTTPServer
 import json
 import sqlite3
+import subprocess
 import ssl
 from threading import Event, Thread
 import time
@@ -296,7 +297,101 @@ def register_local(ui, invite=None):
     ui.popup(86)
 
 
-def dedicated_replay(ui):
+def dedicated_factors(ui):
+    """Exercise the public controls on McHarness's private display. Never capture enrollment screens."""
+    from cryptography.hazmat.primitives.hashes import SHA1
+    from cryptography.hazmat.primitives.twofactor.totp import TOTP
+
+    db = ui.client_log.parents[1] / "config/wawelauth/client/accounts.db"
+
+    def account():
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT profile_uuid, status FROM accounts WHERE profile_name=?", (NAME,)).fetchall()
+
+    [(identity, status)] = account()
+    require(status == "VALID", "missing bound local account")
+
+    def state(expected):
+        wait(lambda: account() == [(identity, expected)], "same local account " + expected, ui.runner, 8)
+        time.sleep(.4)
+
+    def enter(value):
+        ui.type_input(value)
+        ui.x("key", "Return")
+
+    def factors():
+        ui.click(544, 482)
+        ui.popup(60)
+        ui.click(360, 442)
+        time.sleep(.7)
+
+    def copied(x, offset):
+        # Only inspect the popup's left border. QR dimensions depend on the fixture URL.
+        strip = subprocess.check_output(["import", "-window", ui.window, "-crop", "1x540+230+0",
+                                         "-depth", "8", "rgb:-"], env=ui.env, timeout=6)
+        border = bytes.fromhex("666a6d" * 2)
+        end = strip.rfind(border)
+        require(end > 0 and end % 3 == 0, "missing factor panel border")
+        y = end // 3 + 2 - offset
+        ui.click(x, y)
+        try:
+            return subprocess.check_output(["xclip", "-selection", "clipboard", "-o"], env=ui.env,
+                                           stderr=subprocess.DEVNULL, timeout=4).decode().strip()
+        finally:
+            subprocess.run(["xclip", "-selection", "clipboard"], input=b"", env=ui.env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4, check=True)
+
+    def signin(proof=None):
+        before = account()
+        ui.click(504, 482)
+        ui.popup(132)
+        enter(PASSWORD)
+        if proof:
+            time.sleep(.8)
+            require(account() == before, "account changed before second step")
+            enter(proof)
+        state("VALID")
+
+    factors()
+    enter(PASSWORD)
+    time.sleep(1)
+    key = copied(600, 90)
+    require(len(key) == 32 and key.isalnum(), "expected an authenticator setup key")
+    authenticator = TOTP(base64.b32decode(key), 6, SHA1(), 30)
+    print("Verified authenticator key copy", flush=True)
+    start = int(time.time())
+    enter(authenticator.generate(start).decode())
+    state("EXPIRED")
+    codes = copied(360, 38).splitlines()
+    require(len(set(codes)) == len(codes) == 8, "expected eight recovery codes")
+    ui.click(600, 452)
+    print("Verified native enrollment, sign-out and recovery code copy", flush=True)
+
+    time.sleep(max(0, (start // 30 + 1) * 30 + 1 - time.time()))
+    signin(authenticator.generate(int(time.time())).decode())
+    print("Verified fresh authenticator sign-in", flush=True)
+    signin(codes[0])
+
+    def remaining():
+        server_db = ui.log.parent / "config/wawelauth/data/wawelauth.db"
+        with closing(sqlite3.connect(server_db.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT count(*) FROM factor_recovery").fetchone()[0]
+
+    wait(lambda: remaining() == 7, "one recovery code consumed", ui.server, 8)
+    print("Verified recovery sign-in", flush=True)
+    factors()
+    enter(PASSWORD)
+    enter(codes[1])
+    state("EXPIRED")
+    ui.x("key", "Escape")
+    signin()
+    for path in (ui.client_log, ui.log):
+        log = read(path)
+        require(all(value not in log for value in [PASSWORD, key, *codes]), "private test input reached the log")
+    print("Verified two-step removal and password sign-in on the original UUID", flush=True)
+
+
+def dedicated_replay(ui, account=None):
     ui.click(480, 100)
     ui.click(850, 30)
     ui.popup(110)
@@ -315,11 +410,17 @@ def dedicated_replay(ui):
     ui.shot("dedicated-trusted")
     register_local(ui)
     ui.shot("dedicated-bound")
+    if account:
+        account(ui)
     ui.click(600, 414)
-    wait(lambda: NAME + " joined the game" in read(ui.log), "native local join", ui.server, 25)
-    wait(lambda: "Connected to a modded server" in read(ui.client_log), "native local play", ui.runner)
-    time.sleep(2)
-    ui.shot("dedicated-play")
+    if account:
+        ui.joined(0, NAME, 1, "first")
+        ui.tab(0, ["first"])
+    else:
+        wait(lambda: NAME + " joined the game" in read(ui.log), "native local join", ui.server, 25)
+        wait(lambda: "Connected to a modded server" in read(ui.client_log), "native local play", ui.runner)
+        time.sleep(2)
+        ui.shot("dedicated-play")
     ui.disconnect(NAME, 1)
     ui.quit()
 

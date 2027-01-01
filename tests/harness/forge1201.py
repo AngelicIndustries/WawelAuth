@@ -146,8 +146,15 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None):
             require(kind == 2, f"expected login success for {name}, received packet {kind}")
             require(UUID(bytes=result.read(16)) == identity and block(result).decode() == name, "wrong identity")
             if local_join:
-                require(varint(result) > 0 and block(result) == b"textures" and block(result)
-                        and result.read(1) == b"\x01" and block(result), "missing signed local textures")
+                properties = {}
+                for _ in range(varint(result)):
+                    key, value = block(result), block(result)
+                    signature = block(result) if result.read(1) == b"\x01" else None
+                    require(key not in properties, "duplicate local profile property")
+                    properties[key] = (value, signature)
+                require(all(properties.get(b"textures", (None, None))), "missing signed local textures")
+                expected_url = f"https://{HOST}:{port}/accounts/sessionserver".encode()
+                require(properties.get(b"wawelauth:issuer") == (expected_url, None), "wrong local issuer hint")
             else:
                 require(varint(result) == 1 and block(result) == b"waFixture" and block(result) == b"example",
                         "lost profile properties")

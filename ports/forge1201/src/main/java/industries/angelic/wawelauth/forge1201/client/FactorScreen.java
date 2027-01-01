@@ -106,6 +106,13 @@ final class FactorScreen extends AccountPopup {
         if (code != null) setFocused(code);
     }
 
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        boolean handled = super.mouseClicked(x, y, button);
+        // Minecraft focuses a clicked button after running its callback. Resume typing in the code field.
+        if (handled && copy != null && getFocused() == copy && code != null) setFocused(code);
+        return handled;
+    }
+
     @Override public boolean shouldCloseOnEsc() {
         return flow.canClose();
     }

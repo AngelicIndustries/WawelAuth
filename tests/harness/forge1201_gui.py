@@ -436,6 +436,65 @@ def texture_fixtures(folder):
         frames[0].save(folder / ("cape." + ext), save_all=True, append_images=frames[1:], duration=450, loop=0)
 
 
+def image_dialog(ui, file, save=False):
+    def find():
+        result = subprocess.run(["xdotool", "search", "--onlyvisible", "--name",
+                                 "(Select .* Image|Choose the picture|Save the cape|Save .* [Aa]s|Save Skin)"],
+                                env=ui.env, capture_output=True, text=True, timeout=4)
+        return result.stdout.splitlines()
+    wait(find, "native image dialog", ui.runner, 10)
+    window = find()[-1]
+    time.sleep(.4)
+    def send(*args):
+        subprocess.run(["xdotool", "windowfocus", window, *args], check=True, env=ui.env, timeout=6)
+        time.sleep(.3)
+    # Paste the whole absolute path on the private X display, avoiding GTK's inline completion.
+    send("key", "ctrl+a" if save else "ctrl+l")
+    subprocess.run(["xclip", "-selection", "clipboard"], input=str(file).encode(), env=ui.env,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6, check=True)
+    send("key", "ctrl+a", "ctrl+v")
+    time.sleep(.6)
+    send("key", "Return")
+    time.sleep(.6)
+    if window in find():
+        send("key", "Return")
+    wait(lambda: window not in find(), "native dialog closed", ui.runner, 7)
+    ui.x("mousemove", "--window", ui.window, "460", "100")
+    time.sleep(.8)
+
+def dedicated_account(ui):
+    from forge1201_hosted import dedicated_factors
+    game = ui.client_log.parents[1]
+    folder = game / "art"
+    folder.mkdir()
+    for name, color, height in zip(("skin", "cape"), COLORS["first"], (64, 32)):
+        (folder / (name + ".png")).write_bytes(texture_png(color, height))
+
+    ui.click(600, 144)  # Manage Accounts with the newly bound local account selected.
+    time.sleep(.8)
+    ui.shot("dedicated-manager")
+    dedicated_factors(ui)
+    ui.shot("dedicated-reauthenticated")
+
+    def stored():
+        db = ui.log.parent / "config/wawelauth/data/wawelauth.db"
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT skin_hash, cape_hash FROM profiles").fetchone()
+
+    for index, name in enumerate(("skin", "cape")):
+        ui.click((392, 450)[index], 366)
+        image_dialog(ui, folder / (name + ".png"))
+        ui.shot("dedicated-" + name + "-preview")
+        ui.click(600, (434, 404)[index])
+        wait(lambda: stored()[index], "server saved " + name, ui.server, 10)
+        region = ("102x154+472+84", "26x42+664+145")[index]
+        ui.check_color(region, COLORS["first"][index], "manager " + name)
+        ui.shot("dedicated-" + name)
+        print("Verified native", name, "upload and manager preview", flush=True)
+    ui.x("key", "Escape")
+    ui.popup(86)
+
+
 def textures(ui):
     game = ui.client_log.parents[1]
     db = game / "config/wawelauth/client/accounts.db"
@@ -446,32 +505,6 @@ def textures(ui):
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
             return conn.execute("SELECT local_skin_path, local_skin_model, local_cape_path FROM accounts "
                                 "WHERE profile_name='Preview'").fetchone()
-
-    def dialog(file, save=False):
-        def find():
-            result = subprocess.run(["xdotool", "search", "--onlyvisible", "--name",
-                                     "(Select .* Image|Choose the picture|Save the cape|Save .* [Aa]s|Save Skin)"],
-                                    env=ui.env, capture_output=True, text=True, timeout=4)
-            return result.stdout.splitlines()
-        wait(find, "native image dialog", ui.runner, 10)
-        window = find()[-1]
-        time.sleep(.4)
-        def send(*args):
-            subprocess.run(["xdotool", "windowfocus", window, *args], check=True, env=ui.env, timeout=6)
-            time.sleep(.3)
-        # Paste the whole absolute path on the private X display, avoiding GTK's inline completion.
-        send("key", "ctrl+a" if save else "ctrl+l")
-        subprocess.run(["xclip", "-selection", "clipboard"], input=str(file).encode(), env=ui.env,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6, check=True)
-        send("key", "ctrl+a", "ctrl+v")
-        time.sleep(.6)
-        send("key", "Return")
-        time.sleep(.6)
-        if window in find():
-            send("key", "Return")
-        wait(lambda: window not in find(), "native dialog closed", ui.runner, 7)
-        ui.x("mousemove", "--window", ui.window, "460", "100")
-        time.sleep(.8)
 
     def drop(file):
         # Send a real text/uri-list drag from a small GTK window on McHarness's Xvfb display.
@@ -520,7 +553,7 @@ Gtk.main()"""
     ui.x("key", "Escape")
     require(selected()[0] is None, "drop applied before confirmation")
     ui.click(392, 366)
-    dialog(folder / "skin.png")
+    image_dialog(ui, folder / "skin.png")
     ui.shot("preview-slim")
     ui.click(450, 380)
     ui.shot("preview-classic")
@@ -546,7 +579,7 @@ Gtk.main()"""
     ui.click(804, 238)
     for ext in ("gif", "png"):
         ui.click(450, 366)
-        dialog(folder / ("cape." + ext))
+        image_dialog(ui, folder / ("cape." + ext))
         ui.shot(ext + "-preview")
         if ext == "gif":
             ui.click(692, 312)
@@ -570,7 +603,7 @@ Gtk.main()"""
     ui.click(467, 346)
     ui.shot("creator")
     ui.click(237, 128)
-    dialog(folder / "cape.gif")
+    image_dialog(ui, folder / "cape.gif")
     time.sleep(.5)
     ui.shot("artwork")
     ui.click(235, 220)
@@ -589,7 +622,7 @@ Gtk.main()"""
     ui.shot("plain-elytra")
     ui.click(112, 310)
     ui.click(482, 446)
-    dialog(folder / "result.png", save=True)
+    image_dialog(ui, folder / "result.png", save=True)
     from PIL import Image
     result = folder / "result.png"
     wait(result.is_file, "creator export", ui.runner, 8)
@@ -1115,7 +1148,7 @@ def replay(root, issuer, args):
                 saved["providerRules"]["disableCapeUpload"] = ["["]
                 config.write_text(json.dumps(saved))
         return
-    if args.dedicated_local:
+    if args.dedicated_local or args.dedicated_account:
         from types import SimpleNamespace
         from https_fixture import loopback_certificate
         from forge1201_hosted import dedicated_replay
@@ -1129,9 +1162,10 @@ def replay(root, issuer, args):
         with running(root, args.java, 1) as (server, log):
             with client(root, args, port, providers, "first", server, log) as ui:
                 try:
-                    dedicated_replay(ui)
+                    dedicated_replay(ui, account=dedicated_account if args.dedicated_account else None)
                 except Exception:
-                    ui.shot("last")
+                    if not args.dedicated_account:
+                        ui.shot("last")
                     raise
         return
     if args.hosted or args.local_auth:
@@ -1232,6 +1266,7 @@ def main():
     parser.add_argument("--server-java", type=lambda value: Path(value).resolve(strict=True),
                         help="Java executable for Paper or Velocity")
     parser.add_argument("--plugin-forms", action="store_true", help="client-side AuthMe and LimboAuth dialogs with synthetic commands")
+    parser.add_argument("--dedicated-account", action="store_true", help="exercise native two-step login, recovery and texture uploads")
     parser.add_argument("--dedicated-local", action="store_true", help="register and join a real WA dedicated host")
     parser.add_argument("--local-auth", action="store_true", help="review a local provider from the server picker")
     parser.add_argument("--hosted", action="store_true", help="exercise hosted accounts and two-step verification over loopback HTTPS")
@@ -1244,7 +1279,7 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    forms = (args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
+    forms = (args.dedicated_account, args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
         parser.error("--api-hosts is a separate launcher check")
@@ -1277,7 +1312,7 @@ def main():
                 root, args, endpoint.port, providers, "first", endpoint.process, endpoint.log))
         else:
             replay(root, issuer, args)
-    modes = {"dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+    modes = {"dedicated_account": "native account management", "dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = args.live_plugin or next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")

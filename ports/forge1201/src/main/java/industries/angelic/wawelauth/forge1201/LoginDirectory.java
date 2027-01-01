@@ -122,18 +122,30 @@ public final class LoginDirectory implements AutoCloseable {
     // Carry the verified issuer on this connection until the server thread checks admission.
     private static final class VerifiedProfile extends GameProfile {
         private final String issuer;
+        private final String sessionUrl;
 
         VerifiedProfile(SessionVerifier.Verified hit) {
             super(hit.profile.id, hit.profile.name);
             issuer = hit.issuer;
+            sessionUrl = ProviderEndpoint.key(hit.sessionUrl);
             for (var item : hit.profile.properties) {
                 getProperties().put(item.getName(), new Property(item.getName(), item.getValue(), item.getSignature()));
             }
         }
     }
 
-    public ServerNames.Reservation reserve(GameProfile profile) {
+    private static VerifiedProfile verified(GameProfile profile) {
         if (!(profile instanceof VerifiedProfile verified)) throw new IllegalStateException("Missing verified issuer.");
+        return verified;
+    }
+
+    public GameProfile assigned(GameProfile profile, ServerNames.Entry entry) {
+        // World ownership stays "local" across host changes. Clients identify the provider by its current endpoint.
+        return ServerProfile.assigned(profile, entry, verified(profile).sessionUrl);
+    }
+
+    public ServerNames.Reservation reserve(GameProfile profile) {
+        var verified = verified(profile);
         return names.reserve(verified.getId(), verified.issuer, verified.getName());
     }
 }

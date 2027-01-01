@@ -16,7 +16,7 @@ public class ServerProfileTest {
     private final UUID id = UUID.randomUUID();
 
     private GameProfile assign(String original, String name, String issuer) {
-        return ServerProfile.assigned(new GameProfile(id, original), new ServerNames.Entry(id, issuer, original, name));
+        return ServerProfile.assigned(new GameProfile(id, original), new ServerNames.Entry(id, issuer, original, name), issuer);
     }
 
     @Test
@@ -68,13 +68,28 @@ public class ServerProfileTest {
         verified.getProperties().put("textures", texture);
         verified.getProperties().put(ServerProfile.ISSUER, new Property(ServerProfile.ISSUER, "wrong"));
         verified.getProperties().put(ServerProfile.ORIGINAL, new Property(ServerProfile.ORIGINAL, "Other"));
-        var assigned = ServerProfile.assigned(verified, new ServerNames.Entry(id, ISSUER, "Alex", "Alex_2"));
+        var assigned = ServerProfile.assigned(verified, new ServerNames.Entry(id, ISSUER, "Alex", "Alex_2"), ISSUER);
         assertEquals("Alex", ServerProfile.original(assigned, true));
         assertEquals(ISSUER, ServerProfile.issuer(assigned));
         assertSame(texture, assigned.getProperties().get("textures").iterator().next());
-        var plain = ServerProfile.assigned(verified, new ServerNames.Entry(id, MICROSOFT, "Alex", "Alex"));
+        var plain = ServerProfile.assigned(verified, new ServerNames.Entry(id, MICROSOFT, "Alex", "Alex"), MICROSOFT);
         assertFalse(ServerProfile.renamed(plain));
         assertNull(ServerProfile.issuer(plain));
+    }
+
+    @Test
+    public void localOwnershipUsesThePublicEndpointForSkinsAndRenamedLogins() {
+        var verified = new GameProfile(id, "Alex");
+        var texture = new Property("textures", "value", "signature");
+        verified.getProperties().put("textures", texture);
+        for (String name : new String[]{"Alex", "Alex_2"}) {
+            var entry = new ServerNames.Entry(id, "local", "Alex", name);
+            var assigned = ServerProfile.assigned(verified, entry, ISSUER);
+            assertEquals("local", entry.issuer);
+            assertEquals(ISSUER, ServerProfile.issuer(assigned));
+            assertTrue(ServerProfile.matches(assigned, true, id, "Alex", ISSUER));
+            assertSame(texture, assigned.getProperties().get("textures").iterator().next());
+        }
     }
 
     @Test

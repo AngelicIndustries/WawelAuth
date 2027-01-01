@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.forge1201.mixin;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
-import industries.angelic.wawelauth.forge1201.ServerProfile;
 import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import net.minecraft.network.Connection;
@@ -43,7 +42,7 @@ abstract class NameAdmission {
                 return;
             }
             wawelauth$reservation = reservation;
-            login.gameProfile = ServerProfile.assigned(verified, reservation.entry);
+            login.gameProfile = directory.assigned(verified, reservation.entry);
         } catch (IllegalStateException refusal) {
             login.disconnect(Component.literal(refusal.getMessage()));
             ci.cancel();

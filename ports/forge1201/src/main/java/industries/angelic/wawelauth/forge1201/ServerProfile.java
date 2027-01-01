@@ -14,7 +14,7 @@ public final class ServerProfile {
 
     private ServerProfile() {}
 
-    public static GameProfile assigned(GameProfile verified, ServerNames.Entry entry) {
+    static GameProfile assigned(GameProfile verified, ServerNames.Entry entry, String sessionUrl) {
         var result = new GameProfile(entry.id, entry.name);
         var properties = result.getProperties();
         properties.putAll(verified.getProperties());
@@ -23,8 +23,8 @@ public final class ServerProfile {
         properties.removeAll(ISSUER);
         boolean renamed = !entry.name.equals(entry.original);
         if (renamed) properties.put(ORIGINAL, new Property(ORIGINAL, entry.original));
-        if ((renamed || properties.containsKey("textures")) && !ProviderEndpoint.MOJANG_SESSION.equals(entry.issuer)) {
-            properties.put(ISSUER, new Property(ISSUER, entry.issuer));
+        if ((renamed || properties.containsKey("textures")) && !ProviderEndpoint.MOJANG_SESSION.equals(sessionUrl)) {
+            properties.put(ISSUER, new Property(ISSUER, sessionUrl));
         }
         return result;
     }
