@@ -562,6 +562,19 @@ def finish_login(c, server):
                 "unexpected number of admissions")
     print("Verified row selection resumes immediately and the next join uses the saved identity")
 
+    # Direct join probes bypass ServerListEntryNormal. Render the saved row before testing its hit box.
+    start = len(read(c.log))
+    c.append("resize 854 480")
+    c.append("press 2")  # Multiplayer
+    c.append("wait 10")
+    c.append("shot saved-list")
+    wait(lambda: " shot saved-list\n" in read(c.log)[start:], "render saved server", c.process, 12)
+    c.append("click 341 88")  # First castle at GUI scale 2
+    c.append("key 1")
+    wait(lambda: " key 1 on VanillaAccountPickerScreen\n" in read(c.log)[start:],
+         "open and dismiss the saved server picker", c.process, 12)
+    print("Verified the Multiplayer list renders and the castle opens the account picker")
+
 
 def provider_screen(c, server):
     c.action(f"ping {server.port}")

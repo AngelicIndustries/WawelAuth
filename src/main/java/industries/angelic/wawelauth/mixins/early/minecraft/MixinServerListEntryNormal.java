@@ -56,7 +56,7 @@ public class MixinServerListEntryNormal {
     private Minecraft field_148300_d; // ServerListEntryNormal.mc
 
     @Unique
-    private final ServerBadge wawelauth$badge = new ServerBadge();
+    private ServerBadge wawelauth$badge;
 
     private static final ResourceLocation ICON_AUTHED = new ResourceLocation("wawelauth", "textures/authed.png");
     private static final ResourceLocation ICON_UNAUTHED = new ResourceLocation("wawelauth", "textures/unauthed.png");
@@ -68,6 +68,8 @@ public class MixinServerListEntryNormal {
 
         if (field_148301_e == null) return;
 
+        // Legacy mixins can skip field initializers. Hit testing starts after the first layout.
+        if (wawelauth$badge == null) wawelauth$badge = new ServerBadge();
         wawelauth$badge.layout(x, y, listWidth);
 
         IServerDataExt ext = (IServerDataExt) field_148301_e;
@@ -203,8 +205,7 @@ public class MixinServerListEntryNormal {
     private void wawelauth$onMousePressed(int slotIndex, int mouseX, int mouseY, int mouseButton, int relX, int relY,
         CallbackInfoReturnable<Boolean> cir) {
 
-        if (mouseButton != 0) return;
-        if (field_148301_e == null) return;
+        if (mouseButton != 0 || field_148301_e == null || wawelauth$badge == null) return;
 
         IServerDataExt ext = (IServerDataExt) field_148301_e;
         long accountId = ext.getWawelAccountId();

@@ -155,6 +155,7 @@ restart, sign-in and recovery. All keys stay in the disposable server tree.
 For an intercepted join, run `python3 -Bu tests/harness/forge.py "$@" --login-screen`.
 It checks login cancellation, the saved binding and exactly one admission after login.
 It clears the choice, picks an existing row to join and reloads the entry for a direct rejoin.
+It then opens Multiplayer with the saved row, renders the list and clicks its castle to open the picker.
 
 Run `python3 -Bu tests/harness/forge.py "$@" --registration-screen INVITE_ONLY`
 with `OPEN`, `INVITE_ONLY` or `CLOSED`. Joining with an empty store must
