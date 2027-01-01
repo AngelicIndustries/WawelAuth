@@ -127,7 +127,7 @@ public final class ClientAccounts {
     }
 
     static AccountLogins logins(TrustedProvider provider) {
-        return new AccountLogins(store, provider, net.minecraft.Util.ioPool());
+        return new AccountLogins(store, provider, net.minecraft.Util.ioPool(), net.minecraft.Util.getPlatform()::openUri);
     }
 
     static void openLogin(Screen parent, TrustedProvider provider, String username, LongConsumer result) {
@@ -145,8 +145,6 @@ public final class ClientAccounts {
                 Component.translatable("wawelauth.gui.login.error.provider_changed")));
             return;
         }
-        var game = Minecraft.getInstance();
-        if (service.device() != null) game.setScreen(new BrowserSignInScreen(parent, provider, service, result));
-        else game.setScreen(new SignInScreen(parent, provider.name(), provider, username, service, result, registered));
+        Minecraft.getInstance().setScreen(new SignInScreen(parent, provider.name(), provider, username, service, result, registered));
     }
 }

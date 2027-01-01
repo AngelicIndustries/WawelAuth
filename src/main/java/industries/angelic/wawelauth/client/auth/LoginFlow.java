@@ -16,7 +16,21 @@ public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
         void prompt(String message, Input input);
     }
 
+    /** Optional screen-owned device grant. The service retains the verification URI. */
+    public interface Device {
+
+        String host();
+
+        void open();
+
+        void close();
+    }
+
     public interface Service {
+
+        default Device device() {
+            return null;
+        }
 
         EnumSet<LoginMethod> loginMethods(String provider);
 
@@ -42,12 +56,14 @@ public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
 
     private static final String AUTHENTICATING = "wawelauth.gui.login.status.authenticating";
 
+    public final Device device;
     private final Service service;
     private final EnumSet<LoginMethod> methods;
 
     public LoginFlow(String provider, Service service, Executor ui, View view, Consumer<Long> success) {
         super(provider, ui, view, success);
         this.service = service;
+        device = service.device();
         this.methods = service.loginMethods(this.provider)
             .clone();
     }
@@ -61,7 +77,7 @@ public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
     }
 
     public void opened() {
-        if (supports(LoginMethod.MICROSOFT)) browser("");
+        if (device != null || supports(LoginMethod.MICROSOFT)) browser("");
     }
 
     public void submit(String username, String password) {
@@ -121,7 +137,8 @@ public final class LoginFlow extends AccountForm<Long, LoginFlow.View> {
             start("wawelauth.gui.login.status.microsoft_opening", () -> service.microsoft(provider, progress()));
         } else if (supports(LoginMethod.OAUTH)) {
             start(
-                "wawelauth.gui.login.status.oauth_opening",
+                device == null ? "wawelauth.gui.login.status.oauth_opening"
+                    : "wawelauth.gui.login.status.oauth_request_device_code",
                 () -> service.beginOAuth(provider, hint.trim(), progress(), updates(LoginFlow::showCode)),
                 this::advance);
         } else {

@@ -6,25 +6,37 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.wawelclient.oauth.DeviceAuthorization;
 
 /** A single browser form. Only the provider can supply the verification page. */
-public final class DeviceLogin {
+public final class DeviceLogin implements LoginFlow.Device {
 
     private final DeviceAuthorization grant;
     private final DeviceAuthorization.Http http;
+    private final Consumer<URI> browser;
     private volatile URI page;
     private volatile boolean closed;
 
-    public DeviceLogin(TrustedProvider provider, DeviceAuthorization.Http http) {
+    public DeviceLogin(TrustedProvider provider, Consumer<URI> browser, DeviceAuthorization.Http http) {
         this.grant = new DeviceAuthorization(java.util.Objects.requireNonNull(provider.browser()));
         this.http = http;
+        this.browser = browser;
     }
 
-    public URI page() {
-        return page;
+    @Override
+    public String host() {
+        URI current = page;
+        return current == null ? null : current.getHost();
     }
 
+    @Override
+    public void open() {
+        URI current = page;
+        if (current != null && !closed) browser.accept(current);
+    }
+
+    @Override
     public void close() {
         closed = true;
         page = null;

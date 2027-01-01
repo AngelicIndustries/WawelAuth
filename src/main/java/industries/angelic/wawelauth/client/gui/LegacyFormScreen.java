@@ -28,9 +28,7 @@ abstract class LegacyFormScreen extends LegacyPopupScreen implements FormPopup.H
     @Override
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
-        boolean first = form == null;
         super.initGui();
-        if (first && form instanceof LoginPopup login) login.opened();
     }
 
     private static final class Editor extends Field {

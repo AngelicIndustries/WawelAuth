@@ -190,6 +190,32 @@ public final class WawelGalleryVerbs implements Verbs {
         nav("openForProvider", provider, OFFLINE.equals(provider) ? offlineId : LOCAL.equals(provider) ? localId : -1L);
     }
 
+    // Exercise the portable device layout without requesting a code or opening a browser.
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void device(boolean expired) throws Exception {
+        Class<?> service = Class.forName(WA + "client.auth.LoginFlow$Service");
+        Class<?> device = Class.forName(WA + "client.auth.LoginFlow$Device");
+        Object sample = Proxy.newProxyInstance(device.getClassLoader(), new Class<?>[]{device}, (obj, method, args) -> {
+            if (method.getName().equals("host")) return expired ? null : "demo.invalid";
+            if (method.getName().equals("close")) return null;
+            throw new AssertionError(method);
+        });
+        Object fake = Proxy.newProxyInstance(service.getClassLoader(), new Class<?>[]{service}, (obj, method, args) -> {
+            switch (method.getName()) {
+                case "device": return sample;
+                case "loginMethods": return EnumSet.of((Enum) constant(CLIENT + "LoginMethod", "OAUTH"));
+                case "beginOAuth":
+                    CompletableFuture<Object> result = new CompletableFuture<>();
+                    if (expired) result.completeExceptionally(new IllegalStateException("Code expired. Try again."));
+                    else ((java.util.function.Consumer<String>) args[3]).accept("DEMO-1234");
+                    return result;
+                default: throw new AssertionError(method);
+            }
+        });
+        display(make(GUI + "VanillaLoginScreen", DEMO, null, fake, (java.util.function.BooleanSupplier) () -> true,
+            (java.util.function.Consumer<Long>) id -> {}));
+    }
+
     private void action(String step) throws Exception {
         if (step.startsWith("click")) { click(Integer.parseInt(step.substring(5))); return; }
         Object o = owner();
@@ -206,6 +232,7 @@ public final class WawelGalleryVerbs implements Verbs {
             case "remove":
                 if (classic) call(o, "confirmAndRemoveSelectedAccount"); else click(5);
                 break;
+            case "device": case "deviceRetry": device(step.equals("deviceRetry")); break;
             case "login":
                 if (classic) call(o, "handlePrimaryLoginAction"); else click(2);
                 break;

@@ -14,11 +14,14 @@ import industries.angelic.wawelauth.wawelclient.LoginMethod;
 public final class LoginPopup extends AccountFormPopup implements LoginFlow.View {
 
     private static final String KEY = "wawelauth.gui.login.";
+    private static final int COPY_WIDTH = 74;
     private final LoginFlow flow;
     private final Field username, password, answer;
     private final String subtitle;
     private LoginFlow.Input input;
     private String prompt, code;
+    private String copyLabel;
+    private int copyTicks;
 
     public LoginPopup(Host host, String provider, String root, String initial, boolean registered,
         LoginFlow.Service service, Executor ui, BooleanSupplier current, Consumer<Long> result) {
@@ -39,13 +42,14 @@ public final class LoginPopup extends AccountFormPopup implements LoginFlow.View
         if (registered) message(KEY + "status.after_register", Tone.SUCCESS);
     }
 
-    /** On hosts that start Microsoft sign-in on opening, do this once, after binding the widgets. */
-    public void opened() {
-        flow.opened();
+    @Override
+    protected void opened() {
+        if (flow.device == null || check(KEY + "error.provider_changed")) flow.opened();
     }
 
     @Override
     void detach() {
+        if (flow.device != null) flow.device.close();
         flow.close();
         clearSecrets();
     }
@@ -64,6 +68,10 @@ public final class LoginPopup extends AccountFormPopup implements LoginFlow.View
 
     @Override
     protected void layout() {
+        if (flow.device != null && input == null) {
+            deviceLayout();
+            return;
+        }
         boolean offline = flow.supports(LoginMethod.OFFLINE);
         boolean oauth = flow.supports(LoginMethod.OAUTH) && input == null;
         boolean browserOnly = !flow.showForm() && input == null;
@@ -88,8 +96,56 @@ public final class LoginPopup extends AccountFormPopup implements LoginFlow.View
         }
     }
 
+    private void deviceLayout() {
+        panelLayout(title, 240, 54, 1, true);
+        boolean active = code != null && flow.device.host() != null;
+        button(
+            left + inner - COPY_WIDTH,
+            bodyY + 14,
+            COPY_WIDTH,
+            tr(copyTicks > 0 ? copyLabel : KEY + "copy_code"),
+            active ? Style.NORMAL : Style.DISABLED,
+            active ? this::copy : null);
+        action(0, 2, "gui.cancel", Style.NORMAL, this::close);
+        boolean retry = flow.ready();
+        action(
+            1,
+            2,
+            retry ? KEY + "retry" : COMMON + "open_browser",
+            Style.PRIMARY,
+            retry ? this::browser : active ? this::openPage : null);
+    }
+
+    @Override
+    void drawBody(Canvas canvas) {
+        if (flow.device == null || input != null) {
+            super.drawBody(canvas);
+            return;
+        }
+        String domain = flow.device.host();
+        if (domain != null) canvas.text(domain, left, bodyY - 4, inner, TEXT_SECONDARY, false);
+        int w = inner - COPY_WIDTH - FORM_GAP;
+        int y = bodyY + 14;
+        canvas.fill(left, y, left + w, y + CONTROL_HEIGHT, FIELD);
+        canvas.text(code == null ? "..." : code, left + 2, y + 5, w - 4, TEXT_PRIMARY, true);
+    }
+
+    private void openPage() {
+        if (code != null && check(KEY + "error.provider_changed")) flow.device.open();
+    }
+
     private void copy() {
-        if (code != null) host.copy(code);
+        if (code == null || !check(KEY + "error.provider_changed")) return;
+        boolean copied = host.copy(code);
+        if (flow.device == null) return;
+        copyLabel = copied ? COMMON + "copied" : "wawelauth.gui.factor.copy_failed";
+        copyTicks = 40;
+        update();
+    }
+
+    @Override
+    public void tick() {
+        if (copyTicks > 0 && --copyTicks == 0) update();
     }
 
     private void browser() {
@@ -134,7 +190,9 @@ public final class LoginPopup extends AccountFormPopup implements LoginFlow.View
     @Override
     public void deviceCode(String code) {
         this.code = code;
-        update();
+        copyTicks = 0;
+        if (code != null && flow.device != null) message(KEY + "status.device_confirm", Tone.PROGRESS);
+        else update();
     }
 
     @Override
@@ -145,7 +203,7 @@ public final class LoginPopup extends AccountFormPopup implements LoginFlow.View
     @Override
     public String tooltip(int x, int y) {
         if (code != null && input == null && flow.supports(LoginMethod.OAUTH)) {
-            Control copy = controls.get(controls.size() - 1);
+            Control copy = controls.get(flow.device == null ? controls.size() - 1 : 0);
             if (x >= copy.x && x < copy.x + copy.width && y >= copy.y && y < copy.y + copy.height) return code;
         }
         return super.tooltip(x, y);
@@ -155,6 +213,7 @@ public final class LoginPopup extends AccountFormPopup implements LoginFlow.View
         input = null;
         prompt = null;
         code = null;
+        copyTicks = 0;
         password.clear();
         answer.clear();
     }

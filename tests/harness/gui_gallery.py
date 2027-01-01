@@ -22,6 +22,8 @@ SCENES = {
         ("remove", "Remove account", "offline remove"),
         ("local", "Local account", "local open"),
         ("login", "Password sign-in", "custom login"),
+        ("device", "Browser sign-in code", None, "device"),
+        ("device_retry", "Expired browser code", None, "deviceRetry"),
         ("challenge", "Two-step sign-in", "local open login challenge"),
         ("after", "After registration", "local open after"),
         ("register", "Open registration", "local open register"),
@@ -117,7 +119,7 @@ CLASSIC = {
 }
 STANDALONE = {
     "StandaloneAccountManagerScreen": "accounts local menu textures",
-    "StandaloneCapeCreator": "creator", "StandaloneCapeColorPicker": "color", "VanillaLoginScreen": "offline_login login challenge after",
+    "StandaloneCapeCreator": "creator", "StandaloneCapeColorPicker": "color", "VanillaLoginScreen": "offline_login login device device_retry challenge after",
     "RemoveConfirmation": "remove", "VanillaRegistrationScreen": "register invite",
     "StandaloneCredentials": "credentials delete_account delete_only", "StandaloneConfirmScreen": "import orphan",
     "VanillaAddProviderScreen": "add review long_review", "VanillaProviderSettingsScreen": "managed settings delete_provider",

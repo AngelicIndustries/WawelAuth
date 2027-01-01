@@ -37,23 +37,31 @@ public class DeviceLoginTest {
     @Test
     public void closingAtPromptStopsPollingAndClearsTheLink() {
         var calls = new AtomicInteger();
-        var request = new DeviceLogin(provider, (url, mime, body, bearer) -> {
+        var opened = new java.util.ArrayList<java.net.URI>();
+        var request = new DeviceLogin(provider, opened::add, (url, mime, body, bearer) -> {
             calls.incrementAndGet();
             return challenge();
         });
         var completion = request.start(code -> {
             assertEquals("123456", code);
-            assertNotNull(request.page());
+            assertEquals("account.ely.by", request.host());
+            assertTrue(opened.isEmpty());
+            request.open();
+            request.open();
             request.close();
+            request.open();
+            assertEquals(2, opened.size());
+            assertEquals(opened.get(0), opened.get(1));
+            assertEquals("https://account.ely.by/verify", opened.get(0).toString());
         }, Runnable::run);
         assertTrue(completion.isCompletedExceptionally());
         assertEquals(1, calls.get());
-        assertNull(request.page());
+        assertNull(request.host());
     }
 
     @Test
     public void aClosedScreenCannotStartANewGrant() {
-        var request = new DeviceLogin(provider, (url, mime, body, bearer) -> {
+        var request = new DeviceLogin(provider, page -> fail("unexpected browser launch"), (url, mime, body, bearer) -> {
             throw new AssertionError("unexpected request");
         });
         request.close();
@@ -63,12 +71,12 @@ public class DeviceLoginTest {
 
     @Test
     public void providerFailuresNeverReachTheScreenVerbatim() {
-        var request = new DeviceLogin(provider, (url, mime, body, bearer) -> {
+        var request = new DeviceLogin(provider, page -> fail("unexpected browser launch"), (url, mime, body, bearer) -> {
             throw new IllegalArgumentException("private response");
         });
         var failure = assertThrows(CompletionException.class, () -> request.start(code -> fail(), Runnable::run).join());
         assertEquals("Sign-in failed. Try again.", failure.getCause().getMessage());
-        assertNull(request.page());
+        assertNull(request.host());
     }
 
     @Test

@@ -21,6 +21,46 @@ public class FormPopupTest extends FakeFormHost implements LoginFlow.Service {
     private final EnumSet<LoginMethod> methods = EnumSet.of(LoginMethod.PASSWORD);
     private final CompletableFuture<LoginStep> response = new CompletableFuture<>();
     private boolean current = true;
+    private LoginFlow.Device device;
+    private CompletableFuture<LoginStep> pending;
+    private Consumer<String> publish;
+
+    @Override
+    public LoginFlow.Device device() {
+        return device;
+    }
+
+    @Override
+    public CompletableFuture<LoginStep> beginOAuth(String provider, String hint, Consumer<String> progress,
+        Consumer<String> code) {
+        if (device == null) return LoginFlow.Service.super.beginOAuth(provider, hint, progress, code);
+        events.add("request");
+        publish = code;
+        return pending = new CompletableFuture<>();
+    }
+
+    private LoginPopup deviceLogin() {
+        methods.clear();
+        methods.add(LoginMethod.OAUTH);
+        device = new LoginFlow.Device() {
+
+            @Override
+            public String host() {
+                return "example.invalid";
+            }
+
+            @Override
+            public void open() {
+                events.add("open");
+            }
+
+            @Override
+            public void close() {
+                events.add("dismiss");
+            }
+        };
+        return login(null);
+    }
 
     @Override
     public EnumSet<LoginMethod> loginMethods(String ignored) {
@@ -132,7 +172,6 @@ public class FormPopupTest extends FakeFormHost implements LoginFlow.Service {
         methods.add(LoginMethod.MICROSOFT);
         LoginPopup popup = login(null);
         Assert.assertTrue(popup.fields.isEmpty());
-        popup.opened();
         bind(popup);
         Assert.assertEquals(Arrays.asList("Offline", "result 1", "browser"), events);
     }
@@ -148,6 +187,61 @@ public class FormPopupTest extends FakeFormHost implements LoginFlow.Service {
         popup.close();
         copy.run();
         Assert.assertEquals(Arrays.asList("copy sample", "result null"), events);
+    }
+
+    @Test
+    public void deviceFormStartsOnceAndReopensOnlyOnDemand() {
+        LoginPopup popup = deviceLogin();
+        Assert.assertTrue(popup.fields.isEmpty());
+        Assert.assertNull(popup.controls.get(0).press);
+        Assert.assertNull(popup.controls.get(2).press);
+        publish.accept("  example  ");
+        popup.init(320, 240, () -> focused = popup.takeFocus());
+        Assert.assertEquals(Arrays.asList("request"), events);
+        Runnable open = popup.controls.get(2).press;
+        open.run();
+        open.run();
+        popup.controls.get(0).press.run();
+        Assert.assertTrue(popup.controls.get(0).label.endsWith("copied"));
+        for (int i = 0; i < 40; i++) popup.tick();
+        Assert.assertTrue(popup.controls.get(0).label.endsWith("copy_code"));
+        popup.controls.get(1).press.run();
+        open.run();
+        publish.accept("late");
+        pending.complete(LoginStep.ready(() -> CompletableFuture.completedFuture(1L)));
+        Assert.assertEquals(Arrays.asList("request", "open", "open", "copy example", "dismiss", "result null"), events);
+    }
+
+    @Test
+    public void failedDeviceRequestRequiresExplicitRetryAndIgnoresOldProgress() {
+        LoginPopup popup = deviceLogin();
+        Consumer<String> expired = publish;
+        publish.accept("first");
+        pending.completeExceptionally(new IllegalStateException("expired"));
+        bind(popup);
+        Assert.assertEquals(Arrays.asList("request"), events);
+        Assert.assertTrue(popup.controls.get(2).label.endsWith("retry"));
+        popup.controls.get(2).press.run();
+        expired.accept("old");
+        Assert.assertNull(popup.controls.get(0).press);
+        publish.accept("second");
+        clipboardAvailable = false;
+        popup.controls.get(0).press.run();
+        Assert.assertTrue(popup.controls.get(0).label.endsWith("copy_failed"));
+        pending.complete(LoginStep.ready(() -> CompletableFuture.completedFuture(2L)));
+        Assert.assertEquals(Arrays.asList("request", "request", "result 2"), events);
+        Assert.assertNull(popup.controls.get(0).press);
+    }
+
+    @Test
+    public void changedProviderClosesDeviceRequestBeforeOpeningBrowser() {
+        LoginPopup popup = deviceLogin();
+        publish.accept("example");
+        current = false;
+        popup.controls.get(2).press.run();
+        Assert.assertEquals(Arrays.asList("request", "dismiss"), events);
+        Assert.assertNull(popup.controls.get(0).press);
+        Assert.assertNull(popup.controls.get(2).press);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package industries.angelic.wawelauth.wawelclient;
 
+import java.net.URI;
 import java.util.EnumSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -28,7 +29,8 @@ public final class AccountLogins implements LoginFlow.Service {
     }
 
     /** Bind a form to the provider the player saw, with an optional screen-owned device grant. */
-    public AccountLogins(AccountStore store, TrustedProvider provider, java.util.concurrent.Executor executor) {
+    public AccountLogins(AccountStore store, TrustedProvider provider, java.util.concurrent.Executor executor,
+        Consumer<URI> browser) {
         manager = store.manager;
         target = store.registry.getProvider(provider.name());
         if (!provider.sameEndpoints(TrustedProvider.from(target)))
@@ -36,10 +38,11 @@ public final class AccountLogins implements LoginFlow.Service {
         worker = executor;
         ProviderOAuthClient oauth = ProviderOAuthClients.resolve(target);
         device = oauth != null && oauth.matchesRoot(provider.apiRoot())
-            ? new DeviceLogin(provider, oauth.transport(target, null))
+            ? new DeviceLogin(provider, browser, oauth.transport(target, null))
             : null;
     }
 
+    @Override
     public DeviceLogin device() {
         return device;
     }
@@ -51,12 +54,15 @@ public final class AccountLogins implements LoginFlow.Service {
         if (device == null || !target.getName()
             .equals(provider)) throw new IllegalArgumentException("Provider changed");
         return device.start(code, worker)
-            .thenApply(result -> manager.verifiedDevice(target, result));
+            .thenApply(result -> {
+                code.accept(null);
+                return manager.verifiedDevice(target, result);
+            });
     }
 
     @Override
     public EnumSet<LoginMethod> loginMethods(String provider) {
-        return manager.loginMethods(provider);
+        return device == null ? manager.loginMethods(provider) : EnumSet.of(LoginMethod.OAUTH);
     }
 
     @Override

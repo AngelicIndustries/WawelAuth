@@ -78,12 +78,17 @@ public abstract class PopupView extends PopupPalette {
     }
 
     public final void init(int width, int height, Runnable bind) {
+        boolean first = this.bind == null;
         this.width = width;
         this.height = height;
         this.bind = bind;
         resize();
         refresh();
+        if (first) opened();
     }
+
+    /** Start work only once, after the host has attached the initial widgets. */
+    protected void opened() {}
 
     protected void resize() {}
 
