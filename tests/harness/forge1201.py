@@ -279,7 +279,8 @@ def replay_local(root, args, issuer):
     fallback.unlink()
     origin = f"https://{HOST}:{port}"
     settings = dict(wawelAuthEnabled=True, enableLocalAuth=True, publicBaseUrl=origin,
-                    apiRoot="accounts", registration={"policy": "INVITE_ONLY"})
+                    apiRoot="accounts", registration={"policy": "INVITE_ONLY"},
+                    admin={"enabled": True, "token": secrets.token_urlsafe()})
     (config / "server.json").write_text(json.dumps(settings))
     properties = root / "server.properties"
     properties.write_text(read(properties).replace("white-list=true", "white-list=false"))
@@ -305,6 +306,34 @@ def replay_local(root, args, issuer):
             response = conn.getresponse()
             require(response.status == expected, f"public route {path} returned {response.status}")
             return response.read()
+
+    def access(add):
+        headers = {"Content-Type": "application/json"}
+
+        def panel(path, data=None):
+            with closing(http.client.HTTPSConnection(HOST, port, context=context, timeout=10)) as conn:
+                conn.request("POST" if data is not None else "GET", "/api/wawelauth/admin/" + path,
+                             json.dumps(data) if data is not None else None, headers=headers)
+                response = conn.getresponse()
+                raw = response.read()
+                require(response.status == (204 if path == "logout" else 200), f"{path} returned {response.status}")
+                return json.loads(raw) if raw else None
+
+        require(public("/admin") and public("/admin/logo-dragon-outline.png").startswith(b"\x89PNG"),
+                "missing administration assets")
+        headers["X-WawelAuth-Admin-Session"] = panel("login", {"token": settings["admin"]["token"]})["sessionToken"]
+        try:
+            for group in ("whitelist", "ops"):
+                if add:
+                    panel(group + "/add", dict(username="WaEnrolled", provider="local"))
+                [entry] = panel(group)["entries"]
+                require(entry["name"] == "WaEnrolled" and entry["provider"] == "local", "wrong permission owner")
+                if not add:
+                    panel(group + "/remove", dict(uuid=entry["uuid"]))
+                    require(not panel(group)["entries"], "permission removal failed")
+        finally:
+            panel("logout", {})
+        print("Verified panel permissions", "before first join" if add else "after restart and removal")
 
     def play(process, log, identity):
         login = request("/authserver/authenticate", user)
@@ -346,6 +375,8 @@ def replay_local(root, args, issuer):
         command("register WaEnrolled " + enrolled["password"], "Registered user 'WaEnrolled'")
         finish = enroll(request, enrolled, origin + "/accounts")
         command("factors rotate", "Rotated factor key")
+        access(True)
+        command("names preview", "WA names: 0 assigned, 0 renamed")
         command("invite create 0", "Invite uses must")
         created = command("invite create 1", "Created invite")
         code = re.search(r"Created invite: ([A-Za-z0-9-]+)", created).group(1)
@@ -370,11 +401,12 @@ def replay_local(root, args, issuer):
         second = announcement()
         site = json.loads(public("/welcome/__server-info"))
         require(site["branding"]["minecraftVersion"] == "1.20.1" and "modlist" not in site
-                and not site["links"].get("admin"), "wrong game branding or unexpected public information")
+                and site["links"].get("admin") == "/admin", "wrong game branding or unexpected public information")
         require(site["server"]["registration"]["id"] == "INVITE_ONLY", "wrong registration policy")
         require(b"apiRootValue" in public("/welcome") and b"/welcome/__server-info" in public("/welcome/app.js")
                 and public("/welcome/logo-dragon-outline.png").startswith(b"\x89PNG"), "missing public page assets")
         print("Verified public page opt-in, custom mount, branding, assets and registration status")
+        access(False)
         finish(root)
         require(first["localAuthPublicKeyBase64"] == second["localAuthPublicKeyBase64"], "changed signing key")
         require(second["acceptedProviderDescriptors"][0]["name"] == "first", "missing external issuer")

@@ -88,7 +88,7 @@ public final class LoginDirectory implements AutoCloseable {
         if (local != null) local.setFallbackServers(providers);
         LocalHost host = local == null ? null : new LocalHost(config.toAbsolutePath().getParent(), local, version);
         try {
-            WorldReview.apply(world, root, store, providers, host == null ? null : host::localName);
+            WorldReview.apply(world, root, store, providers, host);
             LoginDirectory directory = new LoginDirectory(providers, store, host, null, false);
             store.initialize();
             return directory;
@@ -125,6 +125,10 @@ public final class LoginDirectory implements AutoCloseable {
     void admin(LocalAdmin.Reply reply, String sender, boolean console, String[] args) {
         if (host == null) reply.error("Local Auth is disabled.");
         else host.admin(reply, sender, console, args);
+    }
+
+    ServerNames.Entry owner(UUID id) {
+        return names.find(id);
     }
 
     String issuer(UUID id) {
@@ -222,6 +226,7 @@ public final class LoginDirectory implements AutoCloseable {
             if (names.find(guest.getId()) == null && !Files.notExists(lan.players.resolve(guest.getId() + ".dat")))
                 throw new IllegalStateException("Existing player data has no LAN provider record.");
         }
+        if (host != null) host.access.require(guest.getId(), guest.issuer);
         var reservation = names.reserve(guest.getId(), guest.issuer, guest.getName());
         if (lan != null && lan.owner.getName().equalsIgnoreCase(reservation.entry.name)) {
             reservation.close();

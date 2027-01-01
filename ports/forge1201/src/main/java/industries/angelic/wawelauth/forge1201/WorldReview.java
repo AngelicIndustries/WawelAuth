@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.function.Function;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -29,23 +28,28 @@ final class WorldReview extends PlayerReview {
         + "To regenerate, move this review aside and restart.";
 
     static void apply(Path world, Path root, WorldNames store, List<FallbackServer> providers,
-                      Function<UUID, String> localName) throws IOException {
+                      LocalHost host) throws IOException {
         var missing = new TreeMap<UUID, Player>();
         collect(world.resolve("playerdata"), ".dat", store, missing);
         collect(world.resolve("playerdata"), ".dat_old", store, missing);
         collect(world.resolve("advancements"), ".json", store, missing);
         collect(world.resolve("stats"), ".json", store, missing);
-        for (String file : List.of("ops.json", "whitelist.json", "banned-players.json")) {
-            readProfiles(root.resolve(file), store, missing, true);
-        }
+        readProfiles(root.resolve("banned-players.json"), store, missing, true);
+        var grants = new TreeMap<UUID, Player>();
+        readProfiles(root.resolve("ops.json"), store, grants, true);
+        readProfiles(root.resolve("whitelist.json"), store, grants, true);
+        grants.forEach((id, player) -> {
+            if (host == null || host.access.issuer(id) == null || missing.containsKey(id))
+                missing.computeIfAbsent(id, key -> new Player(key, null)).hints.addAll(player.hints);
+        });
         if (missing.isEmpty()) return;
         readProfiles(root.resolve("usercache.json"), store, missing, false);
         var plan = new WorldReview();
         var local = new HashMap<UUID, String>();
-        if (localName != null) {
+        if (host != null) {
             plan.providers.put("local", "local");
             for (var id : missing.keySet()) {
-                String name = localName.apply(id);
+                String name = host.localName(id);
                 if (name != null) local.put(id, name);
             }
         }
@@ -65,6 +69,7 @@ final class WorldReview extends PlayerReview {
         try {
             var review = JSON.fromJson(Files.readString(file), WorldReview.class);
             var approved = plan.validate(review, directory, missing, local, LoginDirectory::validName);
+            if (host != null) for (var entry : approved) host.access.require(entry.id, entry.issuer);
             store.importReviewed(approved);
         } catch (JsonParseException | IllegalArgumentException invalid) {
             throw new IOException("Review existing player ownership in " + file + " and restart. " + invalid.getMessage(), invalid);

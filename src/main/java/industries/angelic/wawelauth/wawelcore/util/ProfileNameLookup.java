@@ -15,8 +15,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-import com.mojang.authlib.GameProfile;
-import com.mojang.util.UUIDTypeAdapter;
+
+import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 
 /**
  * Looks up a player's profile by name with a provider's bulk name lookup: Mojang's
@@ -50,6 +50,25 @@ public final class ProfileNameLookup {
             this.status = status;
             this.body = body;
             this.apiLocation = apiLocation;
+        }
+    }
+
+    public static final class Result {
+
+        private final UUID id;
+        private final String name;
+
+        private Result(UUID id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+
+        public UUID getId() {
+            return id;
+        }
+
+        public String getName() {
+            return name;
         }
     }
 
@@ -93,8 +112,7 @@ public final class ProfileNameLookup {
     }
 
     /** The profile for the name, or null when no candidate knows it. Network errors are thrown. */
-    public static GameProfile lookup(String username, List<String> candidateUrls, Transport transport)
-        throws IOException {
+    public static Result lookup(String username, List<String> candidateUrls, Transport transport) throws IOException {
         if (candidateUrls == null || candidateUrls.isEmpty()) {
             return null;
         }
@@ -113,7 +131,7 @@ public final class ProfileNameLookup {
             }
 
             if (response.status == 200) {
-                GameProfile profile = parseResponse(response.body, username);
+                Result profile = parseResponse(response.body, username);
                 if (profile != null) {
                     return profile;
                 }
@@ -146,7 +164,7 @@ public final class ProfileNameLookup {
             .getBytes(StandardCharsets.UTF_8);
     }
 
-    static GameProfile parseResponse(String body, String username) {
+    static Result parseResponse(String body, String username) {
         if (body == null || body.isEmpty()) return null;
 
         JsonElement root;
@@ -176,11 +194,11 @@ public final class ProfileNameLookup {
         return null;
     }
 
-    private static GameProfile parseProfileArray(JsonArray array, String username) {
-        GameProfile first = null;
+    private static Result parseProfileArray(JsonArray array, String username) {
+        Result first = null;
         for (JsonElement element : array) {
             if (element == null || !element.isJsonObject()) continue;
-            GameProfile candidate = parseSingleProfile(element.getAsJsonObject(), username);
+            Result candidate = parseSingleProfile(element.getAsJsonObject(), username);
             if (candidate == null) continue;
             if (first == null) {
                 first = candidate;
@@ -193,13 +211,13 @@ public final class ProfileNameLookup {
         return first;
     }
 
-    private static GameProfile parseSingleProfile(JsonObject profile, String requestedUsername) {
+    private static Result parseSingleProfile(JsonObject profile, String requestedUsername) {
         String id = JsonUtil.getString(profile, "id");
         if (id == null) return null;
 
         UUID uuid;
         try {
-            uuid = UUIDTypeAdapter.fromString(id);
+            uuid = UuidUtil.fromUnsigned(id);
         } catch (Exception e) {
             return null;
         }
@@ -208,7 +226,7 @@ public final class ProfileNameLookup {
         if (name == null) {
             name = requestedUsername;
         }
-        return new GameProfile(uuid, name);
+        return new Result(uuid, name);
     }
 
     private static void addIfNew(List<String> urls, Set<String> seen, String value) {

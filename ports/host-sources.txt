@@ -1,5 +1,6 @@
 api/WawelFaceRendererServer.java
 test/TransactionConcurrencyTest.java
+wawelcore/util/ProfileNameLookup.java
 wawelnet/HttpRequestHandler.java
 wawelnet/HttpRouter.java
 wawelnet/HttpsContextProvider.java
@@ -18,6 +19,7 @@ wawelserver/LocalAdmin.java
 wawelserver/LocalAuthService.java
 wawelserver/ProfileService.java
 wawelserver/ProfileSkins.java
+wawelserver/ProviderLookup.java
 wawelserver/PublicPageService.java
 wawelserver/RequestRateLimiter.java
 wawelserver/SessionService.java

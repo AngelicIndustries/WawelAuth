@@ -219,9 +219,11 @@ public final class NameProfileResolver {
                 provider.getAuthServerUrl(),
                 provider.getSessionServerUrl());
             try {
-                GameProfile profile = ProfileNameLookup.lookup(name, urls, (url, body) -> post(provider, url, body));
+                var profile = ProfileNameLookup.lookup(name, urls, (url, body) -> post(provider, url, body));
                 if (profile != null && profile.getId() != null) {
-                    match = new Match(profile, Collections.singletonList(provider));
+                    match = new Match(
+                        new GameProfile(profile.getId(), profile.getName()),
+                        Collections.singletonList(provider));
                     break;
                 }
             } catch (IOException | RuntimeException e) {

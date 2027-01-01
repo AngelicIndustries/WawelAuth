@@ -133,6 +133,24 @@ public class LoginDirectoryTest {
     }
 
     @Test
+    public void webFeaturesRequireExplicitOptIn() throws IOException {
+        Path file = config.resolveSibling("server.json");
+        String base = "{\"wawelAuthEnabled\":true,\"publicBaseUrl\":\"https://example.org\"";
+        for (String suffix : List.of("}", ",\"admin\":{}}", ",\"admin\":{\"enabled\":null},\"enablePublicPage\":null}")) {
+            Files.writeString(file, base + suffix);
+            var settings = LocalHost.settings(file);
+            assertFalse(settings.getAdmin().isEnabled());
+            assertFalse(settings.isPublicPageEnabled());
+            assertFalse(settings.isPublicInfoApiEnabled());
+        }
+        Files.writeString(file, base + ",\"enablePublicInfoApi\":true,\"admin\":{\"enabled\":true}}");
+        var enabled = LocalHost.settings(file);
+        assertTrue(enabled.getAdmin().isEnabled());
+        assertTrue(enabled.isPublicInfoApiEnabled());
+        assertFalse(enabled.isPublicPageEnabled());
+    }
+
+    @Test
     public void invalidOrAmbiguousProvidersFailBeforeCreatingTheDirectory() throws IOException {
         configure();
         assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));

@@ -9,8 +9,6 @@ import java.util.UUID;
 import org.junit.Assert;
 import org.junit.Test;
 
-import com.mojang.authlib.GameProfile;
-
 public class ProfileNameLookupTest {
 
     private static final String ID = "069a79f444e94726a5befca90e38aaf5";
@@ -47,7 +45,7 @@ public class ProfileNameLookupTest {
     @Test
     public void followsTheApiLocationHeader() throws Exception {
         List<String> asked = new ArrayList<>();
-        GameProfile profile = ProfileNameLookup
+        ProfileNameLookup.Result profile = ProfileNameLookup
             .lookup("notch", Collections.singletonList("https://example.org/start"), (url, body) -> {
                 asked.add(url);
                 if (url.equals("https://example.org/start")) {
@@ -65,7 +63,7 @@ public class ProfileNameLookupTest {
 
     @Test
     public void unknownNameIsNull() throws Exception {
-        GameProfile profile = ProfileNameLookup.lookup(
+        ProfileNameLookup.Result profile = ProfileNameLookup.lookup(
             "nobody",
             Arrays.asList("https://a.example/x", "https://b.example/x"),
             (url, body) -> new ProfileNameLookup.Response(200, "[]", null));
@@ -75,7 +73,7 @@ public class ProfileNameLookupTest {
 
     @Test
     public void exactNameWinsOverOthers() {
-        GameProfile profile = ProfileNameLookup.parseResponse(
+        ProfileNameLookup.Result profile = ProfileNameLookup.parseResponse(
             "{\"profiles\":[{\"id\":\"00000000000000000000000000000001\",\"name\":\"Other\"}," + "{\"id\":\""
                 + ID
                 + "\",\"name\":\"Notch\"}]}",

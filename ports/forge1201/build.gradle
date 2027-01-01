@@ -76,6 +76,8 @@ sourceSets.test.java {
     srcDir '../../src/test/java'
 
     def wa = 'industries/angelic/wawelauth'
+    include "$wa/wawelcore/util/ProfileNameLookupTest.java"
+    include "$wa/wawelserver/AdminWebService*Test.java"
     include "$wa/wawelnet/ProtocolSwitchHandlerTest.java", "$wa/wawelnet/HttpsContextProviderTest.java"
     for (def name : ['LocalAuthService', 'FactorService', 'YggdrasilMetadataTextureLimits', 'FallbackProxyServiceCache']) {
         include "$wa/wawelserver/${name}Test.java"

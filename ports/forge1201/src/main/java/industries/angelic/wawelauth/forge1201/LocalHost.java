@@ -16,6 +16,7 @@ import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
+import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteUserListProviderBindingDAO;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
@@ -35,6 +36,12 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
     private final LocalAuthService service;
     private final ExecutorService workers;
     final String sessionUrl;
+    final AccessBindings access;
+
+    private static boolean enabled(JsonObject fields, String option) {
+        var flag = fields.get(option);
+        return flag != null && flag.isJsonPrimitive() && flag.getAsJsonPrimitive().isBoolean() && flag.getAsBoolean();
+    }
 
     static ServerConfig settings(Path path) throws IOException {
         if (Files.notExists(path)) return null;
@@ -44,9 +51,10 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
         if (config == null) throw new IOException("Empty server.json");
         if (!config.isWawelAuthEnabled() || !config.isLocalAuthEnabled()) return null;
         // Earlier modern installs served only the account API. Publishing player details requires an explicit opt-in.
-        if (!fields.has("enablePublicPage")) config.setPublicPageEnabled(false);
-        if (!fields.has("enablePublicInfoApi")) config.setPublicInfoApiEnabled(false);
-        config.getAdmin().setEnabled(false);
+        config.setPublicPageEnabled(enabled(fields, "enablePublicPage"));
+        config.setPublicInfoApiEnabled(enabled(fields, "enablePublicInfoApi"));
+        config.getAdmin().setEnabled(fields.has("admin") && fields.get("admin").isJsonObject()
+            && enabled(fields.getAsJsonObject("admin"), "enabled"));
         config.validateOrThrow();
         if (config.getRegistrationPolicy() == null) throw new IOException("Unknown Local Auth registration policy");
         String root = ProviderEndpoint.key(config.getEffectiveApiRoot());
@@ -75,6 +83,11 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
             });
             database.initialize();
             service = new LocalAuthService(data.toFile(), database, config, version, this::invalidate, this::debug);
+            access = new AccessBindings(new SqliteUserListProviderBindingDAO(database));
+            if (config.getAdmin().isEnabled()) {
+                service.registerAdmin(config, new ForgeAdminHost(ServerLifecycleHooks.getCurrentServer(),
+                    directory.toFile(), version, this, service, database, config.getFallbackServers()));
+            }
             if (config.isPublicPageEnabled() || config.isPublicInfoApiEnabled()) {
                 var site = new PublicPageService(config,
                     new PublicHost(ServerLifecycleHooks.getCurrentServer(), directory.toFile(), version, service, config.getFallbackServers()));
@@ -90,7 +103,7 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
     }
 
     // Read and enqueue in order even if a skin upload and a cape deletion finish together.
-    private synchronized void invalidate(UUID id) {
+    synchronized void invalidate(UUID id) {
         var server = ServerLifecycleHooks.getCurrentServer();
         var directory = WawelForge.directory();
         if (server == null || directory == null || !directory.localOwner(this, id)) return;

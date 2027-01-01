@@ -81,18 +81,9 @@ public class WawelServer implements HttpRequestHandler.Host {
             Tags.VERSION,
             id -> PacketHandler.sendToAll(new SkinInvalidatePacket(id)),
             WawelAuth::debug);
-        AdminWebService adminWebService = new AdminWebService(
-            new LegacyAdminHost(),
-            config,
-            local.userDAO,
-            local.profileDAO,
-            local.tokenDAO,
-            local.inviteDAO,
-            local.rateLimiter,
-            local.textureFileStore);
         publicPageService = new PublicPageService(config, new LegacyPublicHost());
 
-        adminWebService.registerRoutes(local.getRouter());
+        local.registerAdmin(config, new LegacyAdminHost());
         publicPageService.registerRoutes(local.getRouter());
 
         String publicKey = local.getKeyManager()

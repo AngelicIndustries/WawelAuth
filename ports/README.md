@@ -47,7 +47,9 @@ Put the certificate chain and matching unencrypted private key in `config/wawela
 
 For invite-only registration, run `wawelauth invite create 1` in the dedicated console. Operators can also list, delete and purge invites. Use `wawelauth names preview` for the assigned and renamed player counts. Certificate reload and factor key maintenance are console-only.
 
-Back up `config/wawelauth/data/` privately with the world. It contains the account database, signing keys and textures. Local Auth skin and cape changes update connected WA clients through the optional `wawelauth:textures` channel. Other clients receive new profile properties on their next join. The web administration panel remains on 1.7.10.
+Back up `config/wawelauth/data/` privately with the world. It contains the account database, signing keys and textures. Local Auth skin and cape changes update connected WA clients through the optional `wawelauth:textures` channel. Other clients receive new profile properties on their next join.
+
+Set `admin.enabled` to true in `server.json` and supply `WAWELAUTH_ADMIN_TOKEN` in the server environment to use the HTTPS panel at `/admin`. Granting whitelist or operator status through the panel pins the UUID to the selected provider. The player gets a server name on first admission. Changing a local profile UUID does not move world saves or grants. The modern panel refuses a destination UUID that already has a world assignment or permission binding.
 
 To publish the server page on modern, explicitly set `enablePublicPage` and `enablePublicInfoApi` to true in `server.json`. The information endpoint includes connected player names and UUIDs. `enablePublicModList` separately opts into listing mod versions and filenames. Edit the seeded files under `config/wawelauth/public-page/` and restart. Avatars use the local skin store or the assigned provider’s permitted texture domains.
 

@@ -56,6 +56,16 @@ public final class LocalAuthService {
 
     private final LocalAdmin admin;
 
+    public void registerAdmin(ServerConfig config, AdminHost host) {
+        new AdminWebService(host, config, userDAO, profileDAO, tokenDAO, inviteDAO, rateLimiter, textureFileStore)
+            .registerRoutes(router);
+    }
+
+    public AdminHost.Profile localProfile(String name) {
+        var profile = profileDAO.findByName(name);
+        return profile == null ? null : new AdminHost.Profile(profile.getUuid(), profile.getName(), "local");
+    }
+
     public LocalAdmin admin() {
         return admin;
     }
