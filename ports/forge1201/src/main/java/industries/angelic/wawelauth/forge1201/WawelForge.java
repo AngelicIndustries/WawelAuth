@@ -3,6 +3,9 @@ package industries.angelic.wawelauth.forge1201;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.List;
+
+import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.network.Connection;
@@ -41,6 +44,14 @@ public final class WawelForge {
         return directory;
     }
 
+    public static void openLan(MinecraftServer server, String ownerSession, List<FallbackServer> providers,
+                               boolean offline) throws IOException {
+        if (directory != null || server.isDedicatedServer() || !server.usesAuthentication())
+            throw new IOException("Cannot start LAN account verification");
+        directory = LoginDirectory.lan(server.getWorldPath(LevelResource.ROOT), server.getSingleplayerProfile(),
+            ownerSession, providers, offline);
+    }
+
     private void starting(ServerAboutToStartEvent event) {
         MinecraftServer server = event.getServer();
         if (!server.isDedicatedServer()) return;
@@ -56,6 +67,10 @@ public final class WawelForge {
     }
 
     private void stopped(ServerStoppedEvent event) {
+        closeDirectory();
+    }
+
+    public static void closeDirectory() {
         var current = directory;
         directory = null;
         if (current != null) current.close();

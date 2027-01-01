@@ -1,12 +1,17 @@
 package industries.angelic.wawelauth.forge1201.client;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.logging.LogUtils;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
+import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.WorldChoice;
+import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
@@ -70,6 +75,24 @@ public final class WorldAccounts {
             server.setSingleplayerProfile(new Host(row));
     }
 
+    public static boolean prepareLan(IntegratedServer server) {
+        var store = ClientAccounts.store();
+        if (store == null) return false;
+        try {
+            var world = server.getWorldPath(LevelResource.ROOT).toFile();
+            var accepted = LanProviders.accepted(world, store.registry);
+            var owner = server.getSingleplayerProfile() instanceof Host host ? host.row : null;
+            String session = owner == null || BuiltinProviders.isMojangProvider(owner.provider) ? null
+                : ClientAccounts.providers().stream().filter(p -> p.name().equals(owner.provider))
+                    .map(p -> p.issuer()).findFirst().orElse(null);
+            WawelForge.openLan(server, session, LanProviders.toFallbacks(accepted), LanProviders.letsOthersIn(world));
+            return true;
+        } catch (IOException | RuntimeException e) {
+            LogUtils.getLogger().error("Cannot prepare Wawel Auth LAN access", e);
+            return false;
+        }
+    }
+
     public static void attach(Minecraft mc, Connection connection) {
         if (!connection.isMemoryConnection()) return;
         var host = host(mc);
@@ -114,7 +137,8 @@ public final class WorldAccounts {
             String label = displayed == null ? screen.getMinecraft().getUser().getName() + " (Launcher)"
                 : displayed.name + " (" + displayed.providerLabel + ")";
             screen.setTooltipForNextRenderPass(List.of(Component.literal(label).getVisualOrderText(),
-                Component.translatable("wawelauth.gui.new_world.click").withStyle(ChatFormatting.GRAY).getVisualOrderText()));
+                Component.translatable(choice.directory() == null ? "wawelauth.gui.new_world.click" : "wawelauth.gui.world_row.click")
+                    .withStyle(ChatFormatting.GRAY).getVisualOrderText()));
         }
     }
 

@@ -67,6 +67,8 @@ The server choice lives in that instance’s `servers.dat`. **Launcher** clears 
 
 In **Select World**, click the face at the right of a world to choose a saved account. **Create World** has the same control at the top right. Choose **Launcher** or Shift-click the face to clear the choice. The world keeps the provider, UUID and name in `wawelauth/world.json`. Inventories follow the player UUID. If the account is missing, the world opens with the launcher and keeps the saved choice.
 
+Choose **LAN Access** in a saved world's picker or **Open to LAN** before starting the LAN world. Default providers start enabled. Custom providers and unverified offline guests require explicit opt-in. Keep `wawelauth/lan-names.json` with the save. It records guest ownership separately from the host. Guests can select a discovered world and use **Wawel Auth** to choose an account for one join.
+
 Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Select a configured WA provider to register or manage a hosted account.
 
 Select an account to see which skin and cape actions its provider supports. Choose a file or drop a PNG or GIF on the manager, preview it and confirm. Offline accounts keep local file paths. The menu below the preview opens **Cape Creator** and can save available textures to disk. The preview button cycles through cape, Elytra and hidden. **Show on Elytra** controls whether the artwork is included on the wings when you export.
@@ -167,6 +169,14 @@ Use `--live-plugin limboauth-veto` with the same Velocity jars and a full JDK 25
 Pass `--dedicated-local` to register, sign in and join a real Forge server through the picker. The harness issues a temporary certificate trusted only by the disposable client.
 
 Pass `--worlds` to create a flat world with an offline account, switch to the launcher, and switch back. The replay checks the custom skin, saved account, and inventories. It needs native image dialogs.
+
+Pass `--lan` for two clients and real multicast discovery. Run the graphical command inside an isolated Linux network namespace. Start it with `unshare -Urn sh`, run the following commands there, then run the graphical replay with `--lan` and exit the shell. The temporary address and routes disappear when the last process exits.
+
+```sh
+ip link set lo up multicast on
+ip addr add 192.0.2.1/32 dev lo
+ip route add 224.0.0.0/4 dev lo src 192.0.2.1
+```
 
 Pass `--dedicated-account` for the full Local Auth replay. It uses the manager to enroll a synthetic account, sign in with a fresh authenticator code and a recovery code, turn off two-step verification, and upload a skin and cape. It checks the manager preview, F5 and Tab. This replay needs xclip and native image dialogs. It uses McHarness’s private display for clipboard operations and skips screenshots during two-step verification.
 

@@ -3,7 +3,11 @@ package industries.angelic.wawelauth.forge1201;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
+
+import com.mojang.authlib.GameProfile;
+import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import org.junit.Before;
@@ -29,6 +33,41 @@ public class LoginDirectoryTest {
         var entries = new java.util.StringJoiner(",");
         for (String url : urls) entries.add("{\"sessionServerUrl\":\"" + url + "\"}");
         Files.writeString(config, "{\"fallbackServers\":[" + entries + "]}");
+    }
+
+    @Test
+    public void lanRequiresExplicitOfflineOptInAndNeverAdmitsVanillaFallbackProfiles() throws IOException {
+        var owner = new GameProfile(UUID.randomUUID(), "Host");
+        var fallback = new GameProfile(UuidUtil.offlinePlayerUuid("Guest"), "Guest");
+        try (var strict = LoginDirectory.lan(world, owner, null, List.of(), false)) {
+            assertNull(strict.verify("Guest", "fixture", null));
+            assertThrows(IllegalStateException.class, () -> strict.reserve(fallback));
+        }
+        try (var open = LoginDirectory.lan(world, owner, null, List.of(), true)) {
+            assertThrows(IllegalStateException.class, () -> open.reserve(fallback));
+            var guest = open.verify("Guest", "fixture", null);
+            assertEquals(fallback.getId(), guest.getId());
+            try (var reservation = open.reserve(guest)) {
+                reservation.admit();
+            }
+        }
+        var saved = new ServerNames(new WorldNames(world.resolve("wawelauth/lan-names.json")));
+        assertEquals("offline", saved.find(fallback.getId()).issuer);
+        assertNull(saved.find(owner.getId()));
+        assertFalse(Files.exists(names));
+    }
+
+    @Test
+    public void lanProtectsHostNameAndIdAndUnclaimedPlayerData() throws IOException {
+        var owner = new GameProfile(UuidUtil.offlinePlayerUuid("SameId"), "Host");
+        Files.createFile(Files.createDirectory(world.resolve("playerdata"))
+            .resolve(UuidUtil.offlinePlayerUuid("Existing") + ".dat"));
+        try (var open = LoginDirectory.lan(world, owner, null, List.of(), true)) {
+            for (String name : List.of("HOST", "SameId", "Existing")) {
+                var guest = open.verify(name, "fixture", null);
+                assertThrows(IllegalStateException.class, () -> open.reserve(guest));
+            }
+        }
     }
 
     @Test

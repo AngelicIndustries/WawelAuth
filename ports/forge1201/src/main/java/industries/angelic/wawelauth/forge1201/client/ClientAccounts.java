@@ -87,7 +87,7 @@ public final class ClientAccounts {
     }
 
     static AccountSelection selected(ServerData server) {
-        if (server == null || server.isLan()) return null;
+        if (server == null) return null;
         var binding = ((ServerBinding.Entry) server).wawelauth$getBinding();
         return binding == null ? null : binding.resolve(store, server);
     }
@@ -97,7 +97,7 @@ public final class ClientAccounts {
     }
 
     static boolean missing(ServerData server) {
-        return server != null && !server.isLan() && ((ServerBinding.Entry) server).wawelauth$getBinding() != null
+        return server != null && ((ServerBinding.Entry) server).wawelauth$getBinding() != null
             && selected(server) == null;
     }
 
@@ -106,7 +106,7 @@ public final class ClientAccounts {
         if (!missing(server)) return false;
         game.setScreen(new LauncherWarning(parent, () -> {
             select(server, null);
-            if (parent instanceof net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen list)
+            if (!server.isLan() && parent instanceof net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen list)
                 list.getServers().save();
             ConnectScreen.startConnecting(parent, game, address, server, quickPlay);
         }));
@@ -115,7 +115,7 @@ public final class ClientAccounts {
 
     public static ClientAccount attach(AccountConnection connection, ServerData server) {
         var choice = selected(server);
-        if (choice == null && server != null && !server.isLan() && ((ServerBinding.Entry) server).wawelauth$getBinding() != null) throw new IllegalStateException("Account no longer available");
+        if (choice == null && server != null && ((ServerBinding.Entry) server).wawelauth$getBinding() != null) throw new IllegalStateException("Account no longer available");
         var account = choice == null ? null : new ClientAccount(choice);
         connection.wawelauth$bind(account);
         return account;

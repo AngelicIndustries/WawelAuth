@@ -26,7 +26,8 @@ final class WorldPicker extends AccountPopup {
         int count = Math.max(1, (height - 110) / step);
         page = Math.min(page, picker.rows.size() / count);
         int start = page * count, end = Math.min(start + count, picker.rows.size() + 1);
-        frame(36 + step * (end - start) + (picker.rows.size() >= count ? step : 0) + (failed ? 16 : 0));
+        boolean saved = world.directory() != null;
+        frame(36 + (saved ? step : 0) + step * (end - start) + (picker.rows.size() >= count ? step : 0) + (failed ? 16 : 0));
         int y = top + 18;
         for (int i = start; i < end; i++, y += step) {
             var row = i == 0 ? null : picker.rows.get(i - 1);
@@ -39,6 +40,9 @@ final class WorldPicker extends AccountPopup {
             button(left, y, 18, "<", false, () -> { page--; rebuildWidgets(); }).active = page > 0;
             button(left + inner - 18, y, 18, ">", false, () -> { page++; rebuildWidgets(); }).active = end <= picker.rows.size();
         }
+        if (saved) button(left, bottom - CONTROL_HEIGHT - step, inner,
+            Component.translatable(LanAccessScreen.KEY + "button").getString(), false,
+            () -> minecraft.setScreen(new LanAccessScreen(this, world.directory())));
         int half = (inner - FORM_GAP) / 2;
         button(left, bottom - CONTROL_HEIGHT, half, Component.translatable("gui.cancel").getString(), false, this::onClose);
         button(left + half + FORM_GAP, bottom - CONTROL_HEIGHT, half,
@@ -55,6 +59,6 @@ final class WorldPicker extends AccountPopup {
     }
 
     @Override protected void content(GuiGraphics g) {
-        if (failed) g.drawString(font, "Could not save the account. Try again.", left, bottom - 31, DANGER);
+        if (failed) g.drawString(font, "Could not save the account. Try again.", left, bottom - (world.directory() == null ? 31 : 55), DANGER);
     }
 }

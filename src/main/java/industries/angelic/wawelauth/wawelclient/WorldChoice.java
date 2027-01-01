@@ -16,6 +16,11 @@ public final class WorldChoice {
         this.directory = directory;
     }
 
+    /** Null until Minecraft assigns a save folder to the creation screen. */
+    public File directory() {
+        return directory;
+    }
+
     public Row current(AccountManager manager) {
         if (directory != null) return AccountSelection.row(WorldAuthSettings.account(directory, manager), null);
         if (pending == null) return null;

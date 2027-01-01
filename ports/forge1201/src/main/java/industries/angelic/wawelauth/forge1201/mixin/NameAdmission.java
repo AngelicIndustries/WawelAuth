@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.forge1201.mixin;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import industries.angelic.wawelauth.forge1201.LoginDirectory;
 import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import net.minecraft.network.Connection;
@@ -17,6 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = ServerLoginPacketListenerImpl.class, remap = false)
 abstract class NameAdmission {
     @Unique private Connection wawelauth$connection;
+    @Unique private LoginDirectory wawelauth$directory;
     @Unique private ServerNames.Reservation wawelauth$reservation;
 
     @Inject(method = "<init>", at = @At("RETURN"))
@@ -28,7 +30,7 @@ abstract class NameAdmission {
     @Inject(method = {"handleAcceptedLogin", "m_10055_"}, at = @At("HEAD"), cancellable = true, require = 1, allow = 1)
     private void wawelauth$reserve(CallbackInfo ci) {
         var directory = WawelForge.directory();
-        if (directory == null) return;
+        if (directory == null || wawelauth$connection.isMemoryConnection()) return;
         var login = (ServerLoginPacketListenerImpl) (Object) this;
         try {
             GameProfile verified = login.gameProfile;
@@ -41,6 +43,7 @@ abstract class NameAdmission {
                 ci.cancel();
                 return;
             }
+            wawelauth$directory = directory;
             wawelauth$reservation = reservation;
             login.gameProfile = directory.assigned(verified, reservation.entry);
         } catch (IllegalStateException refusal) {
@@ -57,6 +60,7 @@ abstract class NameAdmission {
         if (wawelauth$reservation == null) return;
         try {
             wawelauth$reservation.admit();
+            wawelauth$directory.publishOwnerTexture();
         } catch (RuntimeException error) {
             LogUtils.getLogger().error("Failed to commit server name", error);
             ((ServerLoginPacketListenerImpl) (Object) this).disconnect(Component.literal("Could not save server name."));

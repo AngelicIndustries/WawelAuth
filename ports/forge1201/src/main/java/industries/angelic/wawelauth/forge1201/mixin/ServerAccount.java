@@ -42,7 +42,7 @@ abstract class ServerAccount implements ServerBinding.Entry, ServerProxy.Entry, 
             ci.getReturnValue().putString("wawelPluginServer", wawelauth$forms.target);
         }
         var binding = wawelauth$binding;
-        if (binding != null) binding.write(ci.getReturnValue());
+        if (binding != null && !((ServerData) (Object) this).isLan()) binding.write(ci.getReturnValue());
     }
 
     @Inject(method = {"read", "m_105385_"}, at = @At("RETURN"), allow = 1)

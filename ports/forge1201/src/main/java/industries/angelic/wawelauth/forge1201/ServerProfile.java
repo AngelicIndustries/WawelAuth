@@ -23,7 +23,7 @@ public final class ServerProfile {
         properties.removeAll(ISSUER);
         boolean renamed = !entry.name.equals(entry.original);
         if (renamed) properties.put(ORIGINAL, new Property(ORIGINAL, entry.original));
-        if ((renamed || properties.containsKey("textures")) && !ProviderEndpoint.MOJANG_SESSION.equals(sessionUrl)) {
+        if (sessionUrl != null && (renamed || properties.containsKey("textures")) && !ProviderEndpoint.MOJANG_SESSION.equals(sessionUrl)) {
             properties.put(ISSUER, new Property(ISSUER, sessionUrl));
         }
         return result;

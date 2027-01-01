@@ -9,10 +9,58 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+import industries.angelic.wawelauth.wawelclient.data.ProviderType;
+import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
+
 public class WorldChoiceTest {
 
     @Rule
     public final TemporaryFolder temp = new TemporaryFolder();
+
+    @Test
+    public void lanAccessIsPerWorldAndCustomProvidersRequireOptIn() throws Exception {
+        File home = temp.newFolder();
+        File world = temp.newFolder();
+        File other = temp.newFolder();
+        try (AccountStore store = new AccountStore(home, home, ignored -> {})) {
+            ClientProvider custom = new ClientProvider();
+            custom.setName("Example");
+            custom.setType(ProviderType.CUSTOM);
+            custom.setApiRoot("https://example.org");
+            custom.setAuthServerUrl("https://example.org/authserver");
+            custom.setSessionServerUrl("https://example.org/sessionserver");
+            store.registry.persistProvider(custom);
+            Assert.assertFalse(LanProviders.letsOthersIn(world));
+            Assert.assertTrue(
+                LanProviders.accepted(world, store.registry)
+                    .stream()
+                    .allMatch(provider -> provider.getType() == ProviderType.DEFAULT));
+            LanProviders.setAccepted(world, custom, true);
+            LanProviders.setLetsOthersIn(world, true);
+            Assert.assertTrue(LanProviders.letsOthersIn(world));
+            Assert.assertFalse(LanProviders.letsOthersIn(other));
+            Assert.assertTrue(
+                LanProviders.toFallbacks(LanProviders.accepted(world, store.registry))
+                    .stream()
+                    .anyMatch(
+                        provider -> custom.getSessionServerUrl()
+                            .equals(provider.getSessionServerUrl())));
+            Assert.assertFalse(
+                LanProviders.accepted(other, store.registry)
+                    .stream()
+                    .anyMatch(
+                        provider -> custom.getName()
+                            .equals(provider.getName())));
+            LanProviders.setAccepted(world, custom, false);
+            LanProviders.setLetsOthersIn(world, false);
+            Assert.assertFalse(LanProviders.letsOthersIn(world));
+            Assert.assertTrue(
+                WorldAuthSettings.load(world)
+                    .getLanProviders()
+                    .isEmpty());
+        }
+    }
 
     @Test
     public void bindingTravelsByProviderAndUuidAndPreservesLanChoices() throws Exception {

@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from forge import HOST, environment, read, require, stop_group, wait
-from forge1201 import ALPHA, BETA, Provider, arguments, check_status, fixture, prepare, running
+from forge1201 import ALPHA, BETA, Provider, arguments, check_status, fixture, join, prepare, running
 
 VERSION = "1.20.1-forge-47.4.29"
 PLAYERS = {"first": ("WaAlpha", ALPHA), "second": ("WaBeta", BETA)}
@@ -162,6 +162,9 @@ def launch_args(args, game):
         for key, suffix in (("auth", "authserver"), ("account", "api"),
                             ("session", "sessionserver"), ("services", "minecraftservices")):
             options.append(f"-Dminecraft.api.{key}.host={args.launcher_root}/{suffix}")
+    if getattr(args, "lan", False):
+        # Forge picks the multicast group from the JVM's wildcard address.
+        options.extend(["-Djava.net.preferIPv4Stack=true", "-Djava.net.preferIPv6Addresses=false"])
     if getattr(args, "fixture_trust", None):
         options.append("-Djavax.net.ssl.trustStore=" + str(args.fixture_trust))
     return [str(args.java), "-XX:ActiveProcessorCount=4", "-Xmx1700m", "-Duser.home=" + str(game.parent),
@@ -260,8 +263,8 @@ class Window:
         self.args, self.runner, self.client_log = args, runner, client_log
         self.log, self.server = log, server
         self.env, self.window = env, window
-        self.prefix = label + "-" if args.collisions else ""
-        if not args.worlds:
+        self.prefix = label + "-" if args.collisions or args.lan else ""
+        if not args.worlds and not (args.lan and label == "host"):
             self.click(480, 297)
             time.sleep(2)
             self.shot("multiplayer")
@@ -389,9 +392,16 @@ class Window:
         self.footer(top)
         self.shot("selected-" + name)
 
+    def server_events(self, text):
+        log = read(self.log)
+        # An integrated server's log also contains the host's incoming chat.
+        if self.args.lan:
+            return sum(text in line and "[Server thread/" in line for line in log.splitlines())
+        return log.count(text)
+
     def joined(self, index, name, count, route):
         try:
-            wait(lambda: read(self.log).count(name + " joined the game") == count, name + " join", self.server, 20)
+            wait(lambda: self.server_events(name + " joined the game") == count, name + " join", self.server, 20)
         except TimeoutError:
             self.shot("join-timeout")
             raise
@@ -418,7 +428,7 @@ class Window:
     def disconnect(self, name, count):
         self.x("key", "Escape")
         self.click(480, 400)
-        wait(lambda: read(self.log).count(name + " left the game") == count, name + " disconnect", self.server)
+        wait(lambda: self.server_events(name + " left the game") == count, name + " disconnect", self.server)
         time.sleep(0.7)
         print("Verified", name, "join", count, flush=True)
 
@@ -496,6 +506,86 @@ def dedicated_account(ui):
     ui.popup(86)
 
 
+def lan(host, root, args, issuer, providers):
+    world = host.client_log.parents[1] / "saves/New World/wawelauth"
+    host.click(480, 246)
+    time.sleep(3)
+    host.click(930, 80)
+    host.popup(190)
+    host.click(600, 312)
+    host.click(240, 104)
+    host.click(384, 482)
+    host.popup(132)
+    host.x("type", "WaAlpha")
+    host.x("key", "Tab")
+    host.x("type", "synthetic")
+    host.x("key", "Return")
+    host.check_color("102x154+472+84", COLORS["first"][0], "host manager skin")
+    host.click(780, 482)
+    host.popup(166)
+    host.click(480, 288)
+    host.click(480, 25)
+    host.click(320, 95)
+    host.click(744, 245)
+    host.click(320, 505)
+    wait(lambda: "WaAlpha joined the game" in read(host.client_log), "LAN host", host.runner)
+    time.sleep(1.6)
+    host.x("key", "Escape")
+    host.click(580, 305)
+    host.click(480, 50)
+    host.popup(70)
+    # Keep only Second. In particular, the host's own provider cannot admit guests.
+    for y in (144, 192, 288, 336):
+        host.click(480, y)
+    host.shot("access")
+    host.click(480, 432)
+    host.click(320, 503)
+    match = wait(lambda: re.search(r"Started serving on (\d+)", read(host.client_log)),
+                 "LAN publication", host.runner)
+    port = int(match.group(1))
+    time.sleep(1)
+    settings = json.loads((world / "world.json").read_text())
+    require(settings["account"]["name"] == "WaAlpha" and settings["lanProviders"]["first"] is False,
+            "world selection lost when changing LAN access")
+    check_status(port, [dict(providers[1], sessionServerUrl=providers[1]["apiRoot"] + "/sessionserver")])
+    lookups = ["/second/sessionserver/session/minecraft/hasJoined"]
+    # Vanilla would allow an unverified LAN player to proceed with a fallback profile.
+    join(port, issuer, "WaAbsent", None, None, "requires a verified account", expected_paths=lookups)
+    require(json.loads((world / "lan-names.json").read_text()) == [], "refused player claimed a name")
+    issuer.lookups.clear()
+    with client(root, args, port, providers, "guest", host.runner, host.client_log) as guest:
+        try:
+            guest.click(480, 242)  # Discovered LAN row below the saved server and scanning label
+            guest.click(850, 30)
+            guest.popup(132)
+            guest.shot("lan-picker")
+            guest.login("WaBeta", 286, 108)
+            guest.click(600, 394)
+            guest.joined(0, "WaBeta", 1, "second")
+            guest.tab(0, ["first", "second"])
+            host.tab(0, ["first", "second"])
+            guest.disconnect("WaBeta", 1)
+            require(b"wawelAccountId" not in (guest.client_log.parents[1] / "servers.dat").read_bytes(),
+                    "transient LAN selection changed saved server bindings")
+            guest.quit()
+        except Exception:
+            guest.shot("failure")
+            host.shot("failure")
+            guest.x("key", "Escape")
+            guest.quit()
+            raise
+        finally:
+            host.x("key", "Escape")
+            host.click(480, 400)
+            time.sleep(2)
+            host.click(580, 410)
+    require(not issuer.joins and issuer.lookups == lookups,
+            "unexpected LAN verification route")
+    names = json.loads((world / "lan-names.json").read_text())
+    require([(p["id"], p["name"], p["issuer"]) for p in names] ==
+            [(str(BETA), "WaBeta", providers[1]["apiRoot"] + "/sessionserver")], "wrong LAN guest ownership")
+
+
 def worlds(ui):
     game = ui.client_log.parents[1]
     world = game / "saves/New World"
@@ -571,8 +661,15 @@ def worlds(ui):
             ui.x("mousemove", "--window", ui.window, "726", "136")
             ui.shot("world-list")
         ui.click(726, 136)
-        ui.popup(166)
-        ui.click(480, 240 if launcher else 288)
+        ui.popup(142)
+        if launcher:
+            ui.shot("world-saved-picker")
+            ui.click(480, 314)
+            ui.popup(70)
+            ui.shot("world-access")
+            ui.click(480, 432)
+            ui.popup(142)
+        ui.click(480, 216 if launcher else 264)
         time.sleep(.7)
         ui.click(235, 130)
         joined("WAStartup" if launcher else "WorldTest", 1 if launcher else 2)
@@ -1358,6 +1455,7 @@ def main():
     parser.add_argument("--server-java", type=lambda value: Path(value).resolve(strict=True),
                         help="Java executable for Paper or Velocity")
     parser.add_argument("--plugin-forms", action="store_true", help="client-side AuthMe and LimboAuth dialogs with synthetic commands")
+    parser.add_argument("--lan", action="store_true", help="exercise Open to LAN in a private loopback-only network namespace")
     parser.add_argument("--worlds", action="store_true", help="switch singleplayer owners and check separate inventories")
     parser.add_argument("--dedicated-account", action="store_true", help="exercise native two-step login, recovery and texture uploads")
     parser.add_argument("--dedicated-local", action="store_true", help="register and join a real WA dedicated host")
@@ -1372,7 +1470,7 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
-    forms = (args.worlds, args.dedicated_account, args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
+    forms = (args.lan, args.worlds, args.dedicated_account, args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))
     if args.api_hosts and (any(forms) or args.accounts or args.browser_prompts or args.collisions or args.chat
                            or args.ncr_client or args.ncr_server):
         parser.error("--api-hosts is a separate launcher check")
@@ -1398,7 +1496,13 @@ def main():
             browser_prompts(root, args)
             print("PASS: Forge 1.20.1 browser prompts")
             return
-        if args.worlds:
+        if args.lan:
+            require(socket.if_nameindex() == [(1, "lo")], "LAN replay requires an isolated loopback-only namespace")
+            providers, _ = local_providers(issuer)
+            issuer.expected_ip = None
+            with client(root, args, 1, providers, "host", None, None) as host:
+                lan(host, root, args, issuer, providers)
+        elif args.worlds:
             providers, _ = local_providers(issuer)
             with client(root, args, 1, providers, "first", None, None) as ui:
                 worlds(ui)
@@ -1409,7 +1513,7 @@ def main():
                 root, args, endpoint.port, providers, "first", endpoint.process, endpoint.log))
         else:
             replay(root, issuer, args)
-    modes = {"worlds": "singleplayer accounts", "dedicated_account": "native account management", "dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+    modes = {"lan": "LAN guest access", "worlds": "singleplayer accounts", "dedicated_account": "native account management", "dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = args.live_plugin or next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")

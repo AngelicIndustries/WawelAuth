@@ -108,7 +108,7 @@ def check_status(port, providers):
     return plain
 
 
-def join(port, issuer, name, identity, route, refusal=None, *, local_join=None):
+def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, expected_paths=None):
     # A fresh protocol 763 client and a single synthetic issuer response, local to this run.
     with socket.create_connection((HOST, port), timeout=15) as sock, sock.makefile("rb") as stream:
         send(sock, b"\x00\xfb\x05" + field(HOST.encode()) + port.to_bytes(2, "big") + b"\x02")
@@ -161,7 +161,9 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None):
             require(block(Response()), "expected play traffic")
         require(not issuer.joins, "provider did not receive the matching join")
         expected = [] if local_join else (["first"] if route == "first" else ["first", "second"])
-        require(issuer.lookups == [f"/{slug}/session/minecraft/hasJoined" for slug in expected], "provider order")
+        if expected_paths is None:
+            expected_paths = [f"/{slug}/session/minecraft/hasJoined" for slug in expected]
+        require(issuer.lookups == expected_paths, "provider order")
         print("Verified", name, refusal or "login and play traffic", flush=True)
 
 

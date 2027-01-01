@@ -17,6 +17,7 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServersConfig;
+import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import industries.angelic.wawelauth.wawelcore.ping.ProviderStatus;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
@@ -32,8 +33,13 @@ public final class LoginDirectory implements AutoCloseable {
     private final ServerNames names;
     private final JsonObject advertisement;
     private final LocalHost host;
+    private final Lan lan;
 
-    private LoginDirectory(List<FallbackServer> providers, WorldNames store, LocalHost host) {
+    private record Lan(Path players, GameProfile owner, boolean offline, String ownerSession) {}
+    private volatile Property ownerTexture;
+
+    private LoginDirectory(List<FallbackServer> providers, WorldNames store, LocalHost host, Lan lan) {
+        this.lan = lan;
         this.host = host;
         this.providers = List.copyOf(providers);
         this.names = new ServerNames(store);
@@ -60,18 +66,7 @@ public final class LoginDirectory implements AutoCloseable {
             providers = settings.getEnabledFallbackServers();
         }
         if (local == null && providers.isEmpty()) throw new IOException("No enabled session providers");
-        Set<String> issuers = new HashSet<>();
-        if (local != null) issuers.add(ProviderEndpoint.sessionKeyFromRoot(local.getEffectiveApiRoot()));
-        for (FallbackServer server : providers) {
-            String key = ProviderEndpoint.configuredKey(server.getSessionServerUrl());
-            if (key == null || !issuers.add(key)) throw new IOException("Missing, invalid or repeated session server");
-            server.setSessionServerUrl(key);
-            URI uri = URI.create(key);
-            if (uri.getRawQuery() != null || uri.getRawFragment() != null
-                || (!"https".equals(uri.getScheme()) && !"127.0.0.1".equals(uri.getHost()) && !"[::1]".equals(uri.getHost()))) {
-                throw new IOException("Session servers require HTTPS or a loopback HTTP fixture and a plain base URL");
-            }
-        }
+        validate(providers, local == null ? null : local.getEffectiveApiRoot());
         // Existing worlds need an explicit ownership review before accepting a new issuer.
         Path players = world.resolve("playerdata");
         WorldNames store = new WorldNames(file);
@@ -91,13 +86,37 @@ public final class LoginDirectory implements AutoCloseable {
         if (local != null) local.setFallbackServers(providers);
         LocalHost host = local == null ? null : new LocalHost(config.toAbsolutePath().getParent(), local, version);
         try {
-            LoginDirectory directory = new LoginDirectory(providers, store, host);
+            LoginDirectory directory = new LoginDirectory(providers, store, host, null);
             store.initialize();
             return directory;
         } catch (IOException | RuntimeException | Error failure) {
             if (host != null) host.close();
             throw failure;
         }
+    }
+
+    private static void validate(List<FallbackServer> providers, String localRoot) throws IOException {
+        Set<String> issuers = new HashSet<>();
+        if (localRoot != null) issuers.add(ProviderEndpoint.sessionKeyFromRoot(localRoot));
+        for (FallbackServer server : providers) {
+            String key = ProviderEndpoint.configuredKey(server.getSessionServerUrl());
+            if (key == null || !issuers.add(key)) throw new IOException("Missing, invalid or repeated session server");
+            server.setSessionServerUrl(key);
+            URI uri = URI.create(key);
+            if (uri.getRawQuery() != null || uri.getRawFragment() != null
+                || (!"https".equals(uri.getScheme()) && !"127.0.0.1".equals(uri.getHost()) && !"[::1]".equals(uri.getHost()))) {
+                throw new IOException("Session servers require HTTPS or a loopback HTTP fixture and a plain base URL");
+            }
+        }
+    }
+
+    static LoginDirectory lan(Path world, GameProfile owner, String ownerSession, List<FallbackServer> providers,
+                              boolean offline) throws IOException {
+        validate(providers, null);
+        var store = new WorldNames(world.resolve("wawelauth/lan-names.json"));
+        store.initialize();
+        var lan = new Lan(world.resolve("playerdata"), owner, offline, ownerSession);
+        return new LoginDirectory(providers, store, null, lan);
     }
 
     public void install(Channel channel, List<Connection> connections) {
@@ -115,16 +134,35 @@ public final class LoginDirectory implements AutoCloseable {
         String ip = address == null ? null : address.getHostAddress();
         var hit = sessions.verify(name, serverId, host == null ? null : host.verifier(ip),
             host == null ? null : host.sessionUrl, providers, ip);
-        if (hit == null || !validName(hit.profile.name) || !name.equalsIgnoreCase(hit.profile.name)) return null;
-        return new VerifiedProfile(hit);
+        if (hit == null && (lan == null || !lan.offline)) return null;
+        if (hit != null && (!validName(hit.profile.name) || !name.equalsIgnoreCase(hit.profile.name))) return null;
+        if (lan != null && lan.ownerSession != null && ownerTexture == null) loadOwnerTexture();
+        return hit == null ? new GuestProfile(name) : new GuestProfile(hit);
     }
 
-    // Carry the verified issuer on this connection until the server thread checks admission.
-    private static final class VerifiedProfile extends GameProfile {
+    private void loadOwnerTexture() {
+        var profile = sessions.profile(lan.ownerSession, lan.owner.getId(), lan.owner.getName());
+        if (profile == null || !lan.owner.getId().equals(profile.id) || !lan.owner.getName().equals(profile.name)) return;
+        for (var item : profile.properties) {
+            if ("textures".equals(item.getName()) && item.getSignature() != null) {
+                ownerTexture = new Property(item.getName(), item.getValue(), item.getSignature());
+                break;
+            }
+        }
+    }
+
+    // Only a login worker may mint a guest. Vanilla singleplayer fallback profiles never qualify.
+    private static final class GuestProfile extends GameProfile {
         private final String issuer;
         private final String sessionUrl;
 
-        VerifiedProfile(SessionVerifier.Verified hit) {
+        GuestProfile(String name) {
+            super(UuidUtil.offlinePlayerUuid(name), name);
+            issuer = "offline";
+            sessionUrl = null;
+        }
+
+        GuestProfile(SessionVerifier.Verified hit) {
             super(hit.profile.id, hit.profile.name);
             issuer = hit.issuer;
             sessionUrl = ProviderEndpoint.key(hit.sessionUrl);
@@ -134,18 +172,39 @@ public final class LoginDirectory implements AutoCloseable {
         }
     }
 
-    private static VerifiedProfile verified(GameProfile profile) {
-        if (!(profile instanceof VerifiedProfile verified)) throw new IllegalStateException("Missing verified issuer.");
+    private static GuestProfile guest(GameProfile profile) {
+        if (!(profile instanceof GuestProfile verified)) throw new IllegalStateException("This world requires a verified account from an allowed provider.");
         return verified;
     }
 
     public GameProfile assigned(GameProfile profile, ServerNames.Entry entry) {
         // World ownership stays "local" across host changes. Clients identify the provider by its current endpoint.
-        return ServerProfile.assigned(profile, entry, verified(profile).sessionUrl);
+        return ServerProfile.assigned(profile, entry, guest(profile).sessionUrl);
     }
 
     public ServerNames.Reservation reserve(GameProfile profile) {
-        var verified = verified(profile);
-        return names.reserve(verified.getId(), verified.issuer, verified.getName());
+        var guest = guest(profile);
+        if (lan != null) {
+            if (lan.owner.getId().equals(guest.getId()) || lan.owner.getName().equalsIgnoreCase(guest.getName()))
+                throw new IllegalStateException("That player is hosting the world.");
+            if (names.find(guest.getId()) == null && !Files.notExists(lan.players.resolve(guest.getId() + ".dat")))
+                throw new IllegalStateException("Existing player data has no LAN provider record.");
+        }
+        var reservation = names.reserve(guest.getId(), guest.issuer, guest.getName());
+        if (lan != null && lan.owner.getName().equalsIgnoreCase(reservation.entry.name)) {
+            reservation.close();
+            throw new IllegalStateException("That name is in use by the host.");
+        }
+        return reservation;
+    }
+
+    /** On the server thread, before the new guest receives the host's player info. */
+    public void publishOwnerTexture() {
+        var texture = ownerTexture;
+        if (texture == null || lan == null) return;
+        var properties = lan.owner.getProperties();
+        if (properties.containsKey("textures")) return;
+        properties.put("textures", texture);
+        properties.put(ServerProfile.ISSUER, new Property(ServerProfile.ISSUER, lan.ownerSession));
     }
 }

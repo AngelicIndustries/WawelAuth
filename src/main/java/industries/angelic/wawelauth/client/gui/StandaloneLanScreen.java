@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiButton;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
+import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
 
 /** Edits the same per-world allow list from the picker and both LAN menus. */
@@ -36,9 +37,14 @@ final class StandaloneLanScreen extends ScrollableScreen {
         this.back = back;
     }
 
+    private void refreshProviders() {
+        WawelClient client = WawelClient.instance();
+        providers = LanProviders.rows(directory, client == null ? null : client.getProviderRegistry());
+    }
+
     @Override
     public void initGui() {
-        providers = LanProviders.rows(directory);
+        refreshProviders();
         inner = Math.min(180, width - 2 * PAD - 10);
         rows = Math.min(Math.max(1, Math.min(8, (height - HEADER - FOOTER - 10) / ROW)), Math.max(1, providers.size()));
         x = (width - inner) / 2;
@@ -123,7 +129,7 @@ final class StandaloneLanScreen extends ScrollableScreen {
             LanProviders.Row row = providers.get(button.id);
             LanProviders.setAccepted(directory, row.provider, !row.accepted);
         }
-        providers = LanProviders.rows(directory);
+        refreshProviders();
         rebuild();
     }
 

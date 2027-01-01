@@ -32,7 +32,6 @@ import industries.angelic.wawelauth.compat.authlibinjector.AuthlibInjectorCompat
 import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.ping.PlayerProviderSyncPayload;
 import industries.angelic.wawelauth.wawelcore.ping.WawelCapabilitySyncPayload;
@@ -91,7 +90,7 @@ public final class LanHost {
 
         List<ClientProvider> accepted = acceptedProviders(server);
         SessionVerifier.Verified hit = MinecraftProfiles.SESSIONS
-            .verifyFallbacks(user.getName(), serverId, toFallbacks(accepted));
+            .verifyFallbacks(user.getName(), serverId, LanProviders.toFallbacks(accepted));
         GameProfile profile = hit != null ? MinecraftProfiles.toGameProfile(hit.profile) : null;
         // The game's own login may be another server a launcher put in, which Wawel Auth may not know; it keeps
         // letting its players in as before. Mojang's is the Mojang provider, which the world's choice covers.
@@ -261,7 +260,8 @@ public final class LanHost {
     }
 
     private static List<ClientProvider> acceptedProviders(IntegratedServer server) {
-        return LanProviders.accepted(worldDirectory(server));
+        WawelClient client = WawelClient.instance();
+        return LanProviders.accepted(worldDirectory(server), client == null ? null : client.getProviderRegistry());
     }
 
     private static File worldDirectory(IntegratedServer server) {
@@ -291,7 +291,7 @@ public final class LanHost {
         ServerConfig config = new ServerConfig();
         config.setWawelAuthEnabled(true);
         config.setLocalAuthEnabled(false);
-        config.setFallbackServers(toFallbacks(accepted));
+        config.setFallbackServers(LanProviders.toFallbacks(accepted));
         return config;
     }
 
@@ -313,34 +313,15 @@ public final class LanHost {
             .noneMatch(
                 provider -> provider.getName() != null && provider.getName()
                     .equalsIgnoreCase(host.getName()))) {
-            JsonObject descriptor = WawelPingPayload
-                .buildAcceptedProviderDescriptor(toFallbacks(Collections.singletonList(host)).get(0));
+            JsonObject descriptor = WawelPingPayload.buildAcceptedProviderDescriptor(
+                LanProviders.toFallbacks(Collections.singletonList(host))
+                    .get(0));
             if (descriptor != null && payload.has(WawelPingPayload.KEY_ACCEPTED_PROVIDER_DESCRIPTORS)) {
                 payload.getAsJsonArray(WawelPingPayload.KEY_ACCEPTED_PROVIDER_DESCRIPTORS)
                     .add(descriptor);
             }
         }
         return payload;
-    }
-
-    private static List<FallbackServer> toFallbacks(List<ClientProvider> providers) {
-        List<FallbackServer> fallbacks = new ArrayList<>();
-        for (ClientProvider provider : providers) {
-            FallbackServer fallback = new FallbackServer();
-            fallback.setName(provider.getName());
-            fallback.setApiRoot(orEmpty(provider.getApiRoot()));
-            fallback.setSessionServerUrl(provider.getSessionServerUrl());
-            fallback.setAccountUrl(orEmpty(provider.getAuthServerUrl()));
-            fallback.setServicesUrl(orEmpty(provider.getServicesUrl()));
-            fallback.setSignaturePublicKeyBase64(orEmpty(provider.getPublicKeyBase64()));
-            fallback.setSkinDomains(provider.getSkinDomainList());
-            fallbacks.add(fallback);
-        }
-        return fallbacks;
-    }
-
-    private static String orEmpty(String value) {
-        return value != null ? value : "";
     }
 
     /** The joined players' providers, and the host's. */

@@ -23,6 +23,7 @@ import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
@@ -54,7 +55,10 @@ public final class PickerScreen extends AccountPopup {
         this.server = server;
         this.join = () -> {
             // Keep the multiplayer screen's normal join path, including other mods' prompts.
-            if (list.getSelected() instanceof ServerSelectionList.OnlineServerEntry entry
+            if (server.isLan()) {
+                // Vanilla creates a fresh ServerData for a discovered world. Keep this choice for this join only.
+                ConnectScreen.startConnecting(parent, parent.getMinecraft(), ServerAddress.parseString(server.ip), server, false);
+            } else if (list.getSelected() instanceof ServerSelectionList.OnlineServerEntry entry
                 && entry.getServerData() == server) parent.joinSelectedServer();
             else onClose();
         };
@@ -69,11 +73,16 @@ public final class PickerScreen extends AccountPopup {
             event.addListener(Button.builder(Component.literal("Wawel Auth"), b -> {
                 if (list.getSelected() instanceof ServerSelectionList.OnlineServerEntry row) {
                     screen.getMinecraft().setScreen(new PickerScreen(screen, list, row.getServerData()));
+                } else if (list.getSelected() instanceof ServerSelectionList.NetworkServerEntry row) {
+                    var lan = row.getServerData();
+                    var data = new ServerData(lan.getMotd(), lan.getAddress(), true);
+                    screen.getMinecraft().setScreen(new PickerScreen(screen, list, data));
                 }
             }).bounds(screen.width - 110, 6, 80, 20).build(builder -> new Button(builder) {
                 @Override
                 public void renderWidget(GuiGraphics g, int x, int y, float tick) {
-                    active = list.getSelected() instanceof ServerSelectionList.OnlineServerEntry;
+                    active = list.getSelected() instanceof ServerSelectionList.OnlineServerEntry
+                        || list.getSelected() instanceof ServerSelectionList.NetworkServerEntry;
                     super.renderWidget(g, x, y, tick);
                 }
             }));
@@ -158,25 +167,20 @@ public final class PickerScreen extends AccountPopup {
         page = Math.min(page, (rows.size() - 1) / perPage);
         int start = page * perPage, end = Math.min(rows.size(), start + perPage);
         boolean pages = rows.size() > perPage;
-        frame(92 + (end - start) * step);
-        button(left, top + 10, inner - 110, Component.translatable("wawelauth.gui.server_picker.server_proxy").getString(),
+        int controls = server.isLan() ? 34 : 56;
+        frame(36 + controls + (end - start) * step);
+        if (!server.isLan()) button(left, top + 10, inner - 110, Component.translatable("wawelauth.gui.server_picker.server_proxy").getString(),
             false, this::proxy);
         if (!ClientAccounts.unavailable()) {
-            button(left + inner - 104, top + 10, 104, Component.translatable("wawelauth.gui.common.manage_accounts").getString(),
+            button(server.isLan() ? left : left + inner - 104, top + 10, server.isLan() ? inner : 104, Component.translatable("wawelauth.gui.common.manage_accounts").getString(),
                 false, () -> {
                     started = false;
                     storageError = null;
                     minecraft.setScreen(new ManagerScreen(this, selected));
                 });
         }
-        var mode = PluginControls.mode(server);
-        var forms = button(left, top + 32, inner, get("wawelauth.gui.server_login." + mode.id), false, () -> {
-            ((PluginControls.Entry) server).wawelauth$forms(mode.next().bind(server.ip));
-            ((JoinMultiplayerScreen) parent).getServers().save();
-            rebuildWidgets();
-        });
-        forms.setTooltip(Tooltip.create(Component.translatable("wawelauth.gui.server_login.tooltip")));
-        int y = top + 56;
+        if (!server.isLan()) addPluginControls();
+        int y = top + controls;
         for (var row : rows.subList(start, end)) {
             button(left, y, inner, (row.active ? "> " : "") + row.label, row.active, row.action);
             y += step;
@@ -186,8 +190,18 @@ public final class PickerScreen extends AccountPopup {
             button(left + inner - 18, top - 3, 18, ">", false, () -> { page++; rebuildWidgets(); }).active = end < rows.size();
         }
         int half = (inner - FORM_GAP) / 2;
-        button(left, bottom - CONTROL_HEIGHT, half, "Done", false, this::onClose);
+        button(left, bottom - CONTROL_HEIGHT, half, get(server.isLan() ? "gui.cancel" : "gui.done"), false, this::onClose);
         button(left + half + FORM_GAP, bottom - CONTROL_HEIGHT, half, "Join Server", true, join);
+    }
+
+    private void addPluginControls() {
+        var mode = PluginControls.mode(server);
+        var forms = button(left, top + 32, inner, get("wawelauth.gui.server_login." + mode.id), false, () -> {
+            ((PluginControls.Entry) server).wawelauth$forms(mode.next().bind(server.ip));
+            ((JoinMultiplayerScreen) parent).getServers().save();
+            rebuildWidgets();
+        });
+        forms.setTooltip(Tooltip.create(Component.translatable("wawelauth.gui.server_login.tooltip")));
     }
 
     private void proxy() {
@@ -258,7 +272,7 @@ public final class PickerScreen extends AccountPopup {
             storageError = "Account changed. Select it again.";
         } else {
             ClientAccounts.select(server, account);
-            ((JoinMultiplayerScreen) parent).getServers().save();
+            if (!server.isLan()) ((JoinMultiplayerScreen) parent).getServers().save();
             storageError = null;
         }
         page = 0;

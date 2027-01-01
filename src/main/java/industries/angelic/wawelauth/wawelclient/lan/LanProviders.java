@@ -6,10 +6,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import industries.angelic.wawelauth.wawelclient.WawelClient;
+import industries.angelic.wawelauth.wawelclient.ProviderRegistry;
 import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
+import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
@@ -35,17 +36,16 @@ public final class LanProviders {
     }
 
     /** Every provider whose players could join, in the client's order. */
-    public static synchronized List<Row> rows(File worldDirectory) {
+    public static synchronized List<Row> rows(File worldDirectory, ProviderRegistry registry) {
         List<Row> rows = new ArrayList<>();
-        WawelClient client = WawelClient.instance();
-        if (client == null) {
+        if (registry == null) {
             return rows;
         }
 
         Map<String, Boolean> choices = WorldAuthSettings.load(worldDirectory)
             .getLanProviders();
-        for (ClientProvider provider : client.getProviderDAO()
-            .listAll()) {
+        for (ClientProvider stored : registry.listProviders()) {
+            ClientProvider provider = registry.applyRuntimeOverrides(stored);
             if (!canVouchForPlayers(provider)) continue;
             Boolean chosen = choices.get(key(provider));
             rows.add(new Row(provider, chosen != null ? chosen : startsAccepted(provider)));
@@ -53,9 +53,9 @@ public final class LanProviders {
         return rows;
     }
 
-    public static List<ClientProvider> accepted(File worldDirectory) {
+    public static List<ClientProvider> accepted(File worldDirectory, ProviderRegistry registry) {
         List<ClientProvider> accepted = new ArrayList<>();
-        for (Row row : rows(worldDirectory)) {
+        for (Row row : rows(worldDirectory, registry)) {
             if (row.accepted) accepted.add(row.provider);
         }
         return accepted;
@@ -93,6 +93,26 @@ public final class LanProviders {
     static boolean canVouchForPlayers(ClientProvider provider) {
         return provider != null && provider.getType() != ProviderType.BUILTIN
             && StringUtil.trimToNull(provider.getSessionServerUrl()) != null;
+    }
+
+    public static List<FallbackServer> toFallbacks(List<ClientProvider> providers) {
+        List<FallbackServer> fallbacks = new ArrayList<>();
+        for (ClientProvider provider : providers) {
+            FallbackServer fallback = new FallbackServer();
+            fallback.setName(provider.getName());
+            fallback.setApiRoot(orEmpty(provider.getApiRoot()));
+            fallback.setSessionServerUrl(provider.getSessionServerUrl());
+            fallback.setAccountUrl(orEmpty(provider.getAuthServerUrl()));
+            fallback.setServicesUrl(orEmpty(provider.getServicesUrl()));
+            fallback.setSignaturePublicKeyBase64(orEmpty(provider.getPublicKeyBase64()));
+            fallback.setSkinDomains(provider.getSkinDomainList());
+            fallbacks.add(fallback);
+        }
+        return fallbacks;
+    }
+
+    private static String orEmpty(String value) {
+        return value != null ? value : "";
     }
 
     private static String key(ClientProvider provider) {
