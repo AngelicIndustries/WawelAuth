@@ -63,10 +63,10 @@ public final class PickerPopup extends PopupView {
     private final List<Action> signIns = new ArrayList<>();
     private final Scrollbar bar = new Scrollbar();
     private String automatic, localName, status, detail, resolving;
+    private Row launcher;
     private boolean automaticSelected;
     private int statusColor;
     private Runnable local, cycle, join, login, register;
-    private boolean temporary;
     private Supplier<String> assistance;
     private boolean localAvailable;
     private PickerList list;
@@ -89,8 +89,9 @@ public final class PickerPopup extends PopupView {
         this.manage = manage;
     }
 
-    public void launcher(String name) {
-        automatic(tr(SERVER + "launcher", name), picker.selectedId == AccountPicker.LAUNCHER);
+    public void launcher(Row profile) {
+        launcher = profile;
+        automatic(tr(SERVER + "launcher", profile.name), picker.selectedId == AccountPicker.LAUNCHER);
     }
 
     public void automatic(String label, boolean selected) {
@@ -129,14 +130,13 @@ public final class PickerPopup extends PopupView {
         this.cycle = cycle;
     }
 
-    public void join(Runnable connect, boolean temporary) {
+    public void join(Runnable connect) {
         join = connect;
-        this.temporary = temporary;
     }
 
     @Override
     protected void resize() {
-        if (list == null) list = new PickerList(picker, automatic != null, signIns.size());
+        if (list == null) list = new PickerList(picker, automatic != null, signIns.size(), launcher);
         int rows = 1;
         if (local != null) rows++;
         rows += dialogs.size();
@@ -187,13 +187,7 @@ public final class PickerPopup extends PopupView {
             });
             assistanceButton = controls.get(controls.size() - 1);
         }
-        if (join != null) pair(
-            y += box.stride,
-            tr(temporary ? "gui.cancel" : "gui.done"),
-            back,
-            tr("selectServer.select"),
-            join,
-            false);
+        if (join != null) pair(y += box.stride, tr("gui.done"), back, tr("selectServer.select"), join, false);
         else if (picker.target == AccountPicker.Target.JOIN) action(y += box.stride, tr("gui.cancel"), back);
         if (login != null) pair(
             y + box.stride,
@@ -242,7 +236,7 @@ public final class PickerPopup extends PopupView {
     private String label(int i) {
         if (list.signInIndex(i) >= 0) return signIns.get(list.signInIndex(i)).label;
         Row row = list.row(i);
-        if (row == null) return automatic;
+        if (i == 0 && automatic != null) return automatic;
         return (row.isLocalTo(localName) ? "§d§o" : "") + (row.name == null ? "?" : row.name);
     }
 
@@ -252,7 +246,7 @@ public final class PickerPopup extends PopupView {
         if (edit) {
             if (row != null) manage.accept(row);
         } else if (list.signInIndex(index) >= 0) signIns.get(list.signInIndex(index)).open.run();
-        else choose.accept(row);
+        else choose.accept(index == 0 && launcher != null ? null : row);
     }
 
     private final class Entry extends Control {
@@ -290,8 +284,7 @@ public final class PickerPopup extends PopupView {
 
         private void paint(Surface c, boolean hover) {
             Row row = list.row(index);
-            boolean selected = row == null ? list.signInIndex(index) < 0 && automaticSelected
-                : row.id == picker.selectedId;
+            boolean selected = (index == 0 && automaticSelected) || (row != null && row.id == picker.selectedId);
             boolean focus = keyboard && focused < 0 && list.focus() == index;
             boolean active = selected || hover || focus;
             c.fill(x, start, x + width, start + ROW, selected ? 0x78000000 : active ? 0xE0000000 : 0x30000000);
@@ -299,6 +292,11 @@ public final class PickerPopup extends PopupView {
             if (focus) c.fill(x, start + ROW - 1, x + width, start + ROW, c.accent());
             int color = active ? THEME_LIGHTER : TEXT_SECONDARY;
             int top = start + 4;
+            if (index == 0 && launcher != null) {
+                c.face(row == null ? launcher : row, x + 2, top, active);
+                c.text(label, x + 14, top, width - 17, color, false);
+                return;
+            }
             if (row == null) {
                 c.text(label, x + 4, top, width - 8, color, false);
                 return;
@@ -351,6 +349,7 @@ public final class PickerPopup extends PopupView {
         Row row = list.row(i);
         if (row == null) return null;
         if (x >= box.left + box.listWidth - EDIT) return tr(SERVER + "manage_account");
+        if (i == 0 && launcher != null) return null;
         String provider = tr(SERVER + "tooltip.provider", row.providerLabel);
         if (x < box.left + (row.uuid == null ? 14 : 24)) return provider + "\n" + StatusColors.getLabel(row.status);
         return System.nanoTime() - hoverStart >= 1000000000L

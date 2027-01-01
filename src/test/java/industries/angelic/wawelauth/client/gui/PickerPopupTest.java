@@ -46,11 +46,40 @@ public class PickerPopupTest {
     }
 
     @Test
+    public void launcherMergesOnlyTheSameProviderAndProfileAndKeepsItsEditAction() {
+        PickerPopup view = popup(Target.SERVER, 3, 2);
+        view.launcher(Row.launcher("Alex", new UUID(0, 2), "P2"));
+        view.signIn("Sign in", () -> events.add("login"));
+        view.init(480, 270, () -> {});
+        view.key(Key.ENTER, true);
+        view.key(Key.ENTER, false);
+        for (int i = 0; i < 3; i++) {
+            view.key(Key.DOWN, false);
+            view.key(Key.ENTER, false);
+        }
+        Assert.assertEquals("[edit 2, launcher, select 1, select 3, login]", events.toString());
+    }
+
+    @Test
+    public void unknownLauncherAndMatchingUuidFromAnotherProviderKeepSavedRows() {
+        for (Row profile : new Row[] { Row.launcher("Alex", new UUID(0, 1), "Other"), Row.launcher("Alex", null, "P1"),
+            Row.launcher("Alex", new UUID(0, 1), null) }) {
+            PickerPopup view = popup(Target.JOIN, 1, AccountPicker.LAUNCHER);
+            view.launcher(profile);
+            view.init(480, 270, () -> {});
+            view.key(Key.ENTER, false);
+            view.key(Key.DOWN, false);
+            view.key(Key.ENTER, false);
+        }
+        Assert.assertEquals("[launcher, select 1, launcher, select 1, launcher, select 1]", events.toString());
+    }
+
+    @Test
     public void launcherAndSignInAreDistinctFromAccountActions() {
         PickerPopup view = popup(Target.SERVER, 2, 2);
         view.automatic("Launcher", false);
         view.signIn("Sign in", () -> events.add("login"));
-        view.join(() -> events.add("join"), true);
+        view.join(() -> events.add("join"));
         view.init(480, 270, () -> {});
         view.key(Key.ENTER, true);
         view.key(Key.ENTER, false);

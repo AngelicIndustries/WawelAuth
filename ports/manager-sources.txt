@@ -41,6 +41,7 @@ client/picker/ServerLoginBinding.java
 client/picker/AcceptedAccounts.java
 client/picker/AccountPicker.java
 client/picker/PickerList.java
+compat/authlibinjector/AuthlibInjectorCompat.java
 client/gui/DesktopFilePicker.java
 client/gui/TextureFileDialogs.java
 client/gui/TextureEditor.java

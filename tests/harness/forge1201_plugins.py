@@ -93,8 +93,7 @@ def replay(ui):
 
     form = PluginWindow(ui)
     bounds, popup, enter, accept, pause = form.bounds, form.popup, form.enter, form.accept, form.pause
-    ui.click(480, 100)
-    ui.click(850, 30)
+    ui.castle()
     ui.picker_ready(0, 0)
     ui.shot("plugin-setting")
     for mode in (b"off", b"authme", b"limboauth", None):
@@ -191,8 +190,7 @@ def replay(ui):
     say(limbo + "Your session is now destroyed, you'll need to log in again after reconnecting.")
     wait(lambda: read(ui.log).count("WAStartup left the game") == 3, "logout disconnect", ui.server, 6)
     time.sleep(.8)
-    ui.click(480, 100)
-    ui.click(850, 30)
+    ui.castle()
     ui.picker_ready(0, 0)
     ui.pick_action(2)  # Automatic -> Disabled
     ui.x("key", "Escape")
@@ -218,8 +216,7 @@ def replay(ui):
     ui.x("key", "Return")
     time.sleep(.6)
     ui.x("key", "Escape")
-    ui.click(480, 100)
-    ui.click(850, 30)
+    ui.castle()
     ui.picker_ready(1, 0)
     ui.pick_row(1)
     ui.x("key", "Escape")

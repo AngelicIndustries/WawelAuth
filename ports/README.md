@@ -61,7 +61,7 @@ The first admitted player keeps the name. Another player with that name gets `_2
 
 ## Forge 1.20.1 client prototype
 
-Install the same remapped jar on the client. In **Multiplayer**, hover over the castle to see the accepted providers. Hold Shift for details. Click the castle or select a saved server and open **Wawel Auth**. Shift-click the castle to review Local Auth, or Shift-click the face to clear the saved account. Pick an existing WA account or sign in. Click the icon beside an account or press Shift+Enter to manage it. The server announcement filters the online providers already configured in WA.
+Install the same remapped jar on the client. In **Multiplayer**, hover over the castle to see the accepted providers. Hold Shift for details. Click the castle to change the server account. Shift-click the castle to review Local Auth, or Shift-click the face to clear the saved account. Pick an existing WA account or sign in. Click the icon beside an account or press Shift+Enter to manage it. The server announcement filters the online providers already configured in WA.
 
 On servers without a WA announcement the picker shows your saved accounts, including offline profiles. Choose an offline profile only on a server that uses vanilla offline identities. WA checks the returned name and UUID and refuses an online sign-in request for that choice.
 
@@ -73,11 +73,11 @@ Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this 
 
 Open **Config** in the account manager menu or under **Mods → Wawel Auth**. Debug logging and provider rules apply on Save. Switching the shared account folder takes effect on restart and leaves existing accounts in place. Provider rules accept one case-insensitive regular expression per line, matched against provider names and API URLs.
 
-On the first join, choose an account or sign in. WA remembers your choice in that instance’s `servers.dat` and connects immediately. **Launcher** uses the current launcher session on each join. Cancel leaves the entry unchanged. Clearing a binding or losing access to a saved identity brings the picker back on the next join. Opening the picker from the castle lets you change the choice without connecting.
+On the first join, choose an account or sign in. WA remembers your choice in that instance’s `servers.dat` and connects immediately. **Launcher** uses the current launcher session on each join. When a saved account matches its provider and UUID, the two share a row. The edit icon still opens the saved account. Cancel leaves the entry unchanged. Clearing a binding or losing access to a saved identity brings the picker back on the next join. Opening the picker from the castle lets you change the choice without connecting.
 
 In **Select World**, click the face at the right of a world to choose a saved account. **Create World** has the same control at the top right. Choose **Launcher** or Shift-click the face to clear the choice. The world keeps the provider, UUID and name in `wawelauth/world.json`. Inventories follow the player UUID. If the account is missing, the world opens with the launcher and keeps the saved choice.
 
-Choose **LAN Access** in a saved world's picker or **Open to LAN** before starting the LAN world. Default providers start enabled. Custom providers and unverified offline guests require explicit opt-in. Keep `wawelauth/lan-names.json` with the save. It records guest ownership separately from the host. Guests can select a discovered world and use **Wawel Auth** to choose an account for one join.
+Choose **LAN Access** in a saved world's picker or **Open to LAN** before starting the LAN world. Default providers start enabled. Custom providers and unverified offline guests require explicit opt-in. Keep `wawelauth/lan-names.json` with the save. It records guest ownership separately from the host. Guests select a discovered world and click **Join Server** to choose an account for that join.
 
 While sharing, open **Pause → Manage LAN**. Provider and game mode changes apply to the next join. **Allow Cheats** changes permissions for everyone immediately. **Stop LAN World** disconnects guests and restores the previous cheats setting. The host stays in the world and can open it again on the same port. With e4mc installed, **Manage LAN** also lets you copy the current relay address and respects hidden domains. Stopping LAN closes the relay.
 
@@ -196,7 +196,7 @@ Pass `--dedicated-account` for the full Local Auth replay. It uses the manager t
 
 Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 
-Pass `--api-hosts` to launch with four custom authlib URLs, join through Launcher, sign in with a different WA provider and switch back. The replay checks both identities and their textures, and verifies that only the explicit WA account is saved.
+Pass `--api-hosts` to launch with four custom authlib URLs, join through Launcher, sign in with a different WA provider and switch back. The replay checks both identities and their textures. It verifies that switching back leaves the launcher profile unsaved, then explicitly saves that profile and checks that the picker still shows it once.
 
 Pass `--proxies` separately to test the two proxy editors, a game join and a refused connection with a loopback fixture.
 

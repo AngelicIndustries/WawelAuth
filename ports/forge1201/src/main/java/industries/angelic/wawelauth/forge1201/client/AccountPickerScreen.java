@@ -61,10 +61,15 @@ abstract class AccountPickerScreen extends SharedPopupScreen implements PickerPo
     }
 
     @Override public void face(AccountPicker.Row row, int x, int y, boolean active) {
-        var look = textures.look(row);
-        if (look == null) return;
+        ResourceLocation skin;
+        if (row.id == AccountPicker.LAUNCHER) skin = textures.launcherSkin();
+        else {
+            var look = textures.look(row);
+            if (look == null) return;
+            skin = look.skin;
+        }
         if (!active) graphics.setColor(.6f, .6f, .6f, 1);
-        PlayerFaceRenderer.draw(graphics, look.skin, x, y, 8);
+        PlayerFaceRenderer.draw(graphics, skin, x, y, 8);
         if (!active) graphics.setColor(1, 1, 1, 1);
     }
 

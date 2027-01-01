@@ -36,6 +36,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.renderer.CubeMap;
 import net.minecraft.client.renderer.PanoramaRenderer;
@@ -80,11 +81,12 @@ public final class ManagerScreen extends Screen {
     }
 
     @SubscribeEvent
-    public static void worlds(ScreenEvent.Init.Post event) {
-        if (event.getScreen() instanceof SelectWorldScreen screen) event.addListener(logo(screen));
+    public static void addManagerButton(ScreenEvent.Init.Post event) {
+        var screen = event.getScreen();
+        if (screen instanceof SelectWorldScreen || screen instanceof JoinMultiplayerScreen) event.addListener(logo(screen));
     }
 
-    static Button logo(Screen parent) {
+    private static Button logo(Screen parent) {
         var title = Component.translatable(COMMON + "manage_accounts");
         var logo = Button.builder(title, b -> parent.getMinecraft().setScreen(new ManagerScreen(parent, null)))
             .bounds(parent.width - 25, 5, 20, 20).build(builder -> new Button(builder) {

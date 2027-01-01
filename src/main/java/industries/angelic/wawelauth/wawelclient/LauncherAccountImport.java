@@ -1,19 +1,13 @@
 package industries.angelic.wawelauth.wawelclient;
 
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
-import java.lang.reflect.Field;
-import java.net.URI;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.util.Session;
 
 import com.google.gson.JsonObject;
-import com.mojang.authlib.minecraft.MinecraftSessionService;
-import com.mojang.authlib.yggdrasil.YggdrasilMinecraftSessionService;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import industries.angelic.wawelauth.WawelAuth;
@@ -303,7 +297,7 @@ public final class LauncherAccountImport {
     }
 
     private ClientProvider resolveLauncherSessionProvider() {
-        String backendHost = detectLauncherAuthBackendHost();
+        String backendHost = LegacyLauncherProvider.host();
         WawelAuth.debug("[launcher-import] detectLauncherAuthBackendHost=" + backendHost);
         if (backendHost == null) {
             if (AuthlibInjectorCompat.isActive()) {
@@ -320,92 +314,12 @@ public final class LauncherAccountImport {
             if (authlibInjectorActive && BuiltinProviders.isMojangProvider(provider.getName())) {
                 continue;
             }
-            if (hostMatches(backendHost, extractHost(provider.getApiRoot()))
-                || hostMatches(backendHost, extractHost(provider.getAuthServerUrl()))
-                || hostMatches(backendHost, extractHost(provider.getSessionServerUrl()))) {
+            if (LauncherProvider.matches(backendHost, provider)) {
                 return provider;
             }
         }
         WawelAuth.debug("Launcher auth backend '" + backendHost + "' is not a configured provider, skipping import");
         return null;
-    }
-
-    private static String detectLauncherAuthBackendHost() {
-        try {
-            for (String arg : ManagementFactory.getRuntimeMXBean()
-                .getInputArguments()) {
-                if (arg == null) {
-                    continue;
-                }
-                String lower = arg.toLowerCase();
-                if (lower.startsWith("-javaagent:")
-                    && (lower.contains("authlib-injector") || lower.contains("authlibinjector"))) {
-                    int eq = arg.indexOf('=');
-                    if (eq >= 0 && eq + 1 < arg.length()) {
-                        String host = extractHost(
-                            arg.substring(eq + 1)
-                                .trim());
-                        if (host != null) {
-                            return host;
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-        // The modern authlib's host overrides, plus the camel-case spelling checked before.
-        for (String key : new String[] { "minecraft.api.session.host", "minecraft.api.auth.host",
-            "minecraft.api.account.host", "minecraft.api.services.host", "minecraft.api.authHost",
-            "minecraft.api.accountsHost", "minecraft.api.sessionHost", "minecraft.api.servicesHost" }) {
-            String value = System.getProperty(key);
-            if (value != null) {
-                WawelAuth.debug("[launcher-import] system property " + key + "=" + value);
-            }
-            String host = extractHost(value);
-            if (host != null) {
-                return host;
-            }
-        }
-        return authlibSessionHost();
-    }
-
-    /**
-     * The session server the loaded authlib talks to, when it isn't Mojang's: some launchers ship an authlib with
-     * another provider's addresses in it instead of using authlib-injector. Ely.by's authlib 1.5 keeps the address in
-     * a static {@code BASE_URL}; the modern one Legacy Launcher puts on 1.7.10 keeps it on the session service.
-     */
-    private static String authlibSessionHost() {
-        String url = stringField(YggdrasilMinecraftSessionService.class, null, "BASE_URL");
-        if (url == null) {
-            try {
-                MinecraftSessionService service = Minecraft.getMinecraft()
-                    .func_152347_ac();
-                if (service instanceof YggdrasilMinecraftSessionService) {
-                    url = stringField(YggdrasilMinecraftSessionService.class, service, "baseUrl");
-                }
-            } catch (RuntimeException | LinkageError ignored) {}
-        }
-        String host = extractHost(url);
-        WawelAuth.debug("[launcher-import] authlib session host=" + host);
-        return host == null || host.equals("sessionserver.mojang.com") ? null : host;
-    }
-
-    private static String stringField(Class<?> owner, Object target, String name) {
-        try {
-            Field field = owner.getDeclaredField(name);
-            field.setAccessible(true);
-            Object value = field.get(target);
-            return value instanceof String ? (String) value : null;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            return null;
-        }
-    }
-
-    /**
-     * Whether a provider's host belongs to the launcher's auth backend: the same host, or one under it, as for
-     * authlib-injector's short form {@code ely.by} and Ely.by's {@code account.ely.by}.
-     */
-    private static boolean hostMatches(String backendHost, String providerHost) {
-        return providerHost != null && (providerHost.equals(backendHost) || providerHost.endsWith("." + backendHost));
     }
 
     private ClientProvider probeProviderByTokenValidation(String token) {
@@ -434,21 +348,6 @@ public final class LauncherAccountImport {
             && !"NotValid".equals(token)
             && !"0".equals(token)
             && !"FML".equals(token);
-    }
-
-    private static String extractHost(String rawUrl) {
-        if (rawUrl == null || rawUrl.trim()
-            .isEmpty()) {
-            return null;
-        }
-        try {
-            String url = rawUrl.trim();
-            // authlib-injector also takes a bare host, such as ely.by.
-            String host = new URI(url.contains("://") ? url : "https://" + url).getHost();
-            return host != null ? host.toLowerCase() : null;
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     private static UUID parseSessionUuid(String playerId) {

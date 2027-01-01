@@ -1,9 +1,13 @@
 package industries.angelic.wawelauth.client.picker;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Keyboard focus and viewport for a picker. Moving focus never changes the saved selection. */
 public final class PickerList {
 
-    private final AccountPicker picker;
+    private final List<AccountPicker.Row> rows;
+    private final AccountPicker.Row launcherAccount;
     private final int offset;
     private final int signIns;
     private int first;
@@ -11,24 +15,35 @@ public final class PickerList {
     private int capacity = 1;
 
     public PickerList(AccountPicker picker) {
-        this(picker, picker.target.isWorld(), 0);
+        this(picker, picker.target.isWorld(), 0, null);
     }
 
-    public PickerList(AccountPicker picker, boolean automatic, int signIns) {
-        this.picker = picker;
+    public PickerList(AccountPicker picker, boolean automatic, int signIns, AccountPicker.Row launcher) {
+        // Preserve the original row objects for selection validation and the edit action.
+        rows = new ArrayList<>(picker.rows);
+        launcherAccount = matchingAccount(launcher);
+        if (launcherAccount != null) rows.remove(launcherAccount);
         offset = automatic ? 1 : 0;
         this.signIns = signIns;
         focus = size() == 0 ? -1 : 0;
-        for (int i = 0; i < picker.rows.size(); i++) {
-            if (picker.rows.get(i).id == picker.selectedId) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).id == picker.selectedId) {
                 focus = i + offset;
                 break;
             }
         }
     }
 
+    private AccountPicker.Row matchingAccount(AccountPicker.Row launcher) {
+        if (launcher == null || launcher.uuid == null || launcher.provider == null) return null;
+        for (AccountPicker.Row row : rows) {
+            if (launcher.uuid.equals(row.uuid) && launcher.provider.equals(row.provider)) return row;
+        }
+        return null;
+    }
+
     public int size() {
-        return offset + picker.rows.size() + signIns;
+        return offset + rows.size() + signIns;
     }
 
     public int first() {
@@ -41,14 +56,15 @@ public final class PickerList {
 
     /** Non-negative only for a provider sign-in action. */
     public int signInIndex(int index) {
-        return index - offset - picker.rows.size();
+        return index - offset - rows.size();
     }
 
-    /** The optional leading row selects Launcher or clears a world override. Sign-in actions follow the accounts. */
+    /** The editable saved account, if any. Activating the leading row still chooses the launcher. */
     public AccountPicker.Row row(int index) {
         if (index < 0 || index >= size()) throw new IndexOutOfBoundsException();
-        if (index < offset || signInIndex(index) >= 0) return null;
-        return picker.rows.get(index - offset);
+        if (index < offset) return launcherAccount;
+        if (signInIndex(index) >= 0) return null;
+        return rows.get(index - offset);
     }
 
     public void resize(int visibleRows) {

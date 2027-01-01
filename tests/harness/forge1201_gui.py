@@ -363,9 +363,11 @@ class Window:
     def registration_form(self):
         self.popup(82)
 
+    def castle(self):
+        self.click(728, 108)
+
     def picker(self, accounts):
-        self.click(480, 100)
-        self.click(850, 30)
+        self.castle()
         self.picker_ready(accounts)
 
     def join_prompt(self, accounts, providers=2):
@@ -633,10 +635,11 @@ def manage_lan(host, guest, port, providers):
         guest.shot("reopened-" + str(index))
         # Exercise actual play through the private relay after the initial direct LAN join.
         guest.click(480, 100 if relay else 242)
-        guest.click(850, 30)
-        guest.picker_ready(1, 1, lan=not relay)
-        guest.pick_row(1)
-        guest.pick_join()
+        guest.click(271, 450)
+        # Discovered worlds prompt on each join. A saved relay remembers the first choice.
+        if not relay or index == 1:
+            guest.picker_ready(1, 1, lan=not relay)
+            guest.pick_row(1)
         guest.joined(index, "WaBeta", index + 1, "second")
 
     def check_mode(value):
@@ -772,11 +775,10 @@ def lan(host, root, args, issuer, providers):
     with client(root, args, saved_port, providers, "guest", host.runner, host.client_log) as guest:
         try:
             guest.click(480, 242)  # Discovered LAN row below the saved server and scanning label
-            guest.click(850, 30)
+            guest.click(271, 450)
             guest.picker_ready(0, 1, lan=True)
             guest.shot("lan-picker")
-            guest.login("WaBeta", 0)
-            guest.pick_join()
+            guest.login("WaBeta", 0, pending=True)
             guest.joined(0, "WaBeta", 1, "second")
             guest.tab(0, ["first", "second"])
             host.tab(0, ["first", "second"])
@@ -1401,17 +1403,13 @@ def proxies(ui, port, issuer):
 
 def drive(ui, args):
     for index, (name, count) in enumerate([("WaAlpha", 1), ("WaBeta", 1), ("WaAlpha", 2)]):
-        # Saved server entry at GUI scale 2. Keep the keyboard-accessible button covered too.
         if index < 2:
             ui.x("mousemove", "--window", ui.window, "728", "108")
             ui.shot(f"castle-{index}")
             ui.x("keydown", "Shift_L")
             ui.shot(f"castle-details-{index}")
             ui.x("keyup", "Shift_L")
-            ui.click(728, 108)
-            ui.picker_ready(index)
-        else:
-            ui.picker(index)
+        ui.picker(index)
         if index == 0:
             ui.x("key", "Escape")
             ui.join_prompt(0)
@@ -1472,6 +1470,19 @@ def launcher_hosts(ui, issuer):
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
         require(conn.execute("SELECT profile_name FROM accounts").fetchall() == [("WaAlpha",)],
                 "launcher account was imported")
+    # Deliberately save the same profile. It must share the launcher row, even with two issuers on one host.
+    ui.picker(1)
+    ui.pick_row(3)
+    ui.login_form()
+    ui.type_input("WaBeta")
+    ui.x("key", "Tab")
+    ui.type_input("synthetic")
+    ui.x("key", "Return")
+    wait(lambda: issuer.signins == 2, "explicit launcher profile sign-in", ui.runner)
+    ui.picker_ready(1)
+    ui.check_color(f"16x16+296+{ui.row_top + 8}", COLORS["second"][0], "merged launcher face")
+    ui.shot("merged-launcher")
+    ui.x("key", "Escape")
     ui.quit()
 
 

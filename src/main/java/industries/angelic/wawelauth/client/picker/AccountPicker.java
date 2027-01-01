@@ -63,6 +63,10 @@ public final class AccountPicker {
             this.status = status;
         }
 
+        public static Row launcher(String name, UUID uuid, String provider) {
+            return new Row(LAUNCHER, provider, null, uuid, name, null);
+        }
+
         public boolean isLocalTo(String localProviderName) {
             return localProviderName != null && localProviderName.equals(provider);
         }

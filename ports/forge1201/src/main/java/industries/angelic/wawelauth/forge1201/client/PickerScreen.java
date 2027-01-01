@@ -15,25 +15,18 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.multiplayer.resolver.ServerNameResolver;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import industries.angelic.wawelauth.wawelclient.LauncherProvider;
 import industries.angelic.wawelauth.wawelclient.LocalProviderTrust;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.oauth.ProviderOAuthClients;
 import net.minecraft.Util;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import industries.angelic.wawelauth.client.gui.PickerPopup;
-import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ScreenEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 
-@Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT)
 public final class PickerScreen extends AccountPickerScreen {
     private final ServerData server;
     private final Runnable join;
@@ -56,10 +49,6 @@ public final class PickerScreen extends AccountPickerScreen {
         this.target = AccountPicker.Target.JOIN;
     }
 
-    private PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server) {
-        this(parent, list, server, false);
-    }
-
     PickerScreen(JoinMultiplayerScreen parent, ServerSelectionList list, ServerData server, boolean localShortcut) {
         super(parent, Component.translatable("wawelauth.gui.server_picker.heading"));
         this.localShortcut = localShortcut;
@@ -68,39 +57,10 @@ public final class PickerScreen extends AccountPickerScreen {
         this.server = server;
         this.join = () -> {
             // Keep the multiplayer screen's normal join path, including other mods' prompts.
-            if (server.isLan()) {
-                // Vanilla creates a fresh ServerData for a discovered world. Keep this choice for this join only.
-                ConnectScreen.startConnecting(parent, parent.getMinecraft(), ServerAddress.parseString(server.ip), server, false);
-            } else if (list.getSelected() instanceof ServerSelectionList.OnlineServerEntry entry
+            if (list.getSelected() instanceof ServerSelectionList.OnlineServerEntry entry
                 && entry.getServerData() == server) parent.joinSelectedServer();
             else onClose();
         };
-    }
-
-    @SubscribeEvent
-    public static void multiplayer(ScreenEvent.Init.Post event) {
-        if (!(event.getScreen() instanceof JoinMultiplayerScreen screen)) return;
-        for (var child : screen.children()) {
-            if (!(child instanceof ServerSelectionList list)) continue;
-            event.addListener(ManagerScreen.logo(screen));
-            event.addListener(Button.builder(Component.literal("Wawel Auth"), b -> {
-                if (list.getSelected() instanceof ServerSelectionList.OnlineServerEntry row) {
-                    screen.getMinecraft().setScreen(new PickerScreen(screen, list, row.getServerData()));
-                } else if (list.getSelected() instanceof ServerSelectionList.NetworkServerEntry row) {
-                    var lan = row.getServerData();
-                    var data = new ServerData(lan.getMotd(), lan.getAddress(), true);
-                    screen.getMinecraft().setScreen(new PickerScreen(screen, list, data));
-                }
-            }).bounds(screen.width - 110, 6, 80, 20).build(builder -> new Button(builder) {
-                @Override
-                public void renderWidget(GuiGraphics g, int x, int y, float tick) {
-                    active = list.getSelected() instanceof ServerSelectionList.OnlineServerEntry
-                        || list.getSelected() instanceof ServerSelectionList.NetworkServerEntry;
-                    super.renderWidget(g, x, y, tick);
-                }
-            }));
-            break;
-        }
     }
 
     private record Result(List<TrustedProvider> providers, String message, ChatPolicy chat, LocalProviderTrust local, boolean unadvertised) {
@@ -168,9 +128,12 @@ public final class PickerScreen extends AccountPickerScreen {
                 storageError = null;
                 minecraft.setScreen(new ManagerScreen(this, selected));
             }, row -> choose(row, false), this::manage);
-        popup.launcher(minecraft.getUser().getName());
+        var user = minecraft.getUser();
+        String owner = ClientAccounts.unavailable() ? null
+            : LauncherProvider.forDisplay(ClientAccounts.store().registry.listProviders(), LauncherProvider.overrideHost());
+        popup.launcher(AccountPicker.Row.launcher(user.getName(), user.getProfileId(), owner));
         updateFooter(popup, selected != null);
-        if (target == AccountPicker.Target.SERVER) popup.join(join, server.isLan());
+        if (target == AccountPicker.Target.SERVER) popup.join(join);
         if (!server.isLan() && parent instanceof JoinMultiplayerScreen) {
             popup.dialog("wawelauth.gui.server_picker.server_proxy", this::proxy);
             popup.assistance(() -> "wawelauth.gui.server_login." + PluginControls.mode(server).id, this::cyclePlugin);

@@ -34,6 +34,7 @@ import com.mojang.authlib.properties.Property;
 
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.picker.AcceptedAccounts;
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.mixins.early.minecraft.AccessorMinecraft;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -279,6 +280,13 @@ public class SessionBridge {
             : Collections.unmodifiableList(buildConnectionTrustedProviders(provider, capabilities));
         serverTrust.put(server, new ServerTrust(capabilities, accountId, writes, now, providers));
         return providers;
+    }
+
+    public AccountPicker.Row launcherProfile() {
+        UUID id = originalSession.func_148256_e()
+            .getId();
+        String provider = LauncherProvider.forDisplay(providerDAO.listAll(), LegacyLauncherProvider.host());
+        return AccountPicker.Row.launcher(launcherName(), id, provider);
     }
 
     public String launcherName() {

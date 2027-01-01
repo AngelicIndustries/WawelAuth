@@ -408,8 +408,7 @@ def dedicated_factors(ui):
 
 
 def dedicated_replay(ui, refresh, account=None):
-    ui.click(480, 100)
-    ui.click(850, 30)
+    ui.castle()
     ui.picker_ready(0, 0, local=True)
     ui.pick_action(1)
     ui.popup(130)
