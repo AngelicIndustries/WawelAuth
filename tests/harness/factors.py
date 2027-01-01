@@ -18,6 +18,49 @@ from forge import (CRUCIBLE, DISTRIBUTIONS, HOST, Server, arguments, bootstrap_c
                    check_crucible_libraries, prepare_server, read, require, wait)
 
 
+def enroll(request, user, issuer):
+    """Return the second half of the shared Local Auth check to run after a restart."""
+    def factor(name, **body):
+        return request("/authserver/factor/" + name, body, 204 if name == "disable" else 200)
+
+    login = "/authserver/authenticate"
+    credentials = dict(**user, clientToken="fixture", wawelFactor=1, requestUser=True)
+    profile = request(login, credentials)
+    session = dict(accessToken=profile["accessToken"], clientToken="fixture")
+    require(not factor("status", **session)["enabled"], "new account already enrolled")
+    setup = factor("enroll", **session, currentPassword=user["password"])
+    require(setup["issuer"] == issuer, "wrong setup issuer")
+    authenticator = TOTP(base64.b32decode(setup["secret"]), 6, SHA1(), 30)
+    start = int(time.time())
+    recovery = factor("confirm", **session, challenge=setup["challenge"],
+                      code=authenticator.generate(start).decode())["recoveryCodes"]
+    require(len(recovery) == len(set(recovery)) == 8, "wrong recovery set")
+    request("/authserver/validate", session, 403)
+
+    def finish(root):
+        request(login, user, 403)
+        pending = request(login, credentials)
+        require(pending["issuer"] == issuer and not {"accessToken", "selectedProfile"} & pending.keys(),
+                "expected a pending challenge at the original issuer")
+        # The confirmation consumed this time step. Wait for the next one on the real server clock.
+        time.sleep(max(0, (start // 30 + 1) * 30 + 1 - time.time()))
+        signed = factor("complete", clientToken="fixture", challenge=pending["challenge"],
+                        code=authenticator.generate(int(time.time())).decode())
+        require(signed["selectedProfile"] == profile["selectedProfile"], "profile changed after enrollment")
+        session["accessToken"] = signed["accessToken"]
+        require(factor("status", **session)["enabled"], "lost enrollment after restart")
+        factor("disable", **session, currentPassword=user["password"], code=recovery[0])
+        request("/authserver/validate", session, 403)
+        require(request(login, user)["selectedProfile"] == profile["selectedProfile"], "profile changed after removal")
+
+        for log in root.glob("*.log"):
+            text = read(log)
+            require(all(value not in text for value in [setup["secret"], user["password"], *recovery]),
+                    "private fixture material reached the server log")
+
+    return finish
+
+
 def scenario(server, external_https):
     # Trust only the certificate created inside this fixture. Keep hostname checks enabled.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -39,29 +82,14 @@ def scenario(server, external_https):
         finally:
             conn.close()
 
-    def factor(name, **body):
-        return request("/authserver/factor/" + name, body, 204 if name == "disable" else 200)
-
-    login = "/authserver/authenticate"
     user = dict(username="TestFixture", password=secrets.token_urlsafe())
-    credentials = dict(**user, clientToken="fixture", wawelFactor=1, requestUser=True)
     renew = https_fixture.install(server, context) if external_https else None
     with server.running(1):
         if not renew:
             context.load_verify_locations(cadata=(server.db.parent / "https-cert.der").read_bytes())
         require(request("/")["meta"]["wawelauth"]["factorVersion"] == 1, "missing factor capability")
         request("/api/wawelauth/register", user)
-        profile = request(login, credentials)
-        session = dict(accessToken=profile["accessToken"], clientToken="fixture")
-        require(not factor("status", **session)["enabled"], "new account already enrolled")
-        setup = factor("enroll", **session, currentPassword=user["password"])
-        require(setup["issuer"] == issuer, "wrong setup issuer")
-        authenticator = TOTP(base64.b32decode(setup["secret"]), 6, SHA1(), 30)
-        start = int(time.time())
-        recovery = factor("confirm", **session, challenge=setup["challenge"],
-                          code=authenticator.generate(start).decode())["recoveryCodes"]
-        require(len(recovery) == len(set(recovery)) == 8, "wrong recovery set")
-        request("/authserver/validate", session, 403)
+        finish = enroll(request, user, issuer)
 
         if renew:
             renew()
@@ -75,25 +103,8 @@ def scenario(server, external_https):
         if renew:
             server.console("wawelauth factors status")
             wait(lambda: "Factor key path: " + rotated.name in read(server.log), "active key after restart", server.process)
-        request(login, user, 403)
-        pending = request(login, credentials)
-        require(pending["issuer"] == issuer and not {"accessToken", "selectedProfile"} & pending.keys(),
-                "expected a pending challenge at the original issuer")
-        # The confirmation consumed this time step. Wait for the next one on the real server clock.
-        time.sleep(max(0, (start // 30 + 1) * 30 + 1 - time.time()))
-        signed = factor("complete", clientToken="fixture", challenge=pending["challenge"],
-                        code=authenticator.generate(int(time.time())).decode())
-        require(signed["selectedProfile"] == profile["selectedProfile"], "profile changed after enrollment")
-        session["accessToken"] = signed["accessToken"]
-        require(factor("status", **session)["enabled"], "lost enrollment after restart")
-        factor("disable", **session, currentPassword=user["password"], code=recovery[0])
-        request("/authserver/validate", session, 403)
-        require(request(login, user)["selectedProfile"] == profile["selectedProfile"], "profile changed after removal")
+        finish(server.root)
 
-    for log in server.root.glob("*.log"):
-        text = read(log)
-        require(all(value not in text for value in [setup["secret"], user["password"], *recovery]),
-                "private fixture material reached the server log")
     print("Verified HTTPS enrollment, restart, second step, profile continuity, recovery and removal")
 
 

@@ -21,6 +21,7 @@ import industries.angelic.wawelauth.wawelnet.HttpRouter;
 import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
 import industries.angelic.wawelauth.wawelnet.ProtocolSwitchHandler;
 import industries.angelic.wawelauth.wawelserver.LocalAuthService;
+import industries.angelic.wawelauth.wawelserver.LocalAdmin;
 import io.netty.channel.Channel;
 import net.minecraft.network.Connection;
 
@@ -73,6 +74,10 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
             database.close();
             throw failure;
         }
+    }
+
+    void admin(LocalAdmin.Reply reply, String sender, boolean console, String[] args) {
+        service.admin().execute(reply, sender, console, workers, args);
     }
 
     JsonObject advertisement() {

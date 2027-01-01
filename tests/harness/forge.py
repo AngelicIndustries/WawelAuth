@@ -334,6 +334,11 @@ def client(root, args, observer_port=None):
     scripts.mkdir(parents=True)
     for file in ("scratch.py", "new-instance.sh", "build-probe.sh", "run.sh"):
         shutil.copy(args.mcharness / "scripts" / file, scripts)
+    # Recent McHarness launchers share the options writer with the review tools.
+    options = args.mcharness / "review/game_options.py"
+    if options.is_file():
+        (tools / "review").mkdir()
+        shutil.copy(options, tools / "review")
     check_space = args.mcharness / "scripts/check-space.sh"
     if check_space.is_file():
         shutil.copy(check_space, scripts)

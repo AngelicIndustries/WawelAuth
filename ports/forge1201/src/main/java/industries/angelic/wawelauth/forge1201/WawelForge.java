@@ -31,6 +31,7 @@ public final class WawelForge {
         // Forge exchanges the channel versions before admission. The login profile carries the actual name.
         NetworkRegistry.newSimpleChannel(NAMES, () -> VERSION, NetworkRegistry.acceptMissingOr(VERSION),
             NetworkRegistry.acceptMissingOr(VERSION));
+        MinecraftForge.EVENT_BUS.addListener(AdminCommands::register);
         MinecraftForge.EVENT_BUS.addListener(this::starting);
         MinecraftForge.EVENT_BUS.addListener(this::stopped);
     }

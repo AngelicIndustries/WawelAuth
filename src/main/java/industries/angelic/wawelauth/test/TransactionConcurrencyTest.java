@@ -5,7 +5,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import industries.angelic.wawelauth.WawelAuth;
+import industries.angelic.wawelauth.wawelcore.WawelCore;
 import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.data.WawelUser;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
@@ -33,7 +33,13 @@ public class TransactionConcurrencyTest {
     private static final int THREAD_COUNT = 20;
 
     public static void run(File configDir) {
-        File dbFile = new File(configDir, "wawelauth_concurrency_test.db");
+        File dbFile;
+        try {
+            dbFile = File.createTempFile("wawelauth-concurrency-", ".db", configDir);
+        } catch (java.io.IOException e) {
+            WawelCore.LOG.error("Cannot create temporary test database", e);
+            return;
+        }
         SqliteDatabase db = new SqliteDatabase(dbFile);
         try {
             db.initialize();
@@ -46,18 +52,18 @@ public class TransactionConcurrencyTest {
             pass &= testDistinctUsernames(db, userDAO, profileDAO);
 
             if (pass) {
-                WawelAuth.LOG.info("[Concurrency Test] ALL TESTS PASSED");
+                WawelCore.LOG.info("[Concurrency Test] ALL TESTS PASSED");
             } else {
-                WawelAuth.LOG.error("[Concurrency Test] SOME TESTS FAILED: see above");
+                WawelCore.LOG.error("[Concurrency Test] SOME TESTS FAILED: see above");
             }
         } catch (Exception e) {
-            WawelAuth.LOG.error("[Concurrency Test] Test suite failed with exception!", e);
+            WawelCore.LOG.error("[Concurrency Test] Test suite failed with exception!", e);
         } finally {
             db.close();
             if (dbFile.exists()) dbFile.delete();
             new File(dbFile.getPath() + "-wal").delete();
             new File(dbFile.getPath() + "-shm").delete();
-            WawelAuth.LOG.info("[Concurrency Test] Test DB cleaned up.");
+            WawelCore.LOG.info("[Concurrency Test] Test DB cleaned up.");
         }
     }
 
@@ -66,7 +72,7 @@ public class TransactionConcurrencyTest {
      * Exactly 1 must win; user count must equal profile count.
      */
     private static boolean testSameUsername(SqliteDatabase db, SqliteUserDAO userDAO, SqliteProfileDAO profileDAO) {
-        WawelAuth.LOG.info("[Concurrency Test] === testSameUsername ({} threads) ===", THREAD_COUNT);
+        WawelCore.LOG.info("[Concurrency Test] === testSameUsername ({} threads) ===", THREAD_COUNT);
 
         String username = "RaceTarget";
         AtomicInteger successes = new AtomicInteger();
@@ -104,14 +110,14 @@ public class TransactionConcurrencyTest {
         } catch (InterruptedException e) {
             Thread.currentThread()
                 .interrupt();
-            WawelAuth.LOG.error("[Concurrency Test] Interrupted waiting for threads");
+            WawelCore.LOG.error("[Concurrency Test] Interrupted waiting for threads");
             return false;
         }
 
         long users = userDAO.count();
         long profiles = profileDAO.count();
 
-        WawelAuth.LOG.info(
+        WawelCore.LOG.info(
             "[Concurrency Test]   successes={} failures={} users={} profiles={}",
             successes.get(),
             failures.get(),
@@ -121,15 +127,15 @@ public class TransactionConcurrencyTest {
         boolean pass = true;
 
         if (successes.get() != 1) {
-            WawelAuth.LOG.error("[Concurrency Test]   FAIL: expected exactly 1 success, got {}", successes.get());
+            WawelCore.LOG.error("[Concurrency Test]   FAIL: expected exactly 1 success, got {}", successes.get());
             pass = false;
         }
         if (users != profiles) {
-            WawelAuth.LOG.error("[Concurrency Test]   FAIL: orphan detected! users={} profiles={}", users, profiles);
+            WawelCore.LOG.error("[Concurrency Test]   FAIL: orphan detected! users={} profiles={}", users, profiles);
             pass = false;
         }
         if (users != 1) {
-            WawelAuth.LOG.error("[Concurrency Test]   FAIL: expected 1 user row, got {}", users);
+            WawelCore.LOG.error("[Concurrency Test]   FAIL: expected 1 user row, got {}", users);
             pass = false;
         }
 
@@ -138,15 +144,15 @@ public class TransactionConcurrencyTest {
         if (user != null) {
             WawelProfile profile = profileDAO.findByName(username);
             if (profile == null) {
-                WawelAuth.LOG.error("[Concurrency Test]   FAIL: user exists but profile is missing");
+                WawelCore.LOG.error("[Concurrency Test]   FAIL: user exists but profile is missing");
                 pass = false;
             } else if (!profile.getOwnerUuid()
                 .equals(user.getUuid())) {
-                    WawelAuth.LOG.error("[Concurrency Test]   FAIL: profile owner mismatch");
+                    WawelCore.LOG.error("[Concurrency Test]   FAIL: profile owner mismatch");
                     pass = false;
                 }
         } else {
-            WawelAuth.LOG.error("[Concurrency Test]   FAIL: winning user not found by username");
+            WawelCore.LOG.error("[Concurrency Test]   FAIL: winning user not found by username");
             pass = false;
         }
 
@@ -159,7 +165,7 @@ public class TransactionConcurrencyTest {
         }
 
         if (pass) {
-            WawelAuth.LOG.info("[Concurrency Test]   PASS");
+            WawelCore.LOG.info("[Concurrency Test]   PASS");
         }
         return pass;
     }
@@ -170,7 +176,7 @@ public class TransactionConcurrencyTest {
      */
     private static boolean testDistinctUsernames(SqliteDatabase db, SqliteUserDAO userDAO,
         SqliteProfileDAO profileDAO) {
-        WawelAuth.LOG.info("[Concurrency Test] === testDistinctUsernames ({} threads) ===", THREAD_COUNT);
+        WawelCore.LOG.info("[Concurrency Test] === testDistinctUsernames ({} threads) ===", THREAD_COUNT);
 
         AtomicInteger successes = new AtomicInteger();
         AtomicInteger failures = new AtomicInteger();
@@ -194,7 +200,7 @@ public class TransactionConcurrencyTest {
                     simulateRegister(db, userDAO, profileDAO, username);
                     successes.incrementAndGet();
                 } catch (Exception e) {
-                    WawelAuth.LOG.warn("[Concurrency Test]   Unexpected failure for {}: {}", username, e.getMessage());
+                    WawelCore.LOG.warn("[Concurrency Test]   Unexpected failure for {}: {}", username, e.getMessage());
                     failures.incrementAndGet();
                 } finally {
                     done.countDown();
@@ -209,14 +215,14 @@ public class TransactionConcurrencyTest {
         } catch (InterruptedException e) {
             Thread.currentThread()
                 .interrupt();
-            WawelAuth.LOG.error("[Concurrency Test] Interrupted waiting for threads");
+            WawelCore.LOG.error("[Concurrency Test] Interrupted waiting for threads");
             return false;
         }
 
         long users = userDAO.count();
         long profiles = profileDAO.count();
 
-        WawelAuth.LOG.info(
+        WawelCore.LOG.info(
             "[Concurrency Test]   successes={} failures={} users={} profiles={}",
             successes.get(),
             failures.get(),
@@ -226,16 +232,16 @@ public class TransactionConcurrencyTest {
         boolean pass = true;
 
         if (successes.get() != THREAD_COUNT) {
-            WawelAuth.LOG
+            WawelCore.LOG
                 .error("[Concurrency Test]   FAIL: expected {} successes, got {}", THREAD_COUNT, successes.get());
             pass = false;
         }
         if (users != profiles) {
-            WawelAuth.LOG.error("[Concurrency Test]   FAIL: orphan detected! users={} profiles={}", users, profiles);
+            WawelCore.LOG.error("[Concurrency Test]   FAIL: orphan detected! users={} profiles={}", users, profiles);
             pass = false;
         }
         if (users != THREAD_COUNT) {
-            WawelAuth.LOG.error("[Concurrency Test]   FAIL: expected {} user rows, got {}", THREAD_COUNT, users);
+            WawelCore.LOG.error("[Concurrency Test]   FAIL: expected {} user rows, got {}", THREAD_COUNT, users);
             pass = false;
         }
 
@@ -243,11 +249,11 @@ public class TransactionConcurrencyTest {
         for (WawelUser user : userDAO.listAll()) {
             WawelProfile profile = profileDAO.findByName(user.getUsername());
             if (profile == null) {
-                WawelAuth.LOG.error("[Concurrency Test]   FAIL: user '{}' has no profile", user.getUsername());
+                WawelCore.LOG.error("[Concurrency Test]   FAIL: user '{}' has no profile", user.getUsername());
                 pass = false;
             } else if (!profile.getOwnerUuid()
                 .equals(user.getUuid())) {
-                    WawelAuth.LOG
+                    WawelCore.LOG
                         .error("[Concurrency Test]   FAIL: profile owner mismatch for '{}'", user.getUsername());
                     pass = false;
                 }
@@ -261,7 +267,7 @@ public class TransactionConcurrencyTest {
         }
 
         if (pass) {
-            WawelAuth.LOG.info("[Concurrency Test]   PASS");
+            WawelCore.LOG.info("[Concurrency Test]   PASS");
         }
         return pass;
     }

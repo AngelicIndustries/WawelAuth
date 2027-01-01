@@ -53,6 +53,12 @@ public final class LocalAuthService {
 
     }
 
+    private final LocalAdmin admin;
+
+    public LocalAdmin admin() {
+        return admin;
+    }
+
     private final KeyManager keyManager;
     private final HttpRouter router;
     final UserDAO userDAO;
@@ -114,6 +120,7 @@ public final class LocalAuthService {
             config,
             invalidate,
             debug);
+        admin = new LocalAdmin(this, database, config);
         // Router
         router = new HttpRouter();
         YggdrasilRoutes.register(

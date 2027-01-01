@@ -23,6 +23,7 @@ import industries.angelic.wawelauth.wawelcore.ping.ProviderStatus;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import industries.angelic.wawelauth.wawelserver.LocalAdmin;
 import io.netty.channel.Channel;
 import net.minecraft.network.Connection;
 
@@ -128,6 +129,21 @@ public final class LoginDirectory implements AutoCloseable {
         store.initialize();
         var lan = new Lan(world.resolve("playerdata"), owner, ownerSession);
         return new LoginDirectory(providers, store, null, lan, offline);
+    }
+
+    void admin(LocalAdmin.Reply reply, String sender, boolean console, String[] args) {
+        if (host == null) reply.error("Local Auth is disabled.");
+        else host.admin(reply, sender, console, args);
+    }
+
+    String previewNames() {
+        int total = 0;
+        int renamed = 0;
+        for (ServerNames.Entry entry : names.entries()) {
+            total++;
+            if (!entry.original.equals(entry.name)) renamed++;
+        }
+        return "WA names: " + total + " assigned, " + renamed + " renamed.";
     }
 
     public void install(Channel channel, List<Connection> connections) {

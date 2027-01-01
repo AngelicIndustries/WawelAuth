@@ -1,3 +1,4 @@
+test/TransactionConcurrencyTest.java
 wawelnet/HttpRequestHandler.java
 wawelnet/HttpRouter.java
 wawelnet/HttpsContextProvider.java
@@ -10,6 +11,7 @@ wawelserver/FactorService.java
 wawelserver/FactorStore.java
 wawelserver/FallbackProxyService.java
 wawelserver/FallbackTextureHttp.java
+wawelserver/LocalAdmin.java
 wawelserver/LocalAuthService.java
 wawelserver/ProfileService.java
 wawelserver/RequestRateLimiter.java

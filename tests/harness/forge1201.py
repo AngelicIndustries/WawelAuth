@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -251,7 +252,7 @@ def replay_local(root, args, issuer):
     fallback.unlink()
     origin = f"https://{HOST}:{port}"
     settings = dict(wawelAuthEnabled=True, enableLocalAuth=True, publicBaseUrl=origin,
-                    apiRoot="accounts", registration={"policy": "OPEN"})
+                    apiRoot="accounts", registration={"policy": "INVITE_ONLY"})
     (config / "server.json").write_text(json.dumps(settings))
     properties = root / "server.properties"
     properties.write_text(read(properties).replace("white-list=true", "white-list=false"))
@@ -295,8 +296,33 @@ def replay_local(root, args, issuer):
     with running(root, args.java, 1) as (process, log):
         context.load_verify_locations(cadata=(config / "data/https-cert.der").read_bytes())
         first = announcement()
-        identity = UUID(request("/api/wawelauth/register", user)["id"])
+        def command(text, marker):
+            offset = len(read(log))
+            process.stdin.write("wawelauth " + text + "\n")
+            process.stdin.flush()
+            wait(lambda: marker in read(log)[offset:], "admin command " + text.split()[0], process, 15)
+            return read(log)[offset:]
+
+        command("test", "[Concurrency Test] ALL TESTS PASSED")
+        command("factors status", "Factor key path")
+        from factors import enroll
+        enrolled = dict(username="WaEnrolled", password=secrets.token_urlsafe())
+        command("register WaEnrolled " + enrolled["password"], "Registered user 'WaEnrolled'")
+        finish = enroll(request, enrolled, origin + "/accounts")
+        command("factors rotate", "Rotated factor key")
+        command("invite create 0", "Invite uses must")
+        created = command("invite create 1", "Created invite")
+        code = re.search(r"Created invite: ([A-Za-z0-9-]+)", created).group(1)
+        command("invite list", "Invites (1)")
+        identity = UUID(request("/api/wawelauth/register", dict(user, inviteToken=code))["id"])
+        command("invite purge", "Purged fully consumed invites")
+        command("invite list", "No invites.")
+        extra = command("invite create unlimited", "Created invite")
+        command("invite delete " + re.search(r"Created invite: ([A-Za-z0-9-]+)", extra).group(1), "Deleted invite")
+        command("invite list", "No invites.")
         play(process, log, identity)
+        command("names preview", "WA names: 1 assigned, 0 renamed")
+        print("Verified admin commands and invite-only registration")
     names = root / "world/data/wawelauth-names.json"
     require(json.loads(read(names))[0]["issuer"] == "local", "lost local issuer")
     require((root / "world/playerdata" / f"{identity}.dat").is_file(), "missing local player save")
@@ -304,6 +330,7 @@ def replay_local(root, args, issuer):
     fallback.write_text(json.dumps({"fallbackServers": [provider]}))
     with running(root, args.java, 2) as (process, log):
         second = announcement()
+        finish(root)
         require(first["localAuthPublicKeyBase64"] == second["localAuthPublicKeyBase64"], "changed signing key")
         require(second["acceptedProviderDescriptors"][0]["name"] == "first", "missing external issuer")
         play(process, log, identity)

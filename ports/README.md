@@ -45,6 +45,8 @@ To host accounts on the Minecraft port, create `config/wawelauth/server.json` wi
 
 Put the certificate chain and matching unencrypted private key in `config/wawelauth/https/fullchain.pem` and `privkey.pem`. WA watches for renewals. For isolated tests, omitting `useExternalCertificate` generates a self-signed certificate. Clients must already trust that certificate for HTTPS. The picker separately checks the provider signing key.
 
+For invite-only registration, run `wawelauth invite create 1` in the dedicated console. Operators can also list, delete and purge invites. Use `wawelauth names preview` for the assigned and renamed player counts. Certificate reload and factor key maintenance are console-only.
+
 Back up `config/wawelauth/data/` privately with the world. It contains the account database, signing keys and textures. The modern host serves the account API only. Skin changes reach players at the next login. The legacy web and administration pages remain on 1.7.10.
 
 Back up `world/data/wawelauth-names.json` with the world. The server refuses to load a managed world without its config or player files without matching ownership records. A conflicting issuer for the same UUID is refused.

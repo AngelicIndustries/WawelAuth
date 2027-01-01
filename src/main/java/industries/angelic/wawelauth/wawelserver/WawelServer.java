@@ -3,7 +3,6 @@ package industries.angelic.wawelauth.wawelserver;
 import java.io.File;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.Tags;
@@ -46,7 +45,6 @@ public class WawelServer implements HttpRequestHandler.Host {
     private final UserListProviderBindingDAO userListProviderBindingDAO;
     private final PublicPageService publicPageService;
     private final ExecutorService httpWorkerPool;
-    private final AtomicBoolean rotatingFactorKey = new AtomicBoolean();
 
     private WawelServer(File stateDir, File world, File root) {
         WawelAuth.LOG.info("Starting Wawel Auth server module...");
@@ -133,32 +131,8 @@ public class WawelServer implements HttpRequestHandler.Host {
         return server == null ? null : server.names;
     }
 
-    String factorKeyName() {
-        return local.factorStore.activeKey()
-            .getFileName()
-            .toString();
-    }
-
-    void rotateFactorKey() {
-        if (!rotatingFactorKey.compareAndSet(false, true))
-            throw new IllegalStateException("Rotation already in progress");
-        try {
-            httpWorkerPool.execute(() -> {
-                try {
-                    local.factorStore.rotateKey();
-                    WawelAuth.LOG.info(
-                        "Rotated factor key to {}. Back up the new key and database. Previous key retained.",
-                        factorKeyName());
-                } catch (RuntimeException e) {
-                    WawelAuth.LOG.error("Factor key rotation failed. Check the active key and database.", e);
-                } finally {
-                    rotatingFactorKey.set(false);
-                }
-            });
-        } catch (RuntimeException e) {
-            rotatingFactorKey.set(false);
-            throw e;
-        }
+    LocalAdmin admin() {
+        return local.admin();
     }
 
     String previewNames() throws java.io.IOException {
