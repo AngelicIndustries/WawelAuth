@@ -21,8 +21,6 @@ abstract class VanillaFormScreen extends GuiScreen implements AccountForm.View {
     static final int ROW = PopupFrame.CONTROL_HEIGHT;
     static final int STEP = ROW + GAP;
     static final int LINE = 11;
-    private static final int SECTION_GAP = GAP + 2;
-    private static final int SUBTITLE_HEIGHT = LINE + 2;
     private static final int MAX_STATUS_ROWS = 3;
 
     private final String provider;
@@ -31,8 +29,7 @@ abstract class VanillaFormScreen extends GuiScreen implements AccountForm.View {
     int left, formWidth, bodyY;
     private int top, contentHeight, statusY, buttonsY;
     private List<String> titleLines, statusLines;
-    private String subject, caption;
-    private int captionY, titleY;
+    private int titleY;
     private boolean changed;
     private Runnable underlay;
 
@@ -59,20 +56,6 @@ abstract class VanillaFormScreen extends GuiScreen implements AccountForm.View {
             fontRendererObj.drawString(line, left, y, color);
             y += LINE;
         }
-    }
-
-    private int feedbackHeight(int textHeight) {
-        return status.isEmpty() ? 0 : Math.min(textHeight, MAX_STATUS_ROWS * LINE) + GAP;
-    }
-
-    /** The factor screen has a subtitle and an optional QR code. Keep both clear of the footer. */
-    final int maxBodyHeight(String heading, int actionRows) {
-        return height - 2 * PopupFrame.FORM_PADDING
-            - textHeight(heading)
-            - SUBTITLE_HEIGHT
-            - 2 * SECTION_GAP
-            - feedbackHeight(textHeight(status))
-            - (actionRows * STEP - GAP);
     }
 
     final int available(int desired) {
@@ -131,30 +114,11 @@ abstract class VanillaFormScreen extends GuiScreen implements AccountForm.View {
         };
     }
 
-    /** Two-step verification has a persistent account subtitle and a variable-height body. */
-    final void popup(String heading, String subject, int bodyHeight, int actionRows) {
-        prepare(heading, contentWidth());
-        this.subject = subject;
-        caption = GuiText.ellipsizeToPixelWidth(subject, formWidth);
-        int header = titleLines.size() * LINE + SUBTITLE_HEIGHT;
-        int body = bodyHeight == 0 ? 0 : SECTION_GAP + bodyHeight;
-        int footer = SECTION_GAP + actionRows * STEP - GAP;
-        int feedback = feedbackHeight(statusLines.size() * LINE);
-        contentHeight = header + body + feedback + footer;
-        top = (height - contentHeight) / 2;
-        titleY = top;
-        captionY = top + header - LINE;
-        bodyY = top + header + SECTION_GAP;
-        statusY = top + header + body + GAP;
-        buttonsY = top + header + body + feedback + SECTION_GAP;
-    }
-
     final void background() {
         if (changed) arrange();
         backdrop.draw(this);
         if (underlay != null) underlay.run();
         frame(left, top, formWidth, contentHeight, titleLines, titleY);
-        if (caption != null) fontRendererObj.drawString(caption, left, captionY, PopupFrame.TEXT_SECONDARY);
     }
 
     private void frame(int x, int y, int w, int h, List<String> lines, int headingY) {
@@ -204,21 +168,10 @@ abstract class VanillaFormScreen extends GuiScreen implements AccountForm.View {
     @Override
     public void drawScreen(int mouseX, int mouseY, float ticks) {
         super.drawScreen(mouseX, mouseY, ticks);
-        if (caption != null && !caption.equals(subject)
-            && mouseX >= left
-            && mouseX < left + formWidth
-            && mouseY >= captionY
-            && mouseY < captionY + LINE) {
-            drawHoveringText(
-                fontRendererObj.listFormattedStringToWidth(subject, width / 2 - 24),
-                mouseX,
-                mouseY,
-                fontRendererObj);
-        }
         if (status.isEmpty()) return;
         int color = switch (tone) {
             case ERROR -> PopupFrame.DANGER;
-            case SUCCESS -> caption == null ? 0xFF55FF55 : PopupFrame.accent();
+            case SUCCESS -> 0xFF55FF55;
             case PROGRESS -> progressColor();
         };
         for (int i = 0; i < Math.min(MAX_STATUS_ROWS, statusLines.size()); i++) {

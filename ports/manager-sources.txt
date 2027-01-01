@@ -18,6 +18,8 @@ client/gui/ProviderDisplayName.java
 client/gui/PopupPalette.java
 client/gui/PopupView.java
 client/gui/FormPopup.java
+client/gui/AccountFormPopup.java
+client/gui/FactorPopup.java
 client/gui/LoginPopup.java
 client/gui/RegistrationPopup.java
 client/gui/CredentialsPopup.java

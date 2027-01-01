@@ -47,6 +47,11 @@ public final class FactorFlow {
 
     public FactorFlow(FactorClient service) {
         this.service = service;
+    }
+
+    /** Start the status request when the form first attaches to its screen. */
+    public void open() {
+        if (closed || stage != Stage.CHECK || busy() || !error.isEmpty()) return;
         run(service::enabled, enabled -> stage = enabled ? Stage.ON : Stage.OFF);
     }
 

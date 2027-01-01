@@ -209,20 +209,26 @@ def replay(ui, server):
     signin()
 
     factors()
+    ui.shot("hosted-factor-off")
     enter(PASSWORD)
     event("enroll")
+    ui.shot("hosted-factor-verify")
     enter("007123")
     event("confirm")
     state("EXPIRED")
+    ui.x("key", "Escape")  # Only explicit acknowledgement dismisses recovery codes
+    ui.shot("hosted-factor-recovery")
     ui.click(600, 452)  # I saved the codes
     ui.click(464, 482)
     signin(recovery=True)
 
     factors()
+    ui.shot("hosted-factor-on")
     enter(PASSWORD)
     enter(CODES[1])
     event("disable")
     state("EXPIRED")
+    ui.shot("hosted-factor-removed")
     ui.x("key", "Escape")
     ui.click(464, 482)
     signin()

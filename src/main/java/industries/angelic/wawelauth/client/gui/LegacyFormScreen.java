@@ -146,8 +146,8 @@ abstract class LegacyFormScreen extends LegacyPopupScreen implements FormPopup.H
     }
 
     @Override
-    public void copy(String text) {
-        setClipboardString(text);
+    public boolean copy(String text) {
+        return ClipboardHelper.tryCopyToClipboard(text);
     }
 
     @Override

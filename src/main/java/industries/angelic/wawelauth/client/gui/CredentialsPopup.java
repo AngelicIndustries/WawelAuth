@@ -12,7 +12,7 @@ import industries.angelic.wawelauth.client.auth.CredentialFlow;
 import industries.angelic.wawelauth.client.auth.PasswordChange;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
-public final class CredentialsPopup extends FormPopup {
+public final class CredentialsPopup extends AccountFormPopup {
 
     private static final String KEY = "wawelauth.gui.credentials.";
     private final List<Field> editors = new ArrayList<>();

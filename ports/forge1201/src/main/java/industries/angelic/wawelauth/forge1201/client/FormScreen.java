@@ -138,6 +138,9 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
     }
 
     @Override public String clipboard() { return minecraft.keyboardHandler.getClipboard(); }
-    @Override public void copy(String text) { minecraft.keyboardHandler.setClipboard(text); }
+    @Override public boolean copy(String text) {
+        minecraft.keyboardHandler.setClipboard(text);
+        return text.equals(minecraft.keyboardHandler.getClipboard());
+    }
     @Override public void removed() { form.dispose(); }
 }

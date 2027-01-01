@@ -375,14 +375,21 @@ public final class WawelGalleryVerbs implements Verbs {
         } else if (step.startsWith("factor")) {
             Object service = make(CLIENT + "FactorClient", accounts, local, row, null);
             overlay = make(GUI + "FactorScreen", row, service, (Runnable) () -> {});
-            // Seed the form before initGui so that opening a screenshot never schedules a status request.
-            Object font = get(menu, "field_146289_q");
-            set(overlay, "password", make(GUI + "VanillaSecretField", font,
-                    call(Class.forName(GUI + "GuiText"), "tr", "wawelauth.gui.credentials.current_password", new Object[0])));
-            set(overlay, "code", make(GUI + "VanillaSecretField", font));
-            set(overlay, "stage", constant(GUI + "FactorScreen$Stage", step.substring(6)));
-            if (step.equals("factorVERIFY")) sampleKey(overlay);
-            if (step.equals("factorRECOVERY")) set(overlay, "recovery", sampleCodes());
+            if (overlay.getClass().getSuperclass().getName().equals(GUI + "LegacyFormScreen")) {
+                Object flow = get(overlay, "flow");
+                set(flow, "stage", constant(GUI + "FactorFlow$Stage", step.substring(6)));
+                if (step.equals("factorVERIFY")) sampleKey(flow);
+                if (step.equals("factorRECOVERY")) set(flow, "recovery", sampleCodes());
+            } else {
+                // Seed the form before initGui so that opening a screenshot never schedules a status request.
+                Object font = get(menu, "field_146289_q");
+                set(overlay, "password", make(GUI + "VanillaSecretField", font,
+                        call(Class.forName(GUI + "GuiText"), "tr", "wawelauth.gui.credentials.current_password", new Object[0])));
+                set(overlay, "code", make(GUI + "VanillaSecretField", font));
+                set(overlay, "stage", constant(GUI + "FactorScreen$Stage", step.substring(6)));
+                if (step.equals("factorVERIFY")) sampleKey(overlay);
+                if (step.equals("factorRECOVERY")) set(overlay, "recovery", sampleCodes());
+            }
         } else {
             String[] parts = step.split("_");
             String plugin = parts[0], page = parts[1];
@@ -422,7 +429,7 @@ public final class WawelGalleryVerbs implements Verbs {
     private void sampleKey(Object target) throws Exception {
         String key = "DEMOSAMPLEDEMOSAMPLEDEMOSAMPLEAA";
         set(target, "key", key);
-        set(overlay, "qr", call(Class.forName(GUI + "AuthenticatorQr"), "forServer", "demo.invalid", "WaLocal", key));
+        set(target.getClass().getName().equals(GUI + "FactorFlow") ? target : overlay, "qr", call(Class.forName(GUI + "AuthenticatorQr"), "forServer", "demo.invalid", "WaLocal", key));
     }
 
     private String[] sampleCodes() {

@@ -11,7 +11,7 @@ import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
 
 /** Password, offline and browser sign-in, including a provider's follow-up prompt. */
-public final class LoginPopup extends FormPopup implements LoginFlow.View {
+public final class LoginPopup extends AccountFormPopup implements LoginFlow.View {
 
     private static final String KEY = "wawelauth.gui.login.";
     private final LoginFlow flow;

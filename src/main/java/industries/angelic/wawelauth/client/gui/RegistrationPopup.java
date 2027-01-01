@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 import industries.angelic.wawelauth.client.auth.RegistrationFlow;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
-public final class RegistrationPopup extends FormPopup {
+public final class RegistrationPopup extends AccountFormPopup {
 
     private static final String KEY = "wawelauth.gui.register.";
     private final RegistrationFlow flow;

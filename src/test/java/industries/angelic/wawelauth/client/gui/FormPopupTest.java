@@ -1,9 +1,7 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
@@ -14,65 +12,15 @@ import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.client.auth.LoginStep;
 import industries.angelic.wawelauth.client.auth.RegistrationFlow;
 import industries.angelic.wawelauth.client.gui.FormPopup.Field;
-import industries.angelic.wawelauth.client.gui.FormPopup.Kind;
 import industries.angelic.wawelauth.wawelclient.LoginMethod;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
-public class FormPopupTest implements FormPopup.Host, LoginFlow.Service {
+public class FormPopupTest extends FakeFormHost implements LoginFlow.Service {
 
-    private final List<String> events = new ArrayList<>();
     private final EnumSet<LoginMethod> methods = EnumSet.of(LoginMethod.PASSWORD);
     private final CompletableFuture<LoginStep> response = new CompletableFuture<>();
     private boolean current = true;
-    private Field focused;
-
-    @Override
-    public Field editor(String hint, int limit, Kind kind) {
-        return new Field() {
-
-            private String text = "";
-
-            @Override
-            public String value() {
-                return text;
-            }
-
-            @Override
-            public void set(String value) {
-                text = value;
-            }
-
-            @Override
-            public void mask() {}
-
-            @Override
-            public boolean focused() {
-                return focused == this;
-            }
-        };
-    }
-
-    @Override
-    public List<String> wrap(String text, int width) {
-        return Arrays.asList(text.split("\n"));
-    }
-
-    @Override
-    public void small(String text, int x, float y) {}
-
-    @Override
-    public void pasteIcon(int x, int y, boolean hover) {}
-
-    @Override
-    public String clipboard() {
-        return "  example  ";
-    }
-
-    @Override
-    public void copy(String value) {
-        events.add("copy " + value);
-    }
 
     @Override
     public EnumSet<LoginMethod> loginMethods(String ignored) {
@@ -105,10 +53,6 @@ public class FormPopupTest implements FormPopup.Host, LoginFlow.Service {
         code.accept("sample");
         progress.accept("Waiting");
         return new CompletableFuture<>();
-    }
-
-    private void bind(FormPopup popup) {
-        popup.init(480, 270, () -> focused = popup.takeFocus());
     }
 
     private LoginPopup login(String name) {

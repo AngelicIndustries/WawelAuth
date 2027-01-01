@@ -30,6 +30,9 @@ import industries.angelic.wawelauth.client.auth.AccountForm;
 import industries.angelic.wawelauth.client.auth.LoginFlow;
 import industries.angelic.wawelauth.client.gui.FactorFlow;
 import industries.angelic.wawelauth.client.gui.FactorFlow.Stage;
+import industries.angelic.wawelauth.client.gui.FactorPopup;
+import industries.angelic.wawelauth.client.gui.FakeFormHost;
+import industries.angelic.wawelauth.client.gui.FormPopup;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -495,7 +498,9 @@ public class AccountManagerTest {
         http.actions = AccountActionMetadata.encode(RegistrationPolicy.CLOSED);
         http.factors = true;
         http.factorEnabled = enabled;
-        return new FactorFlow(manager.factors(accounts.findById(id)));
+        FactorFlow flow = new FactorFlow(manager.factors(accounts.findById(id)));
+        flow.open();
+        return flow;
     }
 
     private void advance(FactorFlow form, Stage expected) throws Exception {
@@ -506,6 +511,83 @@ public class AccountManagerTest {
         Assert.assertEquals(expected, form.stage());
         Assert.assertFalse(form.busy());
         Assert.assertFalse(form.tick());
+    }
+
+    private void advance(FactorPopup popup) throws Exception {
+        manager.schedule(() -> null)
+            .get(5, TimeUnit.SECONDS);
+        popup.tick();
+    }
+
+    @Test
+    public void factorPopupPreservesSetupOnResizeAndRequiresExplicitSave() throws Exception {
+        FakeFormHost host = new FakeFormHost();
+        FactorFlow flow = factorForm(false);
+        FactorPopup popup = new FactorPopup(host, "Fixture", flow, () -> host.events.add("back"));
+        host.bind(popup);
+        advance(popup);
+        Assert.assertEquals(1, Collections.frequency(http.urls, AUTH + "/factor/status"));
+        Assert.assertNull(popup.controls.get(1).press);
+        host.focused.set("example");
+        popup.tick();
+        popup.controls.get(1).press.run();
+        popup.close();
+        Assert.assertTrue(host.events.isEmpty());
+        advance(popup);
+        Assert.assertEquals(Stage.VERIFY, flow.stage());
+        host.focused.set("007");
+        popup.init(320, 150, () -> host.focused = popup.takeFocus());
+        Assert.assertEquals("007", host.focused.value());
+        host.bind(popup);
+        Assert.assertTrue(host.events.isEmpty());
+        host.clipboardAvailable = false;
+        popup.controls.get(1).press.run();
+        Assert.assertTrue(host.events.isEmpty());
+        host.clipboardAvailable = true;
+        popup.controls.get(1).press.run();
+        Assert.assertEquals(Arrays.asList("copy " + flow.key()), host.events);
+        Assert.assertSame(popup.fields.get(0), host.focused);
+        host.focused.set("007123");
+        popup.submit();
+        advance(popup);
+        Assert.assertEquals(Stage.RECOVERY, flow.stage());
+        Assert.assertTrue(popup.fields.isEmpty());
+        popup.close();
+        popup.submit();
+        host.bind(popup);
+        Assert.assertEquals(1, host.events.size());
+        Assert.assertEquals(8, flow.codeCount());
+        popup.controls.get(0).press.run();
+        Assert.assertEquals("copy " + flow.copyValue(), host.events.get(1));
+        popup.controls.get(1).press.run();
+        Assert.assertEquals("back", host.events.get(2));
+        Assert.assertEquals(0, flow.codeCount());
+        Assert.assertNull(flow.copyValue());
+    }
+
+    @Test
+    public void factorPopupAdvancesToProofAndClearsFieldsOnRemoval() throws Exception {
+        FakeFormHost host = new FakeFormHost();
+        FactorFlow flow = factorForm(true);
+        FactorPopup popup = new FactorPopup(host, "Fixture", flow, () -> host.events.add("back"));
+        host.bind(popup);
+        advance(popup);
+        Assert.assertEquals(Stage.ON, flow.stage());
+        host.focused.set("example");
+        popup.submit();
+        Assert.assertSame(popup.fields.get(1), host.focused);
+        Assert.assertNull(popup.controls.get(1).press);
+        host.focused.set("007123");
+        popup.tick();
+        popup.controls.get(1).press.run();
+        popup.submit();
+        for (FormPopup.Field field : popup.fields) Assert.assertEquals("", field.value());
+        advance(popup);
+        Assert.assertEquals(Stage.REMOVED, flow.stage());
+        Assert.assertEquals(1, Collections.frequency(http.urls, AUTH + "/factor/disable"));
+        Assert.assertTrue(popup.fields.isEmpty());
+        popup.close();
+        Assert.assertEquals(Arrays.asList("back"), host.events);
     }
 
     @Test
