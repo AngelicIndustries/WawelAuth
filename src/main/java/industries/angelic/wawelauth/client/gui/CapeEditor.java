@@ -24,8 +24,6 @@ import industries.angelic.wawelauth.wawelcore.data.TextureType;
 public final class CapeEditor {
 
     public static final String KEY = "wawelauth.gui.cape_creator.";
-    public static final int CLOSE = 0, IMAGE = 1, BACKGROUND = 2, COLOR = 3, CLEAR = 4, ELYTRA = 5, APNG = 6, GIF = 7,
-        SAVE = 8, APPLY = 9, PREVIEW_MODE = 10;
     public static final int HEIGHT = 212, PAD = 9, STEP = 23, PREVIEW = 218;
 
     private final AccountManager manager;

@@ -41,6 +41,7 @@ client/picker/PickerList.java
 client/gui/DesktopFilePicker.java
 client/gui/TextureFileDialogs.java
 client/gui/TextureEditor.java
+client/gui/TexturePopup.java
 client/capecreator/CapeComposer.java
 client/capecreator/CapeCreator.java
 client/capecreator/CapeExport.java
@@ -52,6 +53,8 @@ api/SkinImageUtil.java
 wawelcore/image/**
 client/render/animatedcape/CapeAnimation.java
 client/gui/CapeEditor.java
+client/gui/PreviewPopup.java
+client/gui/CapeCreatorPopup.java
 client/gui/CapeColor.java
 client/gui/CapeColorPopup.java
 client/gui/ManagerMenu.java

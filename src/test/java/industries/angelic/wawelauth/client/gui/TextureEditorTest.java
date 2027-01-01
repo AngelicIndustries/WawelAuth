@@ -18,6 +18,7 @@ import industries.angelic.wawelauth.client.capecreator.CapeExport;
 import industries.angelic.wawelauth.client.render.animatedcape.CapeAnimation;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import industries.angelic.wawelauth.wawelclient.CapeUploadInfo;
 import industries.angelic.wawelauth.wawelcore.data.TextureType;
 import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 import industries.angelic.wawelauth.wawelcore.image.GifUtil;
@@ -118,6 +119,65 @@ public class TextureEditorTest {
         picker.init(480, 270, () -> {});
         Assert.assertFalse(picker.scrollbar(Scrollbar.Event.DRAG, 240, 135));
         picker.controls.get(2).press.run(); // Cancel
+    }
+
+    @Test
+    public void creatorKeepsControlsInsidePanelAsUploadAvailabilityChanges() throws Exception {
+        var surface = new PreviewPopup.Surface() {
+
+            public void small(String s, int x, int y, int w, int color) {}
+
+            public void icon(String s, int x, int y, int w, int h, int tint) {}
+
+            public void player(int x, int y, int w, int h, int mx, int my) {}
+
+            public PreviewBackMode mode() {
+                return PreviewBackMode.CAPE;
+            }
+
+            public void cycle() {}
+
+            public void text(String s, int x, int y, int w, int color, boolean centered) {}
+
+            public int accent() {
+                return 0;
+            }
+
+            public void fill(int x, int y, int right, int bottom, int color) {}
+        };
+        var editor = new CapeEditor(
+            null,
+            temp.newFolder(),
+            null,
+            Runnable::run,
+            () -> true,
+            () -> false,
+            f -> {},
+            () -> {});
+        var popup = new CapeCreatorPopup(editor, surface, () -> {}, () -> {});
+        editor.closed = true; // Skip asynchronous preview generation for layout checks.
+        for (int w : new int[] { 320, 480 }) {
+            popup.init(w, 240, () -> {});
+            for (CapeUploadInfo upload : new CapeUploadInfo[] { null, CapeUploadInfo.offline() }) {
+                editor.uploadInfo = upload;
+                popup.tick();
+                popup.draw(surface);
+                var footer = popup.controls.stream()
+                    .filter(c -> c.y == popup.top + 158)
+                    .toList();
+                Assert.assertEquals(upload == null ? 2 : 3, footer.size());
+                for (var c : popup.controls) {
+                    Assert.assertTrue(c.x >= popup.left && c.x + c.width <= popup.left + popup.inner);
+                    Assert.assertTrue(c.y >= popup.top && c.y + c.height <= popup.top + 185);
+                }
+                for (var a : footer) for (var b : footer) if (a != b) Assert.assertFalse(a.contains(b.x, b.y));
+            }
+        }
+        popup.controls.stream()
+            .filter(c -> c.label.equals("GIF"))
+            .findFirst()
+            .orElseThrow().press.run();
+        Assert.assertEquals(CapeExport.Format.GIF, editor.saveFormat);
     }
 
     @Test

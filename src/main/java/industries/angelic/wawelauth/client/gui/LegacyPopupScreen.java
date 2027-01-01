@@ -118,6 +118,7 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
     @Override
     public void drawScreen(int x, int y, float ticks) {
         drawBackdrop(ticks);
+        view.pointer(x, y);
         view.draw(this);
         drawFields(x, y);
         super.drawScreen(x, y, ticks);

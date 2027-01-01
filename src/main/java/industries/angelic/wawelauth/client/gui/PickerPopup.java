@@ -73,7 +73,6 @@ public final class PickerPopup extends PopupView {
     private StandalonePickerLayout box;
     private int offset, actionsStart, focused = -1, hovered = -1;
     private boolean keyboard;
-    private int mouseX, mouseY;
     private long hoverStart;
     private String clipped;
     private Control assistanceButton;
@@ -309,11 +308,6 @@ public final class PickerPopup extends PopupView {
             c.fill(left + 2, top + 1, left + 8, top + 7, StatusColors.getColor(row.status));
             c.text(label, left + 12, top, Math.min(153, x + width - left - 15), color, false);
         }
-    }
-
-    public void pointer(int x, int y) {
-        mouseX = x;
-        mouseY = y;
     }
 
     @Override

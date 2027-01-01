@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import industries.angelic.wawelauth.client.gui.PickerPopup;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -38,11 +37,6 @@ abstract class AccountPickerScreen extends SharedPopupScreen implements PickerPo
     @Override public void removed() {
         textures.close();
         super.removed();
-    }
-
-    @Override public void render(GuiGraphics g, int x, int y, float partialTick) {
-        popup.pointer(x, y);
-        super.render(g, x, y, partialTick);
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {

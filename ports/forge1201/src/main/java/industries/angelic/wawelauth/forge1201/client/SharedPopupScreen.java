@@ -77,6 +77,7 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
         renderBackground(g);
         g.fill(0, 0, width, height, 0x80000000);
         graphics = g;
+        view.pointer(mx, my);
         view.draw(this);
         drawFields(mx, my, partial);
         drawControls(g, mx, my, partial);

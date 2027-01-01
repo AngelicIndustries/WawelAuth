@@ -130,7 +130,6 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
     @Override
     public void drawScreen(int x, int y, float ticks) {
         popup.position(Math.round(wheelAxis.position(popup.offset(), popup.maximum())));
-        popup.pointer(x, y);
         super.drawScreen(x, y, ticks);
         PopupView.Control focus = popup.focus();
         if (focus != null)

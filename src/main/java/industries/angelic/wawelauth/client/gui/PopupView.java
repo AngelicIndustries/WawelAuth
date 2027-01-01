@@ -43,6 +43,10 @@ public abstract class PopupView extends PopupPalette {
             this.press = press;
         }
 
+        public final boolean contains(int mx, int my) {
+            return mx >= x && mx < x + width && my >= y && my < y + height;
+        }
+
         public void draw(Canvas canvas, boolean hover) {
             if (style == Style.CHECKED || style == Style.UNCHECKED) {
                 boolean checked = style == Style.CHECKED;
@@ -75,7 +79,13 @@ public abstract class PopupView extends PopupPalette {
     private final List<Control> items = new ArrayList<>();
     public final List<Control> controls = Collections.unmodifiableList(items);
     public final String title;
-    protected int width, height, left, top, inner, bottom;
+    protected int width, height, left, top, inner, bottom, mouseX, mouseY;
+
+    public final void pointer(int x, int y) {
+        mouseX = x;
+        mouseY = y;
+    }
+
     private Runnable bind;
 
     protected PopupView(String titleKey, Object... args) {

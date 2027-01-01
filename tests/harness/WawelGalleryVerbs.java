@@ -265,7 +265,7 @@ public final class WawelGalleryVerbs implements Verbs {
                 break;
             case "color":
                 if (!classic) {
-                    click(3);
+                    click(2);
                     Object picker = screen();
                     Object popup = get(picker, "popup");
                     call(picker, "func_73864_a", (int) call(popup, "hexX") + 4, (int) call(popup, "hexY") + 4, 0);
