@@ -216,7 +216,7 @@ public final class WawelGalleryVerbs implements Verbs {
             (java.util.function.Consumer<Long>) id -> {}));
     }
 
-    private void action(String step) throws Exception {
+    private void action(HarnessProbe probe, String step) throws Exception {
         if (step.startsWith("click")) { click(Integer.parseInt(step.substring(5))); return; }
         Object o = owner();
         switch (step) {
@@ -266,8 +266,14 @@ public final class WawelGalleryVerbs implements Verbs {
             case "color":
                 if (!classic) {
                     click(3);
-                    call(screen(), "setRgb", 0x367e77);
-                    call(screen(), "refreshHex");
+                    Object picker = screen();
+                    Object popup = get(picker, "popup");
+                    call(picker, "func_73864_a", (int) call(popup, "hexX") + 4, (int) call(popup, "hexY") + 4, 0);
+                    call(picker, "func_73869_a", (char) 1, 30); // Ctrl+A
+                    // ScreenVerbs also feeds lwjgl3ify's native text buffer.
+                    new ScreenVerbs().run(probe, mc, null, "type", "#367E77");
+                    check("#367E77".equals(call(popup, "formatted")), "unexpected color " + call(popup, "formatted")
+                            + " for hex " + call(get(picker, "hex"), "func_146179_b"));
                     break;
                 }
                 call(call(o, "getPanelManager"), "openPanel",
@@ -524,7 +530,7 @@ public final class WawelGalleryVerbs implements Verbs {
         else {
             check(mc == minecraft && menu != null, "gallery not initialized");
             if (step.equals("state")) reply = state();
-            else action(step);
+            else action(probe, step);
         }
         probe.log("wa " + parts[0] + " " + reply);
         return true;

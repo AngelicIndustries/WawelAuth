@@ -953,7 +953,17 @@ Gtk.main()"""
     ui.click(235, 220)
     ui.popup(146, 586)  # The player model must stay behind the picker.
     ui.shot("color")
+    ui.click(472, 214)
+    ui.x("key", "ctrl+a", "BackSpace", "Return")
+    ui.popup(146, 586)  # Invalid hex cannot submit, and the editor must keep focus.
+    ui.type_input("0000ff")
+    swatch = "30x16+594+206"
+    ui.check_color(swatch, "0000ff", "edited color")
     ui.click(608, 174)
+    for row, end, expected in ((250, 630, "ff00ff"), (314, 310, "ff0000")):
+        ui.x("mousemove", "--window", ui.window, "460", str(row), "mousedown", "1")
+        ui.x("mousemove", "--window", ui.window, str(end), str(row), "mouseup", "1")
+        ui.check_color(swatch, expected, "RGB slider drag")
     ui.click(461, 282)
     ui.shot("rgb")
     ui.click(579, 364)

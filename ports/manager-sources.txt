@@ -53,5 +53,6 @@ wawelcore/image/**
 client/render/animatedcape/CapeAnimation.java
 client/gui/CapeEditor.java
 client/gui/CapeColor.java
+client/gui/CapeColorPopup.java
 client/gui/ManagerMenu.java
 client/gui/TextureSave.java

@@ -20,6 +20,7 @@ public abstract class PopupView extends PopupPalette {
         NORMAL,
         DISABLED,
         PRIMARY,
+        SELECTED_TAB,
         DANGER,
         CHECKED,
         UNCHECKED
@@ -53,7 +54,7 @@ public abstract class PopupView extends PopupPalette {
                 canvas.text(label, x + 18, y + 4, width - 20, checked ? THEME_LIGHTER : TEXT_SECONDARY, false);
                 return;
             }
-            boolean primary = style == Style.PRIMARY;
+            boolean primary = style == Style.PRIMARY || style == Style.SELECTED_TAB;
             int fill = primary ? (hover ? SELECTED_HOVER : SELECTED) : (hover ? BUTTON_HOVER : BUTTON_IDLE);
             int text = hover ? TEXT_PRIMARY : (primary ? 0xFFE4F7F2 : TEXT_BUTTON_IDLE);
             if (style == Style.DANGER) text = hover ? 0xFFFFA6A6 : 0xFFFF8989;
@@ -62,6 +63,10 @@ public abstract class PopupView extends PopupPalette {
                 text = TEXT_DISABLED;
             }
             canvas.fill(x, y, x + width, y + height, fill);
+            if (style == Style.SELECTED_TAB) {
+                canvas.fill(x, y + height - 1, x + width, y + height, canvas.accent());
+                text = THEME_LIGHTER;
+            }
             canvas.text(label, x + 4, y + (height - 8) / 2, width - 8, text, true);
         }
     }

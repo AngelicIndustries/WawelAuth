@@ -111,9 +111,13 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
         if (key == Keyboard.KEY_UP || key == Keyboard.KEY_DOWN) view.scroll(key == Keyboard.KEY_DOWN ? 1 : -1);
     }
 
+    protected void drawBackdrop(float ticks) {
+        backdrop.draw(this);
+    }
+
     @Override
     public void drawScreen(int x, int y, float ticks) {
-        backdrop.draw(this);
+        drawBackdrop(ticks);
         view.draw(this);
         drawFields(x, y);
         super.drawScreen(x, y, ticks);

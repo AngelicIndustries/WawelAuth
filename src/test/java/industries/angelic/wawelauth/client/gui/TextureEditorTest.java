@@ -83,6 +83,44 @@ public class TextureEditorTest {
     }
 
     @Test
+    public void colorDraftSurvivesResizeAndCommitsOnlyOnValidSubmit() {
+        int[] result = { -1, 0 };
+        var picker = new CapeColorPopup(0x00ff00, rgb -> result[0] = rgb, () -> result[1]++, ignored -> {});
+        picker.init(480, 270, () -> {});
+        picker.edited("bad!");
+        picker.init(320, 240, () -> {});
+        Assert.assertEquals(PopupView.Style.DISABLED, picker.controls.get(3).style);
+        picker.submit();
+        Assert.assertArrayEquals(new int[] { -1, 0 }, result);
+        picker.edited("#37F");
+        Assert.assertEquals("#3377FF", picker.formatted());
+        Assert.assertEquals(PopupView.Style.PRIMARY, picker.controls.get(3).style);
+        picker.controls.get(3).press.run();
+        Assert.assertArrayEquals(new int[] { 0x3377ff, 1 }, result);
+    }
+
+    @Test
+    public void colorDragClampsToOneChannelAndStopsOnReleaseOrResize() {
+        String[] text = { null };
+        var picker = new CapeColorPopup(0x00ff00, rgb -> Assert.fail(), () -> {}, value -> text[0] = value);
+        picker.init(CapeColor.WIDTH, CapeColor.HEIGHT, () -> {});
+        picker.controls.get(1).press.run(); // RGB
+        picker.edited("#");
+        Assert.assertFalse(picker.scrollbar(Scrollbar.Event.PRESS, 40, 60)); // gap between tracks
+        Assert.assertTrue(picker.scrollbar(Scrollbar.Event.PRESS, 23, 47));
+        Assert.assertEquals(PopupView.Style.PRIMARY, picker.controls.get(3).style);
+        Assert.assertTrue(picker.scrollbar(Scrollbar.Event.DRAG, 230, 85));
+        Assert.assertEquals("#FFFF00", text[0]);
+        Assert.assertTrue(picker.scrollbar(Scrollbar.Event.RELEASE, 230, 85));
+        Assert.assertFalse(picker.scrollbar(Scrollbar.Event.DRAG, 0, 0));
+        Assert.assertTrue(picker.scrollbar(Scrollbar.Event.PRESS, 23, 63));
+        Assert.assertEquals("#FF0000", text[0]);
+        picker.init(480, 270, () -> {});
+        Assert.assertFalse(picker.scrollbar(Scrollbar.Event.DRAG, 240, 135));
+        picker.controls.get(2).press.run(); // Cancel
+    }
+
+    @Test
     public void bothCapeFormatsRoundTripThroughSharedDecoder() throws Exception {
         File png = temp.newFile("art.png");
         BufferedImage first = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
