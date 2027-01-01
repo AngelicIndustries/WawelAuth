@@ -17,6 +17,9 @@ client/gui/AccountActionIcon.java
 client/gui/ProviderDisplayName.java
 client/gui/PopupPalette.java
 client/gui/PopupView.java
+client/gui/FormPopup.java
+client/gui/LoginPopup.java
+client/gui/RegistrationPopup.java
 client/gui/StandalonePickerLayout.java
 client/gui/PickerPopup.java
 client/gui/LanAccessPopup.java

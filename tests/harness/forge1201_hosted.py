@@ -165,11 +165,13 @@ def replay(ui, server):
         ui.x("key", "Return")
 
     def signin(recovery=False):
-        ui.popup(132)
+        ui.login_form()
+        ui.shot("hosted-reauth" if recovery else "hosted-signin")
         enter(PASSWORD)
         event("authenticate")
         if recovery:
             state("EXPIRED")
+            ui.shot("hosted-challenge")
             enter(CODES[0])
             event("complete")
         state("VALID")
@@ -196,10 +198,10 @@ def replay(ui, server):
     wait(lambda: server.probes >= 3, "account capabilities", ui.runner, 6)
     time.sleep(.4)
     ui.click(424, 482)
-    ui.popup(84)
+    ui.registration_form()
     ui.shot("hosted-registration")
     for index, value in enumerate((NAME, PASSWORD, PASSWORD, INVITE)):
-        ui.click(350, 186 + index * 48)
+        ui.click(350, 208 + index * 48)
         ui.x("type", value)
     ui.x("key", "Return")
     event("register")
@@ -283,15 +285,15 @@ def local_status(hosted):
 
 def register_local(ui, invite=None):
     ui.click(480, 372)
-    ui.popup(84)
+    ui.registration_form()
     values = [NAME, PASSWORD, PASSWORD]
     if invite:
         values.append(invite)
     for index, value in enumerate(values):
-        ui.click(350, 186 + index * 48)
+        ui.click(350, 208 + index * 48)
         ui.type_input(value)
     ui.x("key", "Return")
-    ui.popup(132)
+    ui.login_form()
     ui.type_input(PASSWORD)
     ui.x("key", "Return")
     ui.picker_ready(1, 0, local=True)
@@ -344,7 +346,7 @@ def dedicated_factors(ui):
     def signin(proof=None):
         before = account()
         ui.click(504, 482)
-        ui.popup(132)
+        ui.login_form()
         enter(PASSWORD)
         if proof:
             time.sleep(.8)

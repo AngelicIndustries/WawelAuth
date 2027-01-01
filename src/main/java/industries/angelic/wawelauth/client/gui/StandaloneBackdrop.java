@@ -24,6 +24,7 @@ final class StandaloneBackdrop {
     StandaloneBackdrop(GuiScreen screen) {
         // A replacement dialog inherits the original surface. Never retain a closed form or its inputs.
         if (screen instanceof VanillaFormScreen form) parent = form.backdrop().parent;
+        else if (screen instanceof LegacyFormScreen form) parent = form.backdrop.parent;
         else if (screen instanceof StandaloneTextureScreen texture) parent = texture.backdrop().parent;
         else if (screen instanceof StandaloneAccountManagerScreen || screen instanceof VanillaAccountPickerScreen
             || screen instanceof GuiMainMenu

@@ -31,6 +31,7 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
         view = next;
         view.init(width, height, () -> {
             clearWidgets();
+            bindFields();
             for (var item : view.controls) {
                 addRenderableWidget(new Button(item.x, item.y, item.width, item.height, Component.literal(item.label),
                     ignored -> item.press.run(), supplier -> supplier.get()) {
@@ -41,6 +42,9 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
             }
         });
     }
+
+    protected void bindFields() {}
+    protected void drawFields(int x, int y, float partial) {}
 
     @Override public void tick() { view.tick(); }
     @Override public void onClose() { view.close(); }
@@ -74,6 +78,7 @@ abstract class SharedPopupScreen extends Screen implements PopupView.Canvas {
         g.fill(0, 0, width, height, 0x80000000);
         graphics = g;
         view.draw(this);
+        drawFields(mx, my, partial);
         super.render(g, mx, my, partial);
         graphics = null;
         String hint = view.tooltip(mx, my);

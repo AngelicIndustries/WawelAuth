@@ -10,7 +10,7 @@ import org.lwjgl.input.Mouse;
 /** Legacy input and rendering for portable dialogs. */
 abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.Canvas {
 
-    private final StandaloneBackdrop backdrop;
+    final StandaloneBackdrop backdrop;
 
     LegacyPopupScreen() {
         this(new StandaloneBackdrop());
@@ -29,6 +29,7 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
         if (view == null) view = createView();
         view.init(width, height, () -> {
             buttonList.clear();
+            bindFields();
             for (PopupView.Control item : view.controls) {
                 GuiButton button = new GuiButton(
                     buttonList.size(),
@@ -49,6 +50,10 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
             }
         });
     }
+
+    protected void bindFields() {}
+
+    protected void drawFields(int x, int y) {}
 
     @Override
     protected void actionPerformed(GuiButton button) {
@@ -86,6 +91,7 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
     public void drawScreen(int x, int y, float ticks) {
         backdrop.draw(this);
         view.draw(this);
+        drawFields(x, y);
         super.drawScreen(x, y, ticks);
         String hint = view.tooltip(x, y);
         if (hint != null) {

@@ -100,6 +100,7 @@ wawelauth.gui.common.manage_accounts=Manage Accounts...
 wawelauth.gui.common.missing=(missing)
 wawelauth.gui.common.microsoft=Microsoft
 wawelauth.gui.common.oauth=OAuth
+wawelauth.gui.common.open_browser=Open browser
 wawelauth.gui.common.no_account_selected=No account selected
 wawelauth.gui.common.offline_account=Offline
 wawelauth.gui.common.no_server_selected=No server selected

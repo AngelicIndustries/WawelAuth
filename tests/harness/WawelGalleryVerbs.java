@@ -258,7 +258,10 @@ public final class WawelGalleryVerbs implements Verbs {
                         flow = f.get(callback);
                     }
                     check(flow != null, "missing login form");
-                } else flow = get(o, "flow");
+                } else {
+                    Object form = o.getClass().getSuperclass().getName().equals(GUI + "LegacyFormScreen") ? get(o, "form") : o;
+                    flow = get(form, "flow");
+                }
                 call(get(flow, "view"), "prompt", "Enter an authenticator or recovery code.",
                         make(WA + "client.auth.LoginFlow$Input", flow, null));
                 break;

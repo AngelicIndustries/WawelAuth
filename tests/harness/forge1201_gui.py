@@ -356,6 +356,12 @@ class Window:
             return strip == bytes.fromhex("666a6d" * 2 + "222426" * 3)
         wait(visible, "WA popup", self.runner, 8)
 
+    def login_form(self, *, offline=False):
+        self.popup(154 if offline else 130)
+
+    def registration_form(self):
+        self.popup(82)
+
     def picker(self, accounts):
         self.click(480, 100)
         self.click(850, 30)
@@ -407,7 +413,7 @@ class Window:
 
     def login(self, name, provider):
         self.pick_row(1 + self.account_count + provider)
-        self.popup(132)
+        self.login_form()
         self.x("type", "--delay", "40", name)
         self.x("key", "Tab")
         if name == "WaAlpha":
@@ -649,7 +655,7 @@ def lan(host, root, args, issuer, providers):
     host.pick_action(0)
     host.click(240, 104)
     host.click(384, 482)
-    host.popup(132)
+    host.login_form()
     host.x("type", "WaAlpha")
     host.x("key", "Tab")
     host.x("type", "synthetic")
@@ -776,7 +782,7 @@ def worlds(ui):
     ui.pick_action(0)
     ui.click(240, 190)
     ui.click(384, 482)
-    ui.popup(156)
+    ui.login_form(offline=True)
     ui.x("type", "WorldTest")
     ui.x("key", "Return")
     time.sleep(.6)
@@ -877,7 +883,7 @@ Gtk.main()"""
     ui.click(928, 30)
     ui.click(240, 190)
     ui.click(384, 482)
-    ui.popup(156)
+    ui.login_form(offline=True)
     ui.x("type", "Preview")
     ui.x("key", "Return")
     time.sleep(.6)
@@ -1040,7 +1046,7 @@ def settings(ui, shared):
     ui.click(928, 30)
     ui.click(240, 190)  # Offline
     ui.click(384, 482)
-    ui.popup(156)
+    ui.login_form(offline=True)
     ui.type_input("SettingsTest")
     ui.x("key", "Return")
     time.sleep(.5)
@@ -1134,7 +1140,7 @@ def manager(ui, issuer):
     ui.click(240, 190)  # Offline
     ui.click(384, 482)
     ui.shot("offline-form")
-    ui.popup(156)
+    ui.login_form(offline=True)
     ui.x("type", "Preview")
     ui.x("key", "Return")
     time.sleep(.5)

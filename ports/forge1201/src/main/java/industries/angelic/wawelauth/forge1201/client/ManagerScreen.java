@@ -311,8 +311,8 @@ public final class ManagerScreen extends Screen {
         String user = reauth && panel.account() != null ? panel.name() : "";
         LongConsumer done = id -> reopen(name, id);
         if (panel.offline()) {
-            minecraft.setScreen(new SignInScreen(this, name, "", user,
-                new AccountLogins(store.manager), done));
+            minecraft.setScreen(new SignInScreen(this, name, null, user,
+                new AccountLogins(store.manager), done, false));
         } else if (destination != null) {
             ClientAccounts.openLogin(this, destination, user, done);
         }

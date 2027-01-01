@@ -73,8 +73,8 @@ public abstract class PopupView extends PopupPalette {
     protected int width, height, left, top, inner, bottom;
     private Runnable bind;
 
-    protected PopupView(String titleKey) {
-        title = ClientPlatform.tr(titleKey);
+    protected PopupView(String titleKey, Object... args) {
+        title = ClientPlatform.tr(titleKey, args);
     }
 
     public final void init(int width, int height, Runnable bind) {
