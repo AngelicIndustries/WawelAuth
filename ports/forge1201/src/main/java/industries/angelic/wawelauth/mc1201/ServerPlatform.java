@@ -2,8 +2,8 @@ package industries.angelic.wawelauth.mc1201;
 
 import java.nio.file.Path;
 
-import industries.angelic.wawelauth.forge1201.client.ClientAccounts;
-import industries.angelic.wawelauth.forge1201.client.PlayerTextures;
+import industries.angelic.wawelauth.mc1201.client.ClientAccounts;
+import industries.angelic.wawelauth.mc1201.client.PlayerTextures;
 import io.netty.channel.Channel;
 import net.minecraft.network.Connection;
 import net.minecraft.resources.ResourceLocation;

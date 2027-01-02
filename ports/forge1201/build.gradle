@@ -75,7 +75,7 @@ tasks.register('verifyCurseForgeJar') {
     doLast {
         def jar = curseForgeJar.get().archiveFile.get().asFile
         new java.util.zip.ZipFile(jar).withCloseable { zip ->
-            assert zip.getEntry('industries/angelic/wawelauth/forge1201/client/ClientAccounts.class')
+            assert zip.getEntry('industries/angelic/wawelauth/mc1201/client/ClientAccounts.class')
             assert zip.getEntry('assets/wawelauth/lang/en_us.json')
             zip.entries().each { entry ->
                 if (!entry.directory && (entry.name.startsWith('industries/angelic/wawelauth/') ||

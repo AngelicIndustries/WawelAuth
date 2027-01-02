@@ -20,7 +20,7 @@ Define each dialog once in the [shared GUI sources](manager-sources.txt). The ac
 
 The [shared test list](test-sources.txt) is relative to the root WA test package. Modern `check` flags a shared class whose matching `ClassNameTest.java` was left out. Add integration suites with other names explicitly.
 
-Both 1.20.1 loaders compile [the same server code and tests](minecraft1201/src). Keep provider verification, name admission, Local Auth, commands, scoreboard ownership and Velocity in that directory. The loader projects supply `ServerPlatform` and the hooks for their respective network and startup APIs.
+Both 1.20.1 loaders compile [the same screens, client mixins, server code and tests](minecraft1201/src). Keep layout and interactions in the shared client. Use `ClientLoader` for loader APIs such as popup layers and mod settings. Keep provider verification, name admission, Local Auth, commands, scoreboard ownership and Velocity in that directory. The loader projects supply `ServerPlatform` and the hooks for their respective network and startup APIs.
 
 ## Minecraft 1.20.1 dedicated servers
 

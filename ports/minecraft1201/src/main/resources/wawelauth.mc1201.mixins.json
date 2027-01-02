@@ -17,6 +17,28 @@
     "QualifiedPlayerTarget",
     "ScoreboardOwnership"
   ],
+  "client": [
+    "ServerAccount",
+    "ServerEntry",
+    "ServerDrop",
+    "ServerRemoval",
+    "JoinRoute",
+    "ClientHello",
+    "ClientLogin",
+    "ChooseAccount",
+    "PlayingAccount",
+    "ProviderSkins",
+    "SkinProcessor",
+    "PlayerAppearance",
+    "WorldCreation",
+    "WorldEntry",
+    "WorldHostData",
+    "LanPublish",
+    "LanListener",
+    "LanBeacon",
+    "E4mcDomain",
+    "E4mcStartup"
+  ],
   "injectors": {
     "defaultRequire": 1
   }
