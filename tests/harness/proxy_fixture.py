@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
@@ -28,7 +29,7 @@ class Velocity(Server):
         super().console("shutdown" if line == "stop" else line)
 
     @contextmanager
-    def running(self, generation, *, expected_errors=()):
+    def running(self, generation, *, expected_errors=(), killed=False):
         self.login_offset = 0
         self.expected_refusals = 0
         with self.launch(generation):
@@ -46,7 +47,7 @@ class Velocity(Server):
             refusal = "Could not confirm your login with the proxy. Please reconnect."
             require(len(errors) <= self.expected_refusals and all(refusal in line for line in errors),
                     "Velocity plugin error during the run")
-        require(self.process.returncode == 0, "proxy shutdown")
+        require(self.process.returncode == (-signal.SIGKILL if killed else 0), "proxy shutdown")
 
 
 def velocity(root, args, first, second, mode, plugins, *, online=False):

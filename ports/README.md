@@ -200,6 +200,11 @@ and [add the second world](../tools/proxy/README.md#expand-a-stopped-proxy-direc
 The replay checks the additions, tests both held names, then starts Velocity
 again with the original database and verifies rollback.
 
+Run `--recovery` separately to refuse a transfer, retry it on the same
+connection and abruptly stop the disposable proxy during play. Both backends
+stay up. The replay checks the directory before anyone rejoins, then connects
+the two players in reverse order and verifies the assigned names.
+
 For a pack requiring the Forge handshake, add these arguments to the graphical replay.
 
 ```sh

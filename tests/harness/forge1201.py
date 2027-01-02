@@ -123,7 +123,7 @@ def check_status(port, providers):
 
 
 def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, expected_paths=None, playing=None,
-         login_query=None, proxy=None, assigned=None):
+         login_query=None, proxy=None, assigned=None, expect_drop=False):
     # A fresh protocol 763 client and a single synthetic issuer response, local to this run.
     with socket.create_connection((HOST, port), timeout=15) as sock, sock.makefile("rb") as stream:
         send(sock, b"\x00\xfb\x05" + field(HOST.encode()) + port.to_bytes(2, "big") + b"\x02")
@@ -166,9 +166,14 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
             if proxy:
                 proxy(result, Response())
                 # Drain pending chunks so a clean test disconnect does not reset the proxy connection.
-                sock.shutdown(socket.SHUT_WR)
-                while stream.read(65536):
-                    pass
+                if not expect_drop:
+                    sock.shutdown(socket.SHUT_WR)
+                try:
+                    while stream.read(65536):
+                        pass
+                except ConnectionResetError:
+                    if not expect_drop:
+                        raise
             elif local_join:
                 properties = {}
                 for _ in range(varint(result)):

@@ -262,9 +262,17 @@ def replay(root, args, issuer):
         with closing(sqlite3.connect((network.data / "names.db").as_uri() + "?mode=ro", uri=True)) as db:
             return db.execute("SELECT profile_uuid, issuer, name FROM server_names ORDER BY name").fetchall()
 
+    def check_owners():
+        require(owners() == [(str(ALPHA), providers[0]["sessionServerUrl"], "WaAlpha"),
+                             (str(BETA), providers[1]["sessionServerUrl"], "WaAlpha_2")], "wrong proxy owners")
+
     refusals = () if args.pack_jars else ("multiplayer.disconnect.not_whitelisted",)
+    switch_denied = "disconnected while connecting to second: multiplayer.disconnect.not_whitelisted"
+    if args.recovery:
+        refusals += (switch_denied,)
     with (start(first) as (process, log), start(second) as (process2, log2),
-          network.running(1, expected_errors=refusals)):
+          ExitStack() as proxies):
+        proxies.enter_context(network.running(1, expected_errors=refusals, killed=args.recovery))
         require("Wawel Auth Velocity backend active" in read(log), "missing backend guard")
         if args.split_hosts:
             check_peers(first, second)
@@ -275,7 +283,8 @@ def replay(root, args, issuer):
                 "wrong advertised providers")
         print("Verified modern proxy discovery")
 
-        def login(identity, route, reply=None, *, refusal=None, assigned=None, username="WaAlpha"):
+        def login(identity, route, reply=None, *, refusal=None, assigned=None, username="WaAlpha",
+                  expect_drop=False):
             def negotiate(query):
                 require(varint(query) == 4, "missing name negotiation")
                 start = query.tell()
@@ -287,9 +296,10 @@ def replay(root, args, issuer):
             paths = [f"/{slug}/sessionserver/session/minecraft/hasJoined" for slug in
                      (["first"] if route == "first" else ["first", "second"])]
             join(network.port, issuer, username, identity, route + "/sessionserver", refusal,
-                 login_query=negotiate, proxy=reply, assigned=assigned, expected_paths=paths)
+                 login_query=negotiate, proxy=reply, assigned=assigned, expected_paths=paths,
+                 expect_drop=expect_drop)
 
-        def visit(identity, route, refused=False, assigned=None):
+        def visit(identity, route, refused=False, assigned=None, *, crash=False):
             original = "WaAlpha"
             name = assigned or original
             offset = len(read(log))
@@ -318,14 +328,30 @@ def replay(root, args, issuer):
                     if args.migrate and not assigned:
                         check_world(process, log, 0)
                     if assigned or args.migrate:
+                        if crash:
+                            commands(process2, log2, "whitelist on")
+                            before = len(read(network.log))
+                            network.console("send " + name + " second")
+                            wait(lambda: switch_denied in read(network.log)[before:], "refused transfer",
+                                 network.process, 10)
+                            require(name + " joined the game" not in read(log2)[other_offset:],
+                                    "second backend accepted a refused transfer")
+                            require(name in commands(process, log, "list"), "refused transfer lost original player")
+                            commands(process2, log2, "whitelist off")
+                            print("Verified refused transfer kept the original player connected")
                         network.console("send " + name + " second")
                         wait(lambda: name + " joined the game" in read(log2)[other_offset:], "backend transfer", process2, 10)
                         require("[Backend] Admitted " + name in read(log2)[other_offset:], "missing second admission")
                         if args.migrate and not assigned:
                             check_world(process2, log2, 1)
                         print("Verified backend transfer")
+                        if crash:
+                            network.process.kill()
+                            network.process.wait(timeout=10)
+                            wait(lambda: name + " left the game" in read(log2)[other_offset:],
+                                 "disconnect on proxy outage", process2, 10)
 
-            login(identity, route, received, assigned=assigned)
+            login(identity, route, received, assigned=assigned, expect_drop=crash)
             if not refused:
                 wait(lambda: name + " left the game" in read(log)[offset:], "world leave", process)
 
@@ -352,12 +378,20 @@ def replay(root, args, issuer):
                 visit(ALPHA, "first")
             login(BETA, "second", refusal="WaAlpha_2")
             require(len(owners()) == prior_count, "unsupported rename committed")
-            visit(BETA, "second", assigned="WaAlpha_2")
+            visit(BETA, "second", assigned="WaAlpha_2", crash=args.recovery)
+            if args.recovery:
+                proxies.close()
+                proxies.enter_context(network.running(2))
+                check_owners()
             login(BETA, "second", refusal="WaAlpha_2")
+            if args.recovery:
+                # Reverse join order. The returning player must still have the suffix.
+                visit(BETA, "second", assigned="WaAlpha_2")
+                visit(ALPHA, "first")
+                print("Verified proxy restart with live backends and reversed join order")
         if args.fjord:
             graphical(root, args, network, client_providers, process, log, process2, log2)
-        require(owners() == [(str(ALPHA), providers[0]["sessionServerUrl"], "WaAlpha"),
-                             (str(BETA), providers[1]["sessionServerUrl"], "WaAlpha_2")], "wrong proxy owners")
+        check_owners()
     if args.migrate:
         for index, folder in enumerate((backend, other)):
             for filename, active in (("ops.json", index == 1), ("whitelist.json", index == 0)):
@@ -393,6 +427,7 @@ def main():
         parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
     for option in ("fjord", "mcharness", "forge-mods", "ambassador", "pcf"):
         parser.add_argument("--" + option, type=lambda value: Path(value).resolve(strict=True))
+    parser.add_argument("--recovery", action="store_true", help="kill the test proxy during play and restart it")
     parser.add_argument("--expand", action="store_true", help="rehearse adding the second world to a stopped proxy")
     parser.add_argument("--migrate", action="store_true", help="rehearse stopped-world migration and rollback")
     parser.add_argument("--split-hosts", action="store_true", help="use separate backend addresses")
@@ -402,6 +437,8 @@ def main():
     if bool(args.fjord) != bool(args.mcharness):
         parser.error("Pass --fjord and --mcharness together for a graphical replay")
     args.pack_jars = pack_jars(parser, args)
+    if args.recovery and (args.migrate or args.fjord):
+        parser.error("Run the proxy outage separately from migration and graphical replays")
     if args.migrate and args.fjord:
         parser.error("Run the migration rehearsal separately from graphical replays")
     if args.shots:
