@@ -61,7 +61,7 @@ class StandaloneField extends GuiTextField {
         int bottom = top + PopupFrame.CONTROL_HEIGHT;
         int fill = contains(mouseX, mouseY) ? PopupFrame.FIELD_HOVER : PopupFrame.FIELD;
         Gui.drawRect(left, top, right, bottom, fill);
-        Gui.drawRect(left, bottom - 1, right, bottom, PopupFrame.accent());
+        Gui.drawRect(left, bottom - 1, right, bottom, PopupPalette.ACCENT);
         if (getText().isEmpty() && !hint.isEmpty()) {
             // Vanilla's empty caret would obscure the first letter of the hint.
             if (isFocused())

@@ -27,11 +27,6 @@ public class ConfirmPopupTest extends FakeFormHost implements ConfirmPopup.Surfa
     @Override
     public void text(String label, int x, int y, int width, int color, boolean centered) {}
 
-    @Override
-    public int accent() {
-        return 0;
-    }
-
     private ConfirmPopup prompt() {
         ConfirmPopup.Prompt prompt = new ConfirmPopup.Prompt(
             "100% Ready",

@@ -41,6 +41,7 @@ public final class WindowDropHandler {
     static void complete(String text, String file) {
         if (!(Minecraft.getMinecraft().currentScreen instanceof StandaloneServerDropScreen drop)) {
             if (file != null) AccountNavigator.dropTexture(new java.io.File(file));
+            else if (text != null) AccountNavigator.dropTexture(null);
             return;
         }
         drop.offer(ServerLink.parse(text));

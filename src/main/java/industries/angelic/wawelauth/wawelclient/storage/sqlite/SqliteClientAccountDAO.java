@@ -4,7 +4,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -96,6 +98,11 @@ public class SqliteClientAccountDAO implements ClientAccountDAO {
     @Override
     public List<ClientAccount> listAll() {
         return db.queryList("SELECT * FROM accounts ORDER BY last_validated_at DESC", SqlBinder.NONE, this::mapRow);
+    }
+
+    /** Binding cleanup needs no session data or profile decoding. */
+    public Set<Long> listIds() {
+        return new HashSet<>(db.queryList("SELECT id FROM accounts", SqlBinder.NONE, row -> row.getLong(1)));
     }
 
     private static void bindAccount(PreparedStatement ps, ClientAccount a) throws SQLException {

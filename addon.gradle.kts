@@ -607,7 +607,7 @@ val compilePortableIdentity = tasks.register<JavaCompile>("compilePortableIdenti
         for (name in listOf("IPlayerCapeState", "SkinPartFlags", "SkinPartLayout")) {
             include("$root/wawelcore/skin/$name.java")
         }
-        for (name in listOf("Base64Decoding", "HexUtil", "ProviderEndpoint", "StringUtil", "NetworkAddress")) {
+        for (name in listOf("Base64Decoding", "BundledAssets", "HexUtil", "ProviderEndpoint", "StringUtil", "NetworkAddress")) {
             include("$root/wawelcore/util/$name.java")
         }
         include("$root/wawelnet/BinaryResponse.java")

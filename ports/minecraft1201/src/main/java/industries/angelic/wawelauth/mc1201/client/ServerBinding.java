@@ -1,13 +1,62 @@
 package industries.angelic.wawelauth.mc1201.client;
 
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+import com.mojang.logging.LogUtils;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.nbt.CompoundTag;
 
 /** Only a reference lives in servers.dat. Changing the address invalidates the choice. */
 public record ServerBinding(long id, String address, String profile, String issuer, String auth) {
+    // The manager can cover a still-live server list. Hidden direct-connect rows can also be saved again.
+    private static final Set<Entry> loaded = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    public static void track(Entry entry) {
+        loaded.add(entry);
+    }
+
+    static void prune(AccountStore store) {
+        var game = Minecraft.getInstance();
+        game.execute(() -> {
+            if (ClientAccounts.store() != store) return;
+            try {
+                var ids = store.savedAccountIds();
+                synchronized (loaded) {
+                    for (Entry entry : loaded) {
+                        var binding = entry.wawelauth$getBinding();
+                        if (binding != null && binding.id >= 0 && !ids.contains(binding.id))
+                            entry.wawelauth$setBinding(null);
+                    }
+                }
+                if (!DroppedServer.update(game.gameDirectory, rows -> {
+                    boolean changed = false;
+                    for (int i = 0; i < rows.size(); i++) changed |= prune(rows.getCompound(i), ids);
+                    return changed;
+                })) LogUtils.getLogger().warn("Could not save account binding changes");
+            } catch (RuntimeException failure) {
+                LogUtils.getLogger().warn("Could not clean up server bindings", failure);
+            }
+        });
+    }
+
+    static boolean prune(CompoundTag tag, Set<Long> saved) {
+        ServerBinding binding = read(tag);
+        if (binding == null || binding.id < 0 || saved.contains(binding.id)) return false;
+        tag.remove("wawelOriginalServerIp");
+        tag.remove("wawelAccountId");
+        tag.remove("wawelProfile");
+        tag.remove("wawelIssuer");
+        tag.remove("wawelAuthUrl");
+        tag.remove("wawelLauncher");
+        return true;
+    }
+
     public interface Entry extends ServerProxy.Entry, PluginControls.Entry {
         ServerBinding wawelauth$getBinding();
         void wawelauth$setBinding(ServerBinding binding);

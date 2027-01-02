@@ -50,11 +50,6 @@ public class ProviderPopupTest extends FakeFormHost implements ProviderEditor.Se
     public void text(String text, int x, int y, int width, int color, boolean centered) {}
 
     @Override
-    public int accent() {
-        return 0;
-    }
-
-    @Override
     public void fill(int left, int top, int right, int bottom, int color) {}
 
     private AddProviderPopup review(Runnable store) {

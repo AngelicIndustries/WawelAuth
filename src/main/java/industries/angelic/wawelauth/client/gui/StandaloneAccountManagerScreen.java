@@ -26,7 +26,6 @@ import industries.angelic.wawelauth.wawelclient.AccountActionQuery;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
-import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
@@ -63,23 +62,14 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
     private void refresh(String providerName, long accountId) {
         Minecraft game = Minecraft.getMinecraft();
         ServerData server = game.func_147104_D();
-        String connected = null;
+        String fingerprint = null;
         if (game.theWorld != null && server instanceof IServerDataExt) {
             ServerCapabilities caps = ((IServerDataExt) server).getWawelCapabilities();
             if (AccountNavigator.localAuthAvailable(caps)) {
-                ClientProvider local = client.getLocalAuthProviderResolver()
-                    .findExisting(caps);
-                if (local != null) connected = local.getName();
+                fingerprint = caps.getLocalAuthPublicKeyFingerprint();
             }
         }
-        panel = new ManagerPanel(
-            client.getProviderRegistry()
-                .listProviders(),
-            client.getAccountManager()
-                .listAccounts(),
-            connected,
-            providerName,
-            accountId);
+        panel = ManagerPanel.load(client.getAccountStore(), fingerprint, providerName, accountId);
         selection = panel.selection;
         panel.resize(width, height);
     }
@@ -196,11 +186,6 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
         @Override
         protected void action(AccountActionIcon icon, int x, int y, int color) {
             LegacyActionIcons.draw(icon, mc, x, y, color);
-        }
-
-        @Override
-        protected int accent() {
-            return PopupFrame.accent();
         }
 
         @Override
@@ -403,7 +388,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
             selection.provider,
             selection.account,
             () -> reopen(id));
-        editor.offer(image);
+        if (!editor.offer(image)) drawing.message(TextureEditor.dropError());
     }
 
     private void reopen(long id) {
@@ -473,8 +458,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
                 panel.account(),
                 task -> mc.func_152344_a(task),
                 id -> current.getAsBoolean() ? manager.getAccount(id) : null,
-                id -> manager.removeAccount(id)
-                    .thenRun(() -> ServerBindingPersistence.clearMissingAccountBindings(manager)),
+                manager::removeAccount,
                 () -> mc.displayGuiScreen(StandaloneAccountManagerScreen.this),
                 () -> reopen(-1));
         }

@@ -127,7 +127,7 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
             int x = field.x, y = field.y, right = x + field.width, bottom = y + CONTROL_HEIGHT;
             Editor editor = (Editor)field;
             graphics.fill(x, y, right, bottom, editor.contains(mouseX, mouseY) ? FIELD_HOVER : FIELD);
-            graphics.fill(x, bottom - 1, right, bottom, accent());
+            graphics.fill(x, bottom - 1, right, bottom, ACCENT);
             if (editor.eye != null) editor.eye.render(graphics, mouseX, mouseY, partial);
             EditBox box = editor.box;
             if (box.getValue().isEmpty()) {

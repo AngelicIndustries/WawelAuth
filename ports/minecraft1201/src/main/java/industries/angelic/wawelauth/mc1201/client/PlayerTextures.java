@@ -36,6 +36,7 @@ import net.minecraft.resources.ResourceLocation;
 
 public final class PlayerTextures {
     public interface SkinProcessor {
+        java.io.File wawelauth$cacheFile();
         NativeImage wawelauth$prepare(NativeImage image);
     }
 

@@ -6,7 +6,6 @@ import java.util.function.LongConsumer;
 
 import net.minecraft.client.Minecraft;
 
-import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
 
@@ -37,8 +36,7 @@ final class StandaloneCredentials extends LegacyFormScreen {
                     task -> game.func_152344_a(task),
                     current,
                     (password, next, code) -> manager.changePassword(id, password, next, code),
-                    (password, code) -> manager.deleteWawelAuthAccount(id, password, code)
-                        .thenRun(() -> ServerBindingPersistence.clearMissingAccountBindings(manager)),
+                    (password, code) -> manager.deleteWawelAuthAccount(id, password, code),
                     factors,
                     back,
                     () -> reopen.accept(-1))));

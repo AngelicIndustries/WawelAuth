@@ -21,7 +21,6 @@ public abstract class PopupView extends PopupPalette {
 
         void text(String label, int x, int y, int width, int color, boolean centered);
 
-        int accent();
     }
 
     public enum Style {
@@ -59,7 +58,7 @@ public abstract class PopupView extends PopupPalette {
             if (style == Style.CHECKED || style == Style.UNCHECKED) {
                 boolean checked = style == Style.CHECKED;
                 canvas.fill(x, y, x + width, y + height, checked ? 0x78000000 : hover ? 0xE0000000 : 0x30000000);
-                if (checked) canvas.fill(x + width - 3, y, x + width, y + height, canvas.accent());
+                if (checked) canvas.fill(x + width - 3, y, x + width, y + height, ACCENT);
                 canvas.fill(x + 4, y + 3, x + 13, y + 12, TEXT_PRIMARY);
                 canvas.fill(x + 5, y + 4, x + 12, y + 11, 0xFF1A1A1A);
                 if (checked) canvas.fill(x + 6, y + 5, x + 11, y + 10, TEXT_PRIMARY);
@@ -76,7 +75,7 @@ public abstract class PopupView extends PopupPalette {
             }
             canvas.fill(x, y, x + width, y + height, fill);
             if (style == Style.SELECTED_TAB) {
-                canvas.fill(x, y + height - 1, x + width, y + height, canvas.accent());
+                canvas.fill(x, y + height - 1, x + width, y + height, ACCENT);
                 text = THEME_LIGHTER;
             }
             canvas.text(label, x + 4, y + (height - 8) / 2, width - 8, text, true);

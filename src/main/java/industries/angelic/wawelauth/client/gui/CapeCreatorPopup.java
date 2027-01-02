@@ -17,7 +17,7 @@ public final class CapeCreatorPopup extends PreviewPopup {
     private final Runnable pick, back;
     private boolean dragging, busy, canExport, hasBackground;
     private CapeUploadInfo upload;
-    private Control apng, gif, clear;
+    private Control apng, gif, clear, artwork;
 
     public CapeCreatorPopup(CapeEditor editor, Surface surface, Runnable pick, Runnable back) {
         super(KEY + "title", surface);
@@ -60,7 +60,8 @@ public final class CapeCreatorPopup extends PreviewPopup {
         canExport = editor.canExport();
         upload = editor.uploadInfo;
         Style choose = busy ? Style.DISABLED : Style.NORMAL;
-        add(new Control(left + 62, top, 52, 16, tr(KEY + "choose"), choose, editor::chooseImage));
+        artwork = new Control(left + 62, top, 52, 16, tr(KEY + "choose"), choose, editor::chooseImage);
+        add(artwork);
         add(new Control(left + 62, top + STEP, 52, 16, tr(KEY + "choose"), choose, editor::chooseBackground));
         add(new Control(left + 62, top + 47, 30, 14, tr(KEY + "color"), Style.NORMAL, pick) {
 
@@ -186,6 +187,7 @@ public final class CapeCreatorPopup extends PreviewPopup {
 
     @Override
     public String tooltip(int x, int y) {
+        if (artwork.contains(x, y)) return tr("wawelauth.gui.drop.image_hint");
         if (clear != null && clear.contains(x, y)) return tr(KEY + "clear_background");
         if (apng.contains(x, y)) return tr(KEY + "format_apng");
         if (gif.contains(x, y)) return tr(KEY + "format_gif");

@@ -41,7 +41,6 @@ public final class WorldRowIcons {
     private static final int OFFSET_X = 219;
     /** Centered in the row's 32 pixels, as Cherished Worlds' star is. */
     private static final int OFFSET_Y = 10;
-    private static final int OUTLINE_COLOR = 0xFFFFFFFF;
     private static final long ACCOUNT_CACHE_MS = 2_000L;
 
     private static final Map<String, Cached> ACCOUNTS = new HashMap<>();
@@ -168,19 +167,7 @@ public final class WorldRowIcons {
         }
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
         WawelFaceRendererClient.drawFace(skin, x, y, size, size, alpha);
-        if (dropping) {
-            Gui.drawRect(x, y, x + size, y + size, 0x55FF0000);
-        }
-        if (hovered) {
-            int left = x - 1;
-            int top = y - 1;
-            int right = x + size + 1;
-            int bottom = y + size + 1;
-            Gui.drawRect(left, top, right, top + 1, OUTLINE_COLOR);
-            Gui.drawRect(left, bottom - 1, right, bottom, OUTLINE_COLOR);
-            Gui.drawRect(left, top + 1, left + 1, bottom - 1, OUTLINE_COLOR);
-            Gui.drawRect(right - 1, top + 1, right, bottom - 1, OUTLINE_COLOR);
-        }
+        if (hovered) WorldFace.highlight(Gui::drawRect, x, y, size, dropping);
     }
 
     private static final class Cached {

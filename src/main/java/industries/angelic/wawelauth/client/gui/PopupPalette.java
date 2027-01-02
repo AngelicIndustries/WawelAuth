@@ -10,6 +10,7 @@ public abstract class PopupPalette {
     public static final int SURFACE = 0xFF222426;
     public static final int BORDER = 0xFF666A6D;
 
+    public static final int ACCENT = 0xFF94E4D3;
     public static final int WARNING = 0xFFFF8C30;
     public static final int DANGER = 0xFFFF5555;
     public static final int THEME_LIGHTER = 0xFFCCFDEE;

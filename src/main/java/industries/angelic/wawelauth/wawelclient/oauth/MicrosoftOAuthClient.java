@@ -34,6 +34,7 @@ import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import industries.angelic.wawelauth.wawelclient.http.ProviderProxySupport;
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
+import industries.angelic.wawelauth.wawelcore.util.BundledAssets;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
@@ -186,14 +187,7 @@ public class MicrosoftOAuthClient {
                     boolean hasError = errorRef.get() != null && !errorRef.get()
                         .isEmpty();
                     boolean stateMatches = expectedState != null && expectedState.equals(stateRef.get());
-                    String response = buildCallbackPageHtml(
-                        hasCode,
-                        hasError,
-                        stateMatches,
-                        errorRef.get(),
-                        errorDescriptionRef.get(),
-                        codeRef.get(),
-                        stateRef.get());
+                    String response = buildCallbackPageHtml(hasCode, hasError, stateMatches);
                     byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders()
                         .set("Content-Type", "text/html; charset=utf-8");
@@ -399,16 +393,7 @@ public class MicrosoftOAuthClient {
         }
     }
 
-    /**
-     * Mirrors Catalogue-Vintage behavior:
-     * 1) java.awt.Desktop
-     * 2) lwjgl3ify Desktop redirect
-     * 3) org.lwjglx.Sys.openURL
-     * 4) org.lwjgl.Sys.openURL
-     */
-
-    private static String buildCallbackPageHtml(boolean hasCode, boolean hasError, boolean stateMatches, String error,
-        String errorDescription, String code, String state) {
+    private static String buildCallbackPageHtml(boolean hasCode, boolean hasError, boolean stateMatches) {
         String title;
         String badgeClass;
         String message;
@@ -578,15 +563,9 @@ public class MicrosoftOAuthClient {
     }
 
     private static String loadCallbackLogoDataUrl() {
-        try (InputStream in = MicrosoftOAuthClient.class
-            .getResourceAsStream("/assets/wawelauth/Logo_Dragon_Outline.png")) {
-            if (in == null) {
-                return null;
-            }
-            byte[] bytes = OAuthHttpSupport.readBytes(in);
-            if (bytes.length == 0) {
-                return null;
-            }
+        try {
+            byte[] bytes = BundledAssets.read(BundledAssets.LOGO);
+            if (bytes == null || bytes.length == 0) return null;
             return "data:image/png;base64," + Base64.getEncoder()
                 .encodeToString(bytes);
         } catch (IOException e) {

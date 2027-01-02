@@ -119,5 +119,4 @@ abstract class SharedPopupScreen extends PopupScreen implements PopupView.Canvas
         graphics.pose().popPose();
     }
 
-    @Override public int accent() { return 0xFF94E4D3; }
 }

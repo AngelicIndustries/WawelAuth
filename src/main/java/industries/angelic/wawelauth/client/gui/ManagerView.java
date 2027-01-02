@@ -20,8 +20,6 @@ public abstract class ManagerView extends PopupPalette implements PreviewButton.
 
     protected abstract void action(AccountActionIcon icon, int x, int y, int color);
 
-    protected abstract int accent();
-
     protected abstract AccountStatus status(ClientAccount account);
 
     protected abstract void face(ClientAccount account, int x, int y, int size);
@@ -116,7 +114,8 @@ public abstract class ManagerView extends PopupPalette implements PreviewButton.
         int id = item.id, x = item.x, y = item.y, w = item.width, h = item.height;
         boolean over = item.enabled && hover;
         String title = item.title;
-        if (over) tooltip = title;
+        if (over) tooltip = id == SET_SKIN || id == SET_CAPE ? title + "\n\u00a77" + tr("wawelauth.gui.drop.image_hint")
+            : title;
         if (id == UUID) {
             String uuid = measure(title) * .8f <= w ? title : title.substring(0, 8) + "..." + title.substring(24);
             text(uuid, x, y + 1, .8f, over ? THEME_LIGHTER : TEXT_SECONDARY);
@@ -168,7 +167,7 @@ public abstract class ManagerView extends PopupPalette implements PreviewButton.
         boolean account = id >= ACCOUNT;
         boolean selected = account ? panel.accountAt(id) == panel.account() : panel.providerAt(id) == panel.provider();
         fill(x, y, x + w, y + h, selected ? 0x78000000 : over ? 0xE0000000 : 0x30000000);
-        if (selected) fill(x + w - 3, y, x + w, y + h, accent());
+        if (selected) fill(x + w - 3, y, x + w, y + h, ACCENT);
         int color = selected || over ? THEME_LIGHTER : TEXT_SECONDARY;
         if (account) {
             ClientAccount row = panel.accountAt(id);

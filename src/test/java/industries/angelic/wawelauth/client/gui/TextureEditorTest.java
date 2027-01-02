@@ -139,10 +139,6 @@ public class TextureEditorTest {
 
             public void text(String s, int x, int y, int w, int color, boolean centered) {}
 
-            public int accent() {
-                return 0;
-            }
-
             public void fill(int x, int y, int right, int bottom, int color) {}
         };
         var editor = new CapeEditor(

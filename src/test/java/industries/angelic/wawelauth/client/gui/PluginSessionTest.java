@@ -16,9 +16,14 @@ public class PluginSessionTest {
         Assert.assertFalse(first.canManage());
         first.prompts.receive("LimboAuth >> Please, login using /login <password>, you have 3 attempts.", 1);
         Assert.assertTrue(first.hasForm());
+        Assert.assertEquals(java.util.Collections.singletonList(PluginPause.LOGIN), PluginPause.buttons(first));
         Assert.assertFalse(first.canManage());
         first.prompts.receive("LimboAuth >> Successfully logged in!", 2);
         Assert.assertTrue(first.canManage());
+        Assert.assertFalse(PluginPause.LOGIN.available(first));
+        Assert.assertEquals(
+            java.util.Arrays.asList(PluginPause.LIMBO_FACTOR, PluginPause.LIMBO_LOGOUT),
+            PluginPause.buttons(first));
         Assert.assertFalse(first.hasForm());
         var next = new PluginSession(3, Assistance.AUTO, first.hasLimboTools());
         Assert.assertTrue(next.canManage());

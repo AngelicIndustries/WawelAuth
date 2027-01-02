@@ -142,7 +142,7 @@ public final class CapeColorPopup extends PopupView {
         canvas.text(title, left + 7, top + 10, 88, THEME_LIGHTER, false);
         canvas.text("Hex", left + 7, top + 30, 24, TEXT_SECONDARY, false);
         canvas.fill(left + 31, top + 27, left + 133, top + 41, FIELD);
-        canvas.fill(left + 31, top + 40, left + 133, top + 41, valid ? canvas.accent() : DANGER);
+        canvas.fill(left + 31, top + 40, left + 133, top + 41, valid ? ACCENT : DANGER);
         canvas.fill(left + 139, top + 27, left + 169, top + 41, 0xFF000000 | color.rgb);
         for (int row = 0; row < 3; row++) drawSlider((Surface) canvas, row);
     }

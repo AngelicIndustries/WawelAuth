@@ -20,10 +20,8 @@ import net.minecraftforge.client.event.GuiScreenEvent;
 import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
-import industries.angelic.wawelauth.client.auth.LoginPlugin;
 import industries.angelic.wawelauth.client.auth.PluginAction;
 import industries.angelic.wawelauth.client.auth.PluginPrompts;
-import industries.angelic.wawelauth.client.gui.PluginToolsPopup.Tool;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 
 /** Keep the hint on the play handler so a reconnect cannot reuse a pending form. */
@@ -94,45 +92,19 @@ public final class PluginLoginControls {
         return style.getChatClickEvent() != null || style.getChatHoverEvent() != null;
     }
 
-    private enum Control {
-
-        LOGIN(AccountActionIcon.LOGIN),
-        AUTHME_LOGOUT(AccountActionIcon.REMOVE),
-        LIMBO_FACTOR(AccountActionIcon.FINGERPRINT),
-        LIMBO_LOGOUT(AccountActionIcon.REMOVE);
-
-        final AccountActionIcon icon;
-
-        Control(AccountActionIcon icon) {
-            this.icon = icon;
-        }
-
-        String label(Hints hints) {
-            return switch (this) {
-                case LOGIN -> hints.prompts.plugin().displayName;
-                case AUTHME_LOGOUT -> GuiText
-                    .tr("wawelauth.gui.plugin_login.logout_button", LoginPlugin.AUTHME.displayName);
-                case LIMBO_LOGOUT -> GuiText
-                    .tr("wawelauth.gui.plugin_login.logout_button", LoginPlugin.LIMBOAUTH.displayName);
-                case LIMBO_FACTOR -> GuiText.tr("wawelauth.gui.limbo.factor_title");
-            };
-        }
-    }
-
     private static final class OpenButton extends GuiButton {
 
-        private static final int SIZE = 20;
-        private static final int STRIDE = SIZE + 4;
+        private static final int SIZE = AccountActionIcon.PAUSE_SIZE;
         private final Hints hints;
-        private final Control control;
-        private final int tooltipX;
+        private final PluginPause control;
+        private final int count;
         private final String label;
 
-        OpenButton(Hints hints, Control control, int slot, int count) {
-            super(456988 + slot, 6 + STRIDE * slot, 6, SIZE, SIZE, "");
+        OpenButton(Hints hints, PluginPause control, int slot, int count) {
+            super(456988 + slot, AccountActionIcon.pauseLeft(slot), AccountActionIcon.PAUSE_TOP, SIZE, SIZE, "");
             this.hints = hints;
             this.control = control;
-            tooltipX = 6 + STRIDE * count;
+            this.count = count;
             label = control.label(hints);
         }
 
@@ -141,15 +113,16 @@ public final class PluginLoginControls {
             if (!visible) return;
             super.drawButton(mc, mouseX, mouseY);
             boolean hovered = func_146115_a();
-            int color = control.icon == AccountActionIcon.REMOVE ? (hovered ? PopupFrame.DANGER : 0xFFD84444)
-                : (hovered ? PopupFrame.TEXT_PRIMARY : PopupFrame.TEXT_BUTTON_IDLE);
-            int inset = (SIZE - AccountActionIcon.SIZE) / 2;
+            int color = control.icon.color(hovered);
+            int inset = AccountActionIcon.PAUSE_INSET;
             LegacyActionIcons.drawWithShadow(control.icon, mc, xPosition + inset, yPosition + inset, color);
             if (!hovered) return;
-            int y = yPosition + (SIZE - mc.fontRenderer.FONT_HEIGHT) / 2;
-            PopupFrame
-                .draw(tooltipX, y - 4, mc.fontRenderer.getStringWidth(label) + 10, mc.fontRenderer.FONT_HEIGHT + 8);
-            mc.fontRenderer.drawString(label, tooltipX + 5, y, PopupFrame.TEXT_PRIMARY);
+            PluginPause.tooltip(
+                net.minecraft.client.gui.Gui::drawRect,
+                count,
+                mc.fontRenderer.getStringWidth(label),
+                mc.fontRenderer.FONT_HEIGHT,
+                (x, y) -> mc.fontRenderer.drawString(label, x, y, PopupPalette.TEXT_PRIMARY));
         }
     }
 
@@ -221,17 +194,10 @@ public final class PluginLoginControls {
         if (!(event.gui instanceof GuiIngameMenu)) return;
         Minecraft mc = Minecraft.getMinecraft();
         Hints hints = current(mc);
-        boolean signIn = enabled(hints);
-        boolean limbo = hints != null && hints.canManage();
-        int slot = signIn ? 1 : 0;
-        int count = slot + (limbo ? 2 : 0);
-        if (signIn) {
-            Control control = hints.prompts.canLogOut() ? Control.AUTHME_LOGOUT : Control.LOGIN;
-            event.buttonList.add(new OpenButton(hints, control, 0, count));
-        }
-        if (limbo) {
-            event.buttonList.add(new OpenButton(hints, Control.LIMBO_FACTOR, slot, count));
-            event.buttonList.add(new OpenButton(hints, Control.LIMBO_LOGOUT, slot + 1, count));
+        if (hints == null) return;
+        var buttons = PluginPause.buttons(hints);
+        for (int slot = 0; slot < buttons.size(); slot++) {
+            event.buttonList.add(new OpenButton(hints, buttons.get(slot), slot, buttons.size()));
         }
     }
 
@@ -242,20 +208,10 @@ public final class PluginLoginControls {
         Minecraft mc = Minecraft.getMinecraft();
         Hints hints = current(mc);
         if (mc.currentScreen != event.gui || hints != button.hints) return;
-        switch (button.control) {
-            case LIMBO_FACTOR:
-            case LIMBO_LOGOUT:
-                if (hints.canManage()) mc.displayGuiScreen(
-                    new PluginToolsScreen(
-                        hints,
-                        button.control == Control.LIMBO_LOGOUT ? Tool.LIMBO_LOGOUT : Tool.FACTOR));
-                return;
-            case AUTHME_LOGOUT:
-                if (hints.prompts.canLogOut()) mc.displayGuiScreen(new PluginToolsScreen(hints, Tool.AUTHME_LOGOUT));
-                return;
-            case LOGIN:
-                if (!enabled(hints) || hints.prompts.canLogOut()) return;
-                break;
+        if (!button.control.available(hints)) return;
+        if (button.control.tool != null) {
+            mc.displayGuiScreen(new PluginToolsScreen(hints, button.control.tool));
+            return;
         }
         hints.prompts.take(Minecraft.getSystemTime());
         PluginAction action = hints.prompts.suggestion();

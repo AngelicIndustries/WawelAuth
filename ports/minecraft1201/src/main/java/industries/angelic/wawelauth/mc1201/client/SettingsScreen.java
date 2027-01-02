@@ -101,7 +101,7 @@ final class SettingsScreen extends AccountPopup {
                 @Override protected void renderBackground(GuiGraphics g) {
                     g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), FIELD);
                     g.fill(getX(), getY() + getHeight() - 1, getX() + getWidth(), getY() + getHeight(),
-                        isFocused() ? 0xFF94E4D3 : FIELD_EDGE);
+                        isFocused() ? ACCENT : FIELD_EDGE);
                 }
             });
             lines.setValue(value);

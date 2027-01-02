@@ -69,6 +69,8 @@ class PluginWindow:
 
     def pause(self, slot):
         self.ui.x("key", "Escape")
+        self.ui.x("mousemove", "--window", self.ui.window, str(32 + 48 * slot), "32")
+        self.ui.shot(f"plugin-pause-{slot}")
         self.ui.click(32 + 48 * slot, 32)
         self.popup()
 

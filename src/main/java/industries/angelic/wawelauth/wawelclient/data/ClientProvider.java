@@ -335,6 +335,10 @@ public class ClientProvider {
         this.createdAt = createdAt;
     }
 
+    public boolean isManagedLocal() {
+        return getType() == ProviderType.CUSTOM && !manualEntry;
+    }
+
     public boolean isManualEntry() {
         return manualEntry;
     }

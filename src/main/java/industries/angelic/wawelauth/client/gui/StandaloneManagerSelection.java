@@ -11,7 +11,6 @@ import java.util.function.Function;
 
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 
 /** A snapshot of the two sidebars. A name alone cannot identify an account across providers. */
 final class StandaloneManagerSelection {
@@ -38,13 +37,13 @@ final class StandaloneManagerSelection {
         providers.sort(
             Comparator.comparingInt(
                 (ClientProvider p) -> p.getName()
-                    .equals(connected) ? 0 : local(p) ? 2 : 1)
+                    .equals(connected) ? 0 : p.isManagedLocal() ? 2 : 1)
                 .thenComparing(p -> label.apply(p.getName()), String.CASE_INSENSITIVE_ORDER));
         firstLocal = providers.size();
         ClientProvider initial = null;
         for (int i = 0; i < providers.size(); i++) {
             ClientProvider row = providers.get(i);
-            if (local(row) && !row.getName()
+            if (row.isManagedLocal() && !row.getName()
                 .equals(connected)) firstLocal = Math.min(firstLocal, i);
             if (row.getName()
                 .equals(requested)
@@ -65,10 +64,6 @@ final class StandaloneManagerSelection {
 
     static String name(ClientAccount row) {
         return row.getProfileName() == null ? "?" : row.getProfileName();
-    }
-
-    static boolean local(ClientProvider provider) {
-        return provider.getType() == ProviderType.CUSTOM && !provider.isManualEntry();
     }
 
     void select(ClientProvider row) {

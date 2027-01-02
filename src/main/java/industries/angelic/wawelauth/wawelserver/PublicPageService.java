@@ -1,9 +1,7 @@
 package industries.angelic.wawelauth.wawelserver;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +22,7 @@ import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
+import industries.angelic.wawelauth.wawelcore.util.BundledAssets;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelnet.BinaryResponse;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
@@ -82,7 +81,7 @@ public final class PublicPageService {
         MANAGED_TEMPLATE_RESOURCES = Collections.unmodifiableList(templates);
 
         Map<String, String> staticFiles = new LinkedHashMap<>();
-        staticFiles.put("/assets/wawelauth/Logo_Dragon_Outline.png", "logo-dragon-outline.png");
+        staticFiles.put(BundledAssets.LOGO, "logo-dragon-outline.png");
         staticFiles.put("/assets/wawelauth/web/admin/pack-fallback.png", "pack-fallback.png");
         staticFiles.put(
             "/assets/wawelauth/web/admin/fonts/nerd-fonts/SymbolsNerdFont-Subset.woff2",
@@ -732,20 +731,8 @@ public final class PublicPageService {
     }
 
     private static byte[] loadClasspathBytes(String path) {
-        InputStream in = PublicPageService.class.getResourceAsStream(path);
-        if (in == null && path.equals("/assets/wawelauth/Logo_Dragon_Outline.png")) {
-            in = PublicPageService.class.getResourceAsStream(path.toLowerCase(Locale.ROOT));
-        }
-        if (in == null) {
-            return null;
-        }
-        try (InputStream is = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            int read;
-            while ((read = is.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-            }
-            return out.toByteArray();
+        try {
+            return BundledAssets.read(path);
         } catch (IOException e) {
             WawelCore.LOG.warn("Failed to read bundled public-page resource {}: {}", path, e.getMessage());
             return null;

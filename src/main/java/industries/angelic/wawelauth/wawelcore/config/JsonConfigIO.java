@@ -22,12 +22,9 @@ import industries.angelic.wawelauth.wawelcore.WawelCore;
 /**
  * Loads and saves JSON config files using GSON (bundled with Minecraft).
  * <p>
- * On load: if the file exists, deserializes it over a fresh default instance,
- * so missing fields keep their defaults. If the file doesn't exist or is
- * malformed, creates one with all defaults and returns that.
- * <p>
- * On save: serializes with pretty printing so users can hand-edit the file.
- * All IO uses UTF-8 encoding explicitly.
+ * Loading creates missing files and writes back defaults for missing fields.
+ * A syntax error aborts loading and leaves the file untouched.
+ * Files use pretty-printed UTF-8 JSON.
  */
 public class JsonConfigIO {
 

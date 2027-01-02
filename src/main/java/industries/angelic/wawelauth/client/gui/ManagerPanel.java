@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import industries.angelic.wawelauth.wawelclient.AccountStore;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.LocalAuthProviderResolver;
+import industries.angelic.wawelauth.wawelclient.LocalProviderReferences;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
@@ -75,8 +77,14 @@ public final class ManagerPanel {
     public final Scrollbar providersBar = new Scrollbar();
     public final Scrollbar accountsBar = new Scrollbar();
 
-    public ManagerPanel(List<ClientProvider> providers, List<ClientAccount> accounts, String connected,
-        String requested, long id) {
+    public static ManagerPanel load(AccountStore store, String connectedFingerprint, String provider, long accountId) {
+        List<ClientProvider> providers = store.registry.listProviders();
+        String connected = LocalProviderReferences.connectedProvider(providers, connectedFingerprint);
+        return new ManagerPanel(providers, store.manager.listAccounts(), connected, provider, accountId);
+    }
+
+    ManagerPanel(List<ClientProvider> providers, List<ClientAccount> accounts, String connected, String requested,
+        long id) {
         selection = new StandaloneManagerSelection(
             providers,
             accounts,
@@ -358,7 +366,7 @@ public final class ManagerPanel {
         int x = detailsX;
         y = bottom - ACTION;
         int step = Math.min(20, (right - detailsX - 52 - ACTION) / 6);
-        if (StandaloneManagerSelection.local(provider()) && LocalAuthProviderResolver.isLocalAuthProvider(provider())) {
+        if (provider().isManagedLocal() && LocalAuthProviderResolver.isLocalAuthProvider(provider())) {
             out.add(new Control(TRUST, x, y, "wawelauth.gui.local_auth.trust_refresh", AccountActionIcon.TRUST));
             x += step;
             out.add(new Control(FINGERPRINT, x, y, COMMON + "fingerprint", AccountActionIcon.FINGERPRINT));

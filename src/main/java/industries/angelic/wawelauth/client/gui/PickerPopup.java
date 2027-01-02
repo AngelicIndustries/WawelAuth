@@ -270,8 +270,8 @@ public final class PickerPopup extends PopupView {
             boolean focus = keyboard && focused < 0 && list.focus() == index;
             boolean active = selected || hover || focus;
             c.fill(x, start, x + width, start + ROW, selected ? 0x78000000 : active ? 0xE0000000 : 0x30000000);
-            if (selected) c.fill(x + width - 3, start, x + width, start + ROW, c.accent());
-            if (focus) c.fill(x, start + ROW - 1, x + width, start + ROW, c.accent());
+            if (selected) c.fill(x + width - 3, start, x + width, start + ROW, ACCENT);
+            if (focus) c.fill(x, start + ROW - 1, x + width, start + ROW, ACCENT);
             int color = active ? THEME_LIGHTER : TEXT_SECONDARY;
             int top = start + 4;
             if (index == 0 && worldFallback != null) {

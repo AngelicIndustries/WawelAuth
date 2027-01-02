@@ -82,7 +82,8 @@ public abstract class MixinGuiMultiplayer extends GuiScreen implements IServerTo
         WawelClient client = WawelClient.instance();
         if (client != null) {
             ServerBindingPersistence.clearRetargetedServerBindings(client);
-            ServerBindingPersistence.clearMissingAccountBindings(client.getAccountManager());
+            client.getAccountStore()
+                .refreshBindings();
         }
     }
 

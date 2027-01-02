@@ -89,7 +89,7 @@ public final class TexturePopup extends PreviewPopup {
                 public void draw(Canvas c, boolean hover) {
                     hover &= item.enabled;
                     if (item.style == TextureEditor.Style.ZONE) {
-                        int accent = item.enabled ? c.accent() : FIELD_EDGE;
+                        int accent = item.enabled ? ACCENT : FIELD_EDGE;
                         c.fill(x, y, x + width, y + height, (accent & 0xffffff) | (hover ? 0x66000000 : 0x22000000));
                         c.fill(x, y + height - 1, x + width, y + height, accent);
                         c.text(
@@ -104,7 +104,7 @@ public final class TexturePopup extends PreviewPopup {
                         boolean selected = draft.slim == (item.id == SLIM);
                         String path = "textures/player_model_" + (item.id == SLIM ? "slim" : "wide") + ".png";
                         surface.icon(path, x + 6, y - 1, 12, 24, selected || hover ? TEXT_PRIMARY : 0xFF686868);
-                        if (selected) c.fill(x, y + height - 1, x + width, y + height, c.accent());
+                        if (selected) c.fill(x, y + height - 1, x + width, y + height, ACCENT);
                     } else super.draw(c, hover);
                 }
             });

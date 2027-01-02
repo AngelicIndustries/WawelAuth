@@ -70,7 +70,7 @@ public final class ClientAccounts {
                 if (settings.debug()) logger.info("DEBUG: {}", message);
             });
             ClientPlatform.configure(settings::restrictions);
-            var opened = AccountStore.open(directory, settings.edit(), ignored -> {});
+            var opened = AccountStore.open(directory, settings.edit(), ServerBinding::prune);
             Runtime.getRuntime().addShutdownHook(new Thread(opened::close, "WawelAuth-CloseAccounts"));
             store = opened;
         } catch (RuntimeException | LinkageError failure) {

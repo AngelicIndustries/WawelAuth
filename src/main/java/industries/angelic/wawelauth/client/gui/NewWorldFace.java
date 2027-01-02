@@ -23,16 +23,13 @@ import industries.angelic.wawelauth.wawelclient.WorldAccountResolver.Pick;
 @SideOnly(Side.CLIENT)
 public final class NewWorldFace {
 
-    private static final int SIZE = 16;
-    /** As far right of the name field as Cherished Worlds' star is left of it. */
-    private static final int OFFSET_X = 107;
-    /** Centered on the name field, which is 20 high at y 60. */
-    private static final int Y = 62;
+    private static final int SIZE = WorldFace.SIZE;
+    private static final int Y = WorldFace.top(60, 20);
 
     private NewWorldFace() {}
 
     private static int left(int screenWidth) {
-        return screenWidth / 2 + OFFSET_X;
+        return WorldFace.left(screenWidth / 2 + 100);
     }
 
     public static boolean isOver(int screenWidth, int mouseX, int mouseY) {

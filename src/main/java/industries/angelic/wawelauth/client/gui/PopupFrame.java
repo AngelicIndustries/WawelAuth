@@ -1,10 +1,7 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.function.IntSupplier;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
-import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.util.ResourceLocation;
@@ -13,27 +10,6 @@ import org.lwjgl.opengl.GL11;
 
 /** Shared by account screens and in-game prompts. Coordinates are in scaled GUI pixels. */
 final class PopupFrame extends PopupPalette {
-
-    enum ButtonStyle {
-
-        NORMAL(BUTTON_IDLE, BUTTON_HOVER, TEXT_BUTTON_IDLE, TEXT_PRIMARY),
-        PRIMARY(SELECTED, SELECTED_HOVER, 0xFFE4F7F2, TEXT_PRIMARY),
-        DANGER(BUTTON_IDLE, BUTTON_HOVER, 0xFFFF8989, 0xFFFFA6A6);
-
-        final int background;
-        final int hoverBackground;
-        final int label;
-        final int hoverLabel;
-
-        ButtonStyle(int background, int hoverBackground, int label, int hoverLabel) {
-            this.background = background;
-            this.hoverBackground = hoverBackground;
-            this.label = label;
-            this.hoverLabel = hoverLabel;
-        }
-    }
-
-    private static IntSupplier accent = () -> 0xFF94E4D3;
 
     private PopupFrame() {}
 
@@ -82,10 +58,6 @@ final class PopupFrame extends PopupPalette {
         GL11.glPopAttrib();
     }
 
-    static void setAccent(IntSupplier source) {
-        accent = source;
-    }
-
     static void beginScissor(Minecraft mc, int x, int y, int width, int height) {
         int scale = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
         GL11.glPushAttrib(GL11.GL_SCISSOR_BIT);
@@ -95,52 +67,6 @@ final class PopupFrame extends PopupPalette {
 
     static void endScissor() {
         GL11.glPopAttrib();
-    }
-
-    static int accent() {
-        int color = accent.getAsInt();
-        return (color & 0xFF000000) == 0 ? color | 0xFF000000 : color;
-    }
-
-    static final class Button extends GuiButton {
-
-        private final ButtonStyle style;
-        boolean selected;
-        float textScale = 1;
-
-        Button(int id, int x, int y, int width, String label, ButtonStyle style) {
-            this(id, x, y, width, CONTROL_HEIGHT, label, style);
-        }
-
-        Button(int id, int x, int y, int width, int height, String label, ButtonStyle style) {
-            super(id, x, y, width, height, label);
-            this.style = style;
-        }
-
-        @Override
-        public void drawButton(Minecraft mc, int mouseX, int mouseY) {
-            if (!visible) return;
-            field_146123_n = mousePressed(mc, mouseX, mouseY);
-            int fill = field_146123_n ? style.hoverBackground : style.background;
-            int text = field_146123_n ? style.hoverLabel : style.label;
-            if (!enabled) {
-                fill = BUTTON_DISABLED;
-                text = TEXT_DISABLED;
-            } else if (selected) {
-                fill = field_146123_n ? SELECTED_HOVER : SELECTED;
-                text = THEME_LIGHTER;
-            }
-            drawRect(xPosition, yPosition, xPosition + width, yPosition + height, fill);
-            if (selected && enabled)
-                drawRect(xPosition, yPosition + height - 1, xPosition + width, yPosition + height, accent());
-            String label = GuiText.ellipsizeToPixelWidth(displayString, (int) ((width - 8) / textScale));
-            PopupFrame.text(
-                label,
-                xPosition + (int) ((width - mc.fontRenderer.getStringWidth(label) * textScale) / 2),
-                yPosition + (int) ((height - 8 * textScale) / 2),
-                textScale,
-                text);
-        }
     }
 
     static void draw(int x, int y, int width, int height) {

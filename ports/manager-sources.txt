@@ -22,6 +22,7 @@ client/gui/StatusColors.java
 client/gui/ServerTooltipText.java
 client/gui/ServerBadge.java
 client/gui/AccountActionIcon.java
+client/gui/WorldFace.java
 client/gui/AccountToast.java
 client/gui/ProviderDisplayName.java
 client/gui/PopupPalette.java
@@ -43,6 +44,7 @@ client/gui/StandalonePickerLayout.java
 client/gui/PickerPopup.java
 client/gui/LanAccessPopup.java
 client/gui/ManageLanPopup.java
+client/gui/PluginPause.java
 client/gui/PluginSession.java
 client/picker/ServerLoginBinding.java
 client/picker/AcceptedAccounts.java

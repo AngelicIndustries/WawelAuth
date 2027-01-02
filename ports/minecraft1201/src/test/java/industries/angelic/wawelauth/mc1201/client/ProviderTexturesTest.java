@@ -20,6 +20,26 @@ import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import org.junit.Test;
 
 public class ProviderTexturesTest {
+    @Test public void exportUsesOriginalCachedImageAndChecksItAtSaveTime() throws Exception {
+        var path = java.nio.file.Files.createTempFile("wa-cache", ".png");
+        try {
+            var image = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
+            javax.imageio.ImageIO.write(image, "PNG", path.toFile());
+            byte[] original = java.nio.file.Files.readAllBytes(path);
+            for (Type type : List.of(Type.SKIN, Type.CAPE)) {
+                var source = ManagerPreview.cachedSource(path.toFile(), type);
+                assertArrayEquals(original, source.read());
+            }
+            var source = ManagerPreview.cachedSource(path.toFile(), Type.SKIN);
+            java.nio.file.Files.writeString(path, "invalid");
+            assertThrows(java.io.IOException.class, source::read);
+        } finally {
+            java.nio.file.Files.deleteIfExists(path);
+        }
+        assertNull(ManagerPreview.cachedSource(path.toFile(), Type.SKIN));
+        assertNull(ManagerPreview.cachedSource(null, Type.SKIN));
+    }
+
     private static final UUID ID = UUID.randomUUID();
     private static final String ROOT = "https://accounts.example.org/api";
     private static final String SKIN = "https://textures.example.org/skin.png";

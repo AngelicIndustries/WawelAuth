@@ -92,7 +92,7 @@ tasks.register('checkMixinSelectors') {
 tasks.check { dependsOn 'checkMixinSelectors' }
 
 ext.remappedDistribution = tasks.named('remapJar')
-apply from: '../minecraft1201/curseforge.gradle'
+apply from: '../minecraft1201/distributions.gradle'
 tasks.curseForgeJar {
     manifest.from({ zipTree(packaged.get().asFile).matching { include 'META-INF/MANIFEST.MF' }.singleFile })
     filesMatching('fabric.mod.json') {

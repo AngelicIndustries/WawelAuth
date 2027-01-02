@@ -221,6 +221,10 @@ public final class TextureEditor {
         buttons.add(new Control(id, x, y, w, PopupPalette.CONTROL_HEIGHT, key, style, enabled && !busy()));
     }
 
+    public static String dropError() {
+        return ClientPlatform.tr("wawelauth.gui.drop.image_error");
+    }
+
     public boolean offer(File image) {
         if (image == null || type != null || dropped != null || !image.isFile() || !image.canRead()) return false;
         String name = image.getName()

@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import industries.angelic.wawelauth.client.gui.WorldFace;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.mc1201.ServerRuntime;
@@ -19,6 +20,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
@@ -26,6 +28,7 @@ import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.level.storage.LevelResource;
 
 /** A choice belongs to one save or one creation screen. Only the local connection adopts its identity. */
@@ -112,8 +115,24 @@ public final class WorldAccounts {
         var choice = ((Creation) screen).wawelauth$choice();
         choice.loaded = false;
         var label = Component.translatable("wawelauth.gui.new_world.title");
-        add.accept(new Button(screen.width - 25, 30, 20, 20, label,
+        add.accept(new Button(0, 0, WorldFace.SIZE, WorldFace.SIZE, label,
             b -> choice.open(screen, screen.getUiState().getName()), text -> text.get()) {
+            @Override public void render(GuiGraphics g, int mx, int my, float tick) {
+                // Tabs swap widgets without reinitializing the screen. Only follow the name, never the seed.
+                visible = false;
+                for (var child : screen.children()) {
+                    if (child instanceof EditBox field && field.visible
+                        && field.getMessage().getContents() instanceof TranslatableContents key
+                        && key.getKey().equals("selectWorld.enterName")) {
+                        setX(WorldFace.left(field.getX() + field.getWidth()));
+                        setY(WorldFace.top(field.getY(), field.getHeight()));
+                        visible = true;
+                        break;
+                    }
+                }
+                super.render(g, mx, my, tick);
+            }
+
             @Override public void renderWidget(GuiGraphics g, int mx, int my, float tick) {
                 choice.draw(screen, g, getX(), getY(), isHoveredOrFocused());
             }
@@ -136,14 +155,13 @@ public final class WorldAccounts {
         }
         if (displayed != null && displayed.row.id != AccountPicker.LAUNCHER) {
             var look = faces.look(displayed.row);
-            if (look != null) PlayerFaceRenderer.draw(g, look.skin, x + 2, y + 2, 16);
+            if (look != null) PlayerFaceRenderer.draw(g, look.skin, x, y, WorldFace.SIZE);
         } else {
-            PlayerFaceRenderer.draw(g, faces.launcherSkin(), x + 2, y + 2, 16);
+            PlayerFaceRenderer.draw(g, faces.launcherSkin(), x, y, WorldFace.SIZE);
         }
         if (hover) {
-            g.renderOutline(x, y, 20, 20, 0xFF94E4D3);
             boolean shift = Screen.hasShiftDown();
-            if (shift && displayed.canDrop(choice.directory() == null)) g.fill(x, y, x + 20, y + 20, 0x55FF0000);
+            WorldFace.highlight(g::fill, x, y, WorldFace.SIZE, shift && displayed.canDrop(choice.directory() == null));
             screen.setTooltipForNextRenderPass(displayed.tooltip(choice.directory() == null, shift).stream()
                 .map(line -> Component.literal(line).getVisualOrderText()).toList());
         }

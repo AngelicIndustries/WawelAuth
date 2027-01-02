@@ -38,7 +38,7 @@ sourceSets.main.java {
         'identity/ServerNames', 'identity/PlayerReview', 'identity/ScoreboardOwners',
         'ping/AccountActionMetadata', 'ping/ProviderAdvertisement', 'ping/ProviderStatus', 'ping/WawelPingPayload',
         'session/ProfileHints', 'session/SessionProfile', 'session/SessionVerifier',
-        'util/Base64Decoding', 'util/HexUtil', 'util/JsonUtil', 'util/ProviderEndpoint', 'util/StringUtil'
+        'util/Base64Decoding', 'util/BundledAssets', 'util/HexUtil', 'util/JsonUtil', 'util/ProviderEndpoint', 'util/StringUtil'
     ]) {
         include "${core}/${name}.java"
     }
@@ -94,21 +94,22 @@ tasks.processResources {
         into 'assets/wawelauth'
         rename { 'logo_dragon_outline.png' }
     }
-    // Keep a single translation source for shared screens. Preserve modern-only chat messages.
+    // All WA translations travel with the shared code. Modern-only additions live in the JSON sources.
     def languages = fileTree(new File(assets, 'lang')) { include '*.lang' }
+    def modern = file('../minecraft1201/src/main/resources/assets/wawelauth/lang')
     inputs.files(languages)
     doLast {
         languages.each { source ->
             def name = source.name.toLowerCase(Locale.ROOT).replace('.lang', '.json')
-            def target = new File(destinationDir, "assets/wawelauth/lang/$name")
-            def entries = target.exists() ? new groovy.json.JsonSlurper().parse(target) : [:]
+            def extra = new File(modern, name)
+            def entries = extra.isFile() ? new groovy.json.JsonSlurper().parse(extra) : [:]
             source.eachLine('UTF-8') { line ->
                 int at = line.indexOf('=')
-                if (at > 0 && (line.startsWith("wawelauth.key.") || line.startsWith("wawelauth.configgui.") ||
-                    line.startsWith("wawelauth.config.client") ||
-                    line =~ /^wawelauth\.gui\.(account_manager|account_toast|launcher_import|multiplayer|world_picker|world_row|new_world|lan|lan_providers|server_picker|server_tooltip|common|status|add_provider|login|register|credentials|factor|plugin_login|server_login|limbo|authme|local_auth|cape_creator|drop|file_picker)\./))
+                if (at > 0 && line.startsWith('wawelauth.') && !line.startsWith('wawelauth.config.launcherimport')) {
                     entries[line.substring(0, at)] = line.substring(at + 1)
+                }
             }
+            def target = new File(destinationDir, "assets/wawelauth/lang/$name")
             target.parentFile.mkdirs()
             target.setText(groovy.json.JsonOutput.toJson(entries), 'UTF-8')
         }

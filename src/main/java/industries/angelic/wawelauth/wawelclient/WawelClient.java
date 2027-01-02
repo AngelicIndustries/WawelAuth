@@ -16,16 +16,13 @@ import industries.angelic.wawelauth.client.fakeworld.PreviewEntityRenderContext;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilHttpClient;
-import industries.angelic.wawelauth.wawelclient.storage.ClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
-import industries.angelic.wawelauth.wawelclient.storage.sqlite.ClientDatabase;
 import industries.angelic.wawelauth.wawelcore.util.AddressDiagnostics;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 /**
- * Client module singleton. Owns the SQLite DB, provider registry, account manager,
- * and background token refresh. Start from ClientProxy.init(), stop on shutdown.
+ * Legacy game services backed by the shared account store.
  */
 public class WawelClient {
 
@@ -33,39 +30,23 @@ public class WawelClient {
     private static Thread shutdownHook;
 
     private final AccountStore store;
-    private final ClientDatabase database;
-    private final ClientProviderDAO providerDAO;
-    private final ClientAccountDAO accountDAO;
-    private final YggdrasilHttpClient httpClient;
-    private final ProviderRegistry providerRegistry;
-    private final LocalAuthProviderResolver localAuthProviderResolver;
-    private final AccountManager accountManager;
     private final SessionBridge sessionBridge;
     private final ConnectionProviderCache connectionProviderCache;
     private final WawelTextureResolver textureResolver;
     private final NameProfileResolver nameProfileResolver;
-    private final File dataDir;
 
     private WawelClient(File dataDir) {
         WawelAuth.LOG.info("Starting WawelAuth client module...");
-        this.dataDir = dataDir;
 
         store = new AccountStore(
             dataDir,
             industries.angelic.wawelauth.Config.getDataConfigDir(),
             ServerBindingPersistence::clearMissingAccountBindings);
-        database = store.database;
-        providerDAO = store.providers;
-        accountDAO = store.accounts;
-        httpClient = store.http;
-        providerRegistry = store.registry;
-        accountManager = store.manager;
-        localAuthProviderResolver = new LocalAuthProviderResolver(providerDAO);
-        accountManager.startBackgroundRefresh();
+        store.start();
 
         // Session bridge
-        sessionBridge = new SessionBridge(httpClient, providerDAO, accountDAO, accountManager);
-        ClientStartupExtensions.start(httpClient, providerDAO, accountDAO, accountManager, sessionBridge);
+        sessionBridge = new SessionBridge(store.http, store.providers, store.accounts, store.manager);
+        ClientStartupExtensions.start(store.http, store.providers, store.accounts, store.manager, sessionBridge);
 
         // Connection provider cache
         connectionProviderCache = new ConnectionProviderCache();
@@ -74,17 +55,12 @@ public class WawelClient {
         textureResolver = new WawelTextureResolver(sessionBridge);
         nameProfileResolver = new NameProfileResolver(this);
 
-        int prunedBindings = ServerBindingPersistence.clearMissingAccountBindings(accountManager);
-        if (prunedBindings > 0) {
-            WawelAuth.LOG.info("Cleared {} stale per-server account bindings on startup", prunedBindings);
-        }
-
-        warnAboutRefusedAddresses(providerDAO);
+        warnAboutRefusedAddresses(store.providers);
 
         WawelAuth.LOG.info(
             "WawelAuth client module started. {} accounts across {} providers.",
-            accountDAO.count(),
-            providerDAO.count());
+            store.accounts.count(),
+            store.providers.count());
     }
 
     public static synchronized void start(File dataDir) {
@@ -124,27 +100,18 @@ public class WawelClient {
 
     private void doStop() {
         WawelAuth.LOG.info("Stopping WawelAuth client module...");
-        ClientStartupExtensions.stop();
+        stopService("client extensions", ClientStartupExtensions::stop);
+        stopService("name resolver", nameProfileResolver::shutdown);
+        stopService("skin resolver", textureResolver::shutdown);
+        stopService("session bridge", sessionBridge::shutdown);
+        stopService("account store", store::close);
+    }
+
+    private static void stopService(String name, Runnable stop) {
         try {
-            accountManager.shutdown();
-        } catch (Exception e) {
-            WawelAuth.LOG.warn("Error shutting down account manager: {}", e.getMessage());
-        }
-        nameProfileResolver.shutdown();
-        try {
-            textureResolver.shutdown();
-        } catch (Exception e) {
-            WawelAuth.LOG.warn("Error shutting down skin resolver: {}", e.getMessage());
-        }
-        try {
-            sessionBridge.shutdown();
-        } catch (Exception e) {
-            WawelAuth.LOG.warn("Error shutting down session bridge: {}", e.getMessage());
-        }
-        try {
-            database.close();
-        } catch (Exception e) {
-            WawelAuth.LOG.warn("Error closing client database: {}", e.getMessage());
+            stop.run();
+        } catch (RuntimeException e) {
+            WawelAuth.LOG.warn("Error stopping " + name, e);
         }
     }
 
@@ -157,11 +124,12 @@ public class WawelClient {
     }
 
     public ProviderRegistry getProviderRegistry() {
-        return providerRegistry;
+        return store.registry;
     }
 
+    /** Reflective entry point for the McHarness legacy client probe. */
     public LocalAuthProviderResolver getLocalAuthProviderResolver() {
-        return localAuthProviderResolver;
+        return new LocalAuthProviderResolver(store.providers);
     }
 
     public WorldAccountResolver getWorldAccounts() {
@@ -169,11 +137,11 @@ public class WawelClient {
     }
 
     public AccountManager getAccountManager() {
-        return accountManager;
+        return store.manager;
     }
 
     public ClientProviderDAO getProviderDAO() {
-        return providerDAO;
+        return store.providers;
     }
 
     public SessionBridge getSessionBridge() {
@@ -181,7 +149,7 @@ public class WawelClient {
     }
 
     public File getDataDir() {
-        return dataDir;
+        return store.dataDir;
     }
 
     public NameProfileResolver getNameProfileResolver() {
@@ -193,7 +161,7 @@ public class WawelClient {
     }
 
     public YggdrasilHttpClient getHttpClient() {
-        return httpClient;
+        return store.http;
     }
 
     /** Forget announcements from the old backend without changing the selected account. */
@@ -233,13 +201,13 @@ public class WawelClient {
         }
 
         // Not in-world: check local accounts
-        if (playerUuid != null && accountDAO != null) {
-            for (ClientAccount account : accountDAO.listAll()) {
+        if (playerUuid != null) {
+            for (ClientAccount account : store.accounts.listAll()) {
                 if (account != null && playerUuid.equals(account.getProfileUuid())) {
                     String providerName = account.getProviderName();
                     if (providerName != null && !providerName.trim()
                         .isEmpty()) {
-                        ClientProvider provider = providerDAO.findByName(providerName);
+                        ClientProvider provider = store.providers.findByName(providerName);
                         if (provider != null) {
                             return provider;
                         }
@@ -308,14 +276,14 @@ public class WawelClient {
     public ClientProvider resolveProviderByName(String providerName) {
         if (providerName != null && !providerName.trim()
             .isEmpty()) {
-            return providerDAO.findByName(providerName);
+            return store.providers.findByName(providerName);
         }
         return null;
     }
 
     /** Mojang provider. Only for singleplayer with no explicit account. */
     public ClientProvider getMojangProvider() {
-        return providerDAO.findByName(BuiltinProviders.MOJANG_PROVIDER_NAME);
+        return store.providers.findByName(BuiltinProviders.MOJANG_PROVIDER_NAME);
     }
 
     /**

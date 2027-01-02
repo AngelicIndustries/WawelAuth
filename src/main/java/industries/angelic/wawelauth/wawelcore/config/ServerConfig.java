@@ -361,9 +361,7 @@ public class ServerConfig implements ProviderAdvertisement {
 
     public static String normalizePublicBaseUrl(String rawBaseUrl) {
         String value = rawBaseUrl == null ? "" : rawBaseUrl.trim();
-        while (value.endsWith("/") && !value.isEmpty()) {
-            value = value.substring(0, value.length() - 1);
-        }
+        value = stripTrailingSlashes(value);
         if (value.isEmpty()) {
             return "";
         }
@@ -381,36 +379,23 @@ public class ServerConfig implements ProviderAdvertisement {
         if (looksLikeAbsoluteUrl(raw)) {
             return raw;
         }
-        return normalizeRelativePath(raw);
+        return trimRelativePath(raw).replaceAll("/{2,}", "/");
     }
 
-    private static String normalizeRelativePath(String rawPath) {
-        String path = rawPath == null ? "" : rawPath.trim();
+    private static String trimRelativePath(String path) {
         while (path.startsWith("./")) {
             path = path.substring(2);
         }
         while (path.startsWith("/")) {
             path = path.substring(1);
         }
-        while (path.endsWith("/") && !path.isEmpty()) {
-            path = path.substring(0, path.length() - 1);
-        }
-        if (path.isEmpty()) {
-            return "";
-        }
+        return stripTrailingSlashes(path);
+    }
 
-        String[] segments = path.split("/+");
-        StringBuilder normalized = new StringBuilder();
-        for (String segment : segments) {
-            if (segment == null || segment.isEmpty()) {
-                continue;
-            }
-            if (normalized.length() > 0) {
-                normalized.append('/');
-            }
-            normalized.append(segment);
-        }
-        return normalized.toString();
+    private static String stripTrailingSlashes(String path) {
+        int end = path.length();
+        while (end > 0 && path.charAt(end - 1) == '/') end--;
+        return path.substring(0, end);
     }
 
     private static boolean looksLikeAbsoluteUrl(String value) {
@@ -419,16 +404,8 @@ public class ServerConfig implements ProviderAdvertisement {
 
     public static String normalizePublicPagePath(String rawPath) {
         String path = rawPath == null ? "" : rawPath.trim();
-        if (path.isEmpty() || "/".equals(path)) {
-            return "/";
-        }
-        if (!path.startsWith("/")) {
-            path = "/" + path;
-        }
-        while (path.endsWith("/") && path.length() > 1) {
-            path = path.substring(0, path.length() - 1);
-        }
-        return path.isEmpty() ? "/" : path;
+        path = stripTrailingSlashes(path);
+        return path.startsWith("/") ? path : "/" + path;
     }
 
     public static String normalizePublicInfoApiPath(String rawPath, String publicPagePath) {
@@ -440,38 +417,16 @@ public class ServerConfig implements ProviderAdvertisement {
             return normalizePublicPagePath(path);
         }
 
-        while (path.startsWith("./")) {
-            path = path.substring(2);
-        }
-        while (path.startsWith("/")) {
-            path = path.substring(1);
-        }
-        while (path.endsWith("/") && !path.isEmpty()) {
-            path = path.substring(0, path.length() - 1);
-        }
-        if (path.isEmpty()) {
-            return "";
-        }
+        path = trimRelativePath(path);
+        if (path.isEmpty()) return "";
 
         String base = normalizePublicPagePath(publicPagePath);
         return "/".equals(base) ? "/" + path : base + "/" + path;
     }
 
     private static String normalizePathPrefix(String rawPath) {
-        if (rawPath == null) {
-            return "";
-        }
-        String path = rawPath.trim();
-        if (path.isEmpty() || "/".equals(path)) {
-            return "";
-        }
-        if (!path.startsWith("/")) {
-            return "";
-        }
-        while (path.endsWith("/") && path.length() > 1) {
-            path = path.substring(0, path.length() - 1);
-        }
-        return "/".equals(path) ? "" : path;
+        String path = rawPath == null ? "" : rawPath.trim();
+        return path.startsWith("/") ? stripTrailingSlashes(path) : "";
     }
 
     /**

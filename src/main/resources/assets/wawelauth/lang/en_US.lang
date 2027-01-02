@@ -477,6 +477,8 @@ wawelauth.gui.drop.shortcut=Shift-click to drop or paste a Wawel Auth server lin
 wawelauth.gui.drop.confirm_title=Add this server?
 wawelauth.gui.drop.add_server=Add Server
 wawelauth.gui.drop.texture_title=Drop image as...
+wawelauth.gui.drop.image_hint=Save web images first, then drop the file here.
+wawelauth.gui.drop.image_error=Drop one image file or click to browse.
 wawelauth.gui.drop.zone_skin=Skin
 wawelauth.gui.drop.zone_cape=Cape
 

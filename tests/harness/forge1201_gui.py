@@ -130,6 +130,10 @@ class LoginFixture(Provider):
             self.wfile.write(json.dumps({"accessToken": token, "clientToken": body["clientToken"],
                                          "availableProfiles": [profile], "selectedProfile": profile,
                                          "user": {"id": uid.hex, "properties": []}}).encode())
+        elif (self.path == f"/{route}/authserver/validate" and body.get("accessToken") == token
+              and (not self.server.expire or self.server.renewed)):
+            self.send_response(204)
+            self.end_headers()
         elif (self.path == f"/{route}/authserver/refresh" and self.server.expire and not self.server.renewed
               and body.get("clientToken") == self.server.client_id and body.get("selectedProfile") == profile
               and body.get("accessToken") == token):
@@ -425,7 +429,11 @@ class Window:
             strip = subprocess.check_output(["import", "-window", self.window, "-crop", f"1x5+{x}+{top}",
                                              "-depth", "8", "rgb:-"], env=self.env, timeout=6)
             return strip == bytes.fromhex("666a6d" * 2 + "222426" * 3)
-        wait(visible, "WA popup", self.runner, 8)
+        try:
+            wait(visible, "WA popup", self.runner, 8)
+        except TimeoutError:
+            self.shot("popup-timeout")
+            raise
 
     def login_form(self, *, offline=False):
         self.popup(154 if offline else 130)
@@ -847,7 +855,7 @@ def lan(host, root, args, issuer, providers):
     world = host.client_log.parents[1] / "saves/New World/wawelauth"
     host.click(480, 246)
     time.sleep(3)
-    host.click(930, 80)
+    host.click(718, 128)
     host.picker_ready(0, world=True)
     host.pick_action(0)
     host.click(240, 104)
@@ -972,7 +980,10 @@ def worlds(ui):
     ui.click(480, 246)  # Fresh instance opens Create World directly.
     time.sleep(3)
     ui.click(480, 300)  # Enable commands for inventory checks.
-    ui.click(930, 80)
+    ui.x("mousemove", "--window", ui.window, "718", "128")
+    time.sleep(.3)
+    ui.shot("world-create")
+    ui.click(718, 128)
     ui.picker_ready(0, world=True)
     ui.pick_action(0)
     ui.click(240, 190)
@@ -990,7 +1001,7 @@ def worlds(ui):
     ui.picker_ready(1, world=True)
     ui.shot("world-picker")
     ui.pick_row(1)
-    ui.check_color("24x24+918+68", COLORS["first"][0], "creation screen face")
+    ui.check_color("24x24+706+116", COLORS["first"][0], "creation screen face")
     ui.click(480, 25)
     ui.click(320, 95)  # Flat
     ui.click(744, 245)  # No structures
@@ -1083,6 +1094,11 @@ Gtk.main()"""
     ui.x("key", "Return")
     time.sleep(.6)
     ui.shot("offline")
+    ui.x("mousemove", "--window", ui.window, "392", "366")
+    time.sleep(.4)
+    ui.shot("drop-hint")
+    drop(folder / "missing.png")
+    ui.shot("invalid-drop")
     drop(folder / "skin.png")
     ui.popup(180, 250)
     ui.shot("drop")
@@ -1837,37 +1853,75 @@ def browser_prompts(root, args):
     require(json.loads((root / "world/data/wawelauth-names.json").read_text()) == [], "unexpected admission")
 
 
-def shared_accounts(root, args, issuer, port, providers, server, log):
-    # Both game directories have their own servers.dat but share a disposable OS data directory.
-    for index, label in enumerate(("saved", "saved", "other")):
-        issuer.expire = index > 0
-        with client(root, args, port, providers, label, server, log) as ui:
-            ui.prefix = f"{index}-"
+def shared_accounts(root, args, issuer, port, providers, server, log, secure_chat):
+    def launch(label):
+        return client(root, args, port, providers, label, server, log)
+
+    def verify_join(ui, index):
+        game = ui.client_log.parents[1]
+        ui.joined(0, "WaAlpha", index + 1, "first")
+        ui.tab(0, ["first"])
+        ui.disconnect("WaAlpha", index + 1)
+        require(issuer.signins == 1 and issuer.renewed == (index > 0), "unexpected sign-in or renewal count")
+        require((root / "data/wawelauth/accounts.db").is_file(), "account store missing")
+        saved = (game / "servers.dat").read_bytes()
+        require(b"wawelAccountId" in saved and b"wawelLauncher" not in saved
+                and b"fixture-first" not in saved and b"synthetic" not in saved,
+                "invalid server binding")
+
+    issuer.expire = False
+    with launch("saved") as ui:
+        ui.prefix = "0-"
+        ui.picker(0)
+        ui.login("WaAlpha", 0)
+        verify_join(ui, 0)
+        ui.quit()
+
+    issuer.expire = True
+    with launch("saved") as first:
+        first.prefix = "1-"
+        wait(lambda: issuer.renewed, "startup renewal before rejoining", first.runner, 8)
+        first.click(480, 100)
+        first.join_selected()
+        verify_join(first, 1)
+        first.x("key", "Escape")  # Leave this game at the title screen while the other instance deletes the account.
+
+        with launch("other") as ui:
+            ui.prefix = "2-"
             game = ui.client_log.parents[1]
-            if not index:
-                ui.picker(0)
-                ui.login("WaAlpha", 0)
-            elif index == 1:
-                ui.click(480, 100)
-                ui.click(271, 450)
-            else:
-                ui.join_prompt(1)
-                ui.shot("shared")
-                saved = (game / "servers.dat").read_bytes()
-                require(b"wawelAccountId" not in saved and b"wawelLauncher" not in saved, "binding leaked")
-                ui.pick_row(0)
-            ui.joined(0, "WaAlpha", index + 1, "first")
-            ui.tab(0, ["first"])
-            ui.disconnect("WaAlpha", index + 1)
-            require(issuer.signins == 1 and issuer.renewed == (index > 0), "unexpected sign-in or renewal count")
-            require((root / "data/wawelauth/accounts.db").is_file(), "account store missing")
+            ui.join_prompt(1)
+            ui.shot("shared")
             saved = (game / "servers.dat").read_bytes()
-            require(b"wawelAccountId" in saved and b"wawelLauncher" not in saved
-                    and b"fixture-first" not in saved and b"synthetic" not in saved,
-                    "invalid server binding")
+            require(b"wawelAccountId" not in saved and b"wawelLauncher" not in saved, "binding leaked")
+            ui.pick_row(0)
+            verify_join(ui, 2)
+            ui.check_color("20x20+676+98", COLORS["first"][0], "bound server face")
+            ui.castle()
+            ui.picker_ready(1, bound=secure_chat)  # Selected profile has no secure chat key.
+            ui.pick_action(0)
+            ui.shot("remove-manager")
+            ui.click(464, 482)
+            ui.popup(164)
+            ui.click(600, 330)
+            wait(lambda: b"wawelAccountId" not in (game / "servers.dat").read_bytes(),
+                 "clear binding after deletion", ui.runner, 8)
+            ui.click(780, 482)
+            ui.picker_ready(0)
+            ui.x("key", "Escape")
+            time.sleep(.5)
+            ui.check_color("20x20+676+98", COLORS["first"][0], "cleared server face", present=False)
             ui.quit()
+
+        first_list = first.client_log.parents[1] / "servers.dat"
+        require(b"wawelAccountId" in first_list.read_bytes(), "other instance rewrote the first server list")
+        first.click(480, 297)
+        wait(lambda: b"wawelAccountId" not in first_list.read_bytes(), "reconcile on reopening Multiplayer", first.runner, 8)
+        first.join_prompt(0)
+        first.shot("deleted-elsewhere")
+        first.x("key", "Escape")
+        first.quit()
     require(not issuer.joins and read(log).count(" joined the game") == 3, "unexpected join")
-    print("Verified direct rejoin, renewal and shared account in second game directory", flush=True)
+    print("Verified startup renewal, direct rejoin and deletion across two running clients", flush=True)
 
 
 def replay(root, issuer, args):
@@ -1956,7 +2010,7 @@ def replay(root, issuer, args):
             imported_profile(root, args, issuer, port, providers, server, log)
             return
         if args.accounts:
-            shared_accounts(root, args, issuer, port, providers, server, log)
+            shared_accounts(root, args, issuer, port, providers, server, log, response.get("enforcesSecureChat", False))
             return
         with ExitStack() as stack:
             def launch(label):

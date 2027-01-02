@@ -38,7 +38,7 @@ final class CapeScreen extends PreviewScreen {
     }
 
     @Override public void onFilesDrop(List<Path> files) {
-        if (files.size() == 1) editor.drop(files.get(0).toFile());
+        editor.drop(files.size() == 1 ? files.get(0).toFile() : null);
     }
 
     @Override public void player(int x, int y, int w, int h, int mx, int my) {

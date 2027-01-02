@@ -64,11 +64,12 @@ final class StandaloneTextureScreen extends LegacyPreviewScreen {
     }
 
     /** A native file drop never applies an image. Choose its purpose, then use the usual preview. */
-    void offer(File image) {
-        if (!draft.offer(image)) return;
+    boolean offer(File image) {
+        if (!draft.offer(image)) return false;
         if (Minecraft.getMinecraft().currentScreen == this) initGui();
         else Minecraft.getMinecraft()
             .displayGuiScreen(this);
+        return true;
     }
 
     void selected(TextureType selected, File image) {

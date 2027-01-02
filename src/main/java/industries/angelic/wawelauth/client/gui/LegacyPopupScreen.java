@@ -156,8 +156,4 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
         PopupFrame.text(text, x, y, scale, color);
     }
 
-    @Override
-    public int accent() {
-        return PopupFrame.accent();
-    }
 }

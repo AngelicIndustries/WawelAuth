@@ -24,7 +24,6 @@ import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
-import industries.angelic.wawelauth.wawelclient.LocalProviderReferences;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -100,15 +99,14 @@ public final class ManagerScreen extends Screen {
     private void refresh(String provider, long id) {
         actions.invalidate();
         preview.close();
-        var providers = store.registry.listProviders();
         var server = Minecraft.getInstance().getCurrentServer();
-        String connected = null;
+        String fingerprint = null;
         if (server != null) {
             var local = ((ServerBinding.Entry) server).wawelauth$localProvider();
             if (local != null && server.ip.equals(local.address()))
-                connected = LocalProviderReferences.connectedProvider(providers, local.fingerprint());
+                fingerprint = local.fingerprint();
         }
-        panel = new ManagerPanel(providers, store.manager.listAccounts(), connected, provider, id);
+        panel = ManagerPanel.load(store, fingerprint, provider, id);
     }
 
     void providerClosed(String original, String name, Screen next) {
@@ -203,15 +201,16 @@ public final class ManagerScreen extends Screen {
     }
 
     @Override public void onFilesDrop(List<Path> files) {
-        if (menu == null && files.size() == 1 && textureActions != 0 && current(panel))
-            new TextureScreen(this, panel).offer(files.get(0).toFile());
+        if (menu != null || textureActions == 0 || !current(panel)) return;
+        if (files.size() != 1 || !new TextureScreen(this, panel).offer(files.get(0).toFile()))
+            drawing.message(TextureEditor.dropError());
     }
 
     private Runnable save(boolean skin) {
-        byte[] bytes = preview.source(panel, skin);
-        if (bytes == null) return null;
+        TextureSave.Source source = preview.source(panel, skin);
+        if (source == null) return null;
         ClientAccount row = panel.account();
-        return () -> export.saveAs(minecraft, () -> bytes, panel.name(), skin ? TextureType.SKIN : TextureType.CAPE,
+        return () -> export.saveAs(minecraft, source, panel.name(), skin ? TextureType.SKIN : TextureType.CAPE,
             () -> minecraft.screen == this && row == panel.account(), directory, drawing::message);
     }
 
@@ -379,7 +378,6 @@ public final class ManagerScreen extends Screen {
         @Override protected void action(AccountActionIcon icon, int x, int y, int color) {
             GuiIcons.blit(g, ACTIONS, x, y, AccountActionIcon.SIZE, AccountActionIcon.SIZE, icon.u, AccountActionIcon.SHEET_WIDTH, color);
         }
-        @Override protected int accent() { return 0xFF94E4D3; }
         @Override protected AccountStatus status(ClientAccount account) {
             var live = store.manager.getAccountStatus(account.getId());
             return live == null ? account.getStatus() : live;

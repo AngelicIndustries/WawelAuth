@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 import industries.angelic.wawelauth.wawelclient.oauth.DeviceAuthorization;
 import industries.angelic.wawelauth.wawelcore.util.Base64Decoding;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
@@ -57,9 +56,7 @@ public final class TrustedProvider {
                 provider.getApiRoot() == null ? provider.getAuthServerUrl() : provider.getApiRoot(),
                 provider.getAuthServerUrl(),
                 provider.getSessionServerUrl(),
-                provider.getType() == ProviderType.CUSTOM && !provider.isManualEntry()
-                    ? provider.getPublicKeyFingerprint()
-                    : null);
+                provider.isManagedLocal() ? provider.getPublicKeyFingerprint() : null);
         } catch (IllegalArgumentException invalid) {
             return null;
         }

@@ -65,7 +65,14 @@ public final class WawelGalleryVerbs extends GalleryFixture implements Verbs {
             display(menu);
         }
         seedAccounts();
-        if (!classic) checkLocalManager();
+        if (!classic) {
+            // McHarness calls these by reflection when it seeds a disposable multi-provider server.
+            call(client, "getLocalAuthProviderResolver").getClass()
+                    .getMethod("resolveOrCreate", Class.forName(CLIENT + "ServerCapabilities"));
+            registry.getClass().getMethod("addCustomProvider", String.class, String.class);
+            checkCallbackPages();
+            checkLocalManager();
+        }
         MinecraftForge.EVENT_BUS.register(this);
     }
 

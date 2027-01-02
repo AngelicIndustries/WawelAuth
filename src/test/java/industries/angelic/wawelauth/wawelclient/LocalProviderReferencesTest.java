@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.wawelclient;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 import org.junit.Assert;
 import org.junit.Test;
@@ -18,6 +19,19 @@ public class LocalProviderReferencesTest {
         provider.setType(ProviderType.CUSTOM);
         provider.setManualEntry(false);
         return provider;
+    }
+
+    @Test
+    public void connectedServerHighlightsOnlyOneUnambiguousManagedProvider() {
+        ClientProvider first = local("Realm", "abcd");
+        ClientProvider other = local("Other", "ABCD");
+        List<ClientProvider> providers = Arrays.asList(first, other);
+        Assert.assertNull(LocalProviderReferences.connectedProvider(providers, null));
+        Assert.assertNull(LocalProviderReferences.connectedProvider(providers, "abcd"));
+        other.setManualEntry(true);
+        Assert.assertEquals("Realm", LocalProviderReferences.connectedProvider(providers, " ABCD "));
+        first.setType(ProviderType.DEFAULT);
+        Assert.assertNull(LocalProviderReferences.connectedProvider(providers, "abcd"));
     }
 
     @Test

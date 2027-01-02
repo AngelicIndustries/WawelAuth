@@ -2,12 +2,12 @@ package industries.angelic.wawelauth.wawelclient;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonPrimitive;
 
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 
@@ -26,7 +26,7 @@ public final class LocalAuthProviderResolver {
     }
 
     /**
-     * Resolve or create the managed local provider for this server identity.
+     * McHarness uses this entry point for its disposable servers. Interactive setup goes through LocalProviderTrust.
      * <p>
      * Existing providers are reused by matching public key, regardless of name.
      */
@@ -106,20 +106,6 @@ public final class LocalAuthProviderResolver {
         return provider;
     }
 
-    public ClientProvider findExisting(ServerCapabilities capabilities) {
-        if (capabilities == null || !capabilities.isLocalAuthSupported()) {
-            return null;
-        }
-
-        String fingerprint = requiredFingerprint(capabilities);
-        if (fingerprint == null) {
-            return null;
-        }
-
-        String publicKeyBase64 = normalizeString(capabilities.getLocalAuthPublicKeyBase64());
-        return findByPublicKey(publicKeyBase64, fingerprint);
-    }
-
     public static boolean isLocalAuthProvider(ClientProvider provider) {
         if (provider == null) {
             return false;
@@ -163,20 +149,13 @@ public final class LocalAuthProviderResolver {
         throw new IllegalStateException("Could not allocate local provider name for API root.");
     }
 
+    // GalleryFixture also uses this factory to seed synthetic profiles without contacting an issuer.
     private static ClientProvider createProvider(String providerName, String apiRoot, String fingerprint,
         String publicKeyBase64, ServerCapabilities capabilities) {
-        ClientProvider provider = new ClientProvider();
-        provider.setName(providerName);
-        provider.setType(ProviderType.CUSTOM);
-        provider.setApiRoot(apiRoot);
-        provider.setAuthServerUrl(apiRoot + "/authserver");
-        provider.setSessionServerUrl(apiRoot + "/sessionserver");
-        provider.setServicesUrl(apiRoot);
+        ClientProvider provider = ProviderRegistry.customProvider(providerName, apiRoot, false);
         provider.setSkinDomains(skinDomainsToJson(capabilities.getLocalAuthSkinDomains()));
         provider.setPublicKeyFingerprint(fingerprint);
         provider.setPublicKeyBase64(publicKeyBase64);
-        provider.setManualEntry(false);
-        provider.setCreatedAt(System.currentTimeMillis());
         return provider;
     }
 
@@ -238,7 +217,7 @@ public final class LocalAuthProviderResolver {
         try {
             URI uri = URI.create(normalized);
             String host = normalizeString(uri.getHost());
-            return host != null ? host.toLowerCase() : null;
+            return host != null ? host.toLowerCase(Locale.ROOT) : null;
         } catch (Exception e) {
             return null;
         }
@@ -252,7 +231,7 @@ public final class LocalAuthProviderResolver {
 
     private static String normalizeFingerprint(String value) {
         String normalized = normalizeString(value);
-        return normalized == null ? null : normalized.toLowerCase();
+        return normalized == null ? null : normalized.toLowerCase(Locale.ROOT);
     }
 
     private static String requiredFingerprint(ServerCapabilities capabilities) {

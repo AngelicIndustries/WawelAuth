@@ -6,6 +6,7 @@ import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -55,7 +56,8 @@ public class AccountManager {
     private final ClientAccountDAO accountDAO;
     private final ClientProviderDAO providerDAO;
     private final YggdrasilHttpClient httpClient;
-    private ProviderRegistry registry;
+    private final ProviderRegistry registry;
+    private final Runnable onRemoval;
     private final YggdrasilSession yggdrasil;
     private final OAuthSession microsoft;
     private final Function<String, DeviceOAuthClient> providerOAuth;
@@ -77,7 +79,7 @@ public class AccountManager {
 
     /** Which textures each account may upload, as its provider last said; see {@link #getUploadSupport}. */
     private final ConcurrentHashMap<Long, TextureUploadSupport> uploadSupport = new ConcurrentHashMap<>();
-    private final java.util.Set<Long> uploadSupportAsked = ConcurrentHashMap.newKeySet();
+    private final Set<Long> uploadSupportAsked = ConcurrentHashMap.newKeySet();
 
     public AccountManager(ClientAccountDAO accountDAO, ClientProviderDAO providerDAO, YggdrasilHttpClient httpClient) {
 
@@ -86,6 +88,19 @@ public class AccountManager {
 
     AccountManager(ClientAccountDAO accountDAO, ClientProviderDAO providerDAO, YggdrasilHttpClient httpClient,
         MicrosoftOAuthClient microsoft, Function<String, DeviceOAuthClient> providerOAuth) {
+        this(accountDAO, providerDAO, httpClient, microsoft, providerOAuth, null, () -> {});
+    }
+
+    AccountManager(ClientAccountDAO accounts, ClientProviderDAO providers, YggdrasilHttpClient http,
+        ProviderRegistry registry, Runnable onRemoval) {
+        this(accounts, providers, http, new MicrosoftOAuthClient(), ProviderOAuthClients::resolve, registry, onRemoval);
+    }
+
+    private AccountManager(ClientAccountDAO accountDAO, ClientProviderDAO providerDAO, YggdrasilHttpClient httpClient,
+        MicrosoftOAuthClient microsoft, Function<String, DeviceOAuthClient> providerOAuth, ProviderRegistry registry,
+        Runnable onRemoval) {
+        this.registry = registry;
+        this.onRemoval = onRemoval;
         this.accountDAO = accountDAO;
         this.providerDAO = providerDAO;
         this.httpClient = httpClient;
@@ -99,10 +114,8 @@ public class AccountManager {
         });
     }
 
-    /**
-     * Start background token refresh. Called once from WawelClient.
-     */
-    public void startBackgroundRefresh() {
+    /** Called once when the game client starts using the store. */
+    void startBackgroundRefresh() {
         // Immediate: validate all accounts
         scheduler.submit(this::validateAllAccounts);
         // Periodic: check every 60 seconds
@@ -140,23 +153,17 @@ public class AccountManager {
      * @return future resolving to the created/updated account
      */
     public CompletableFuture<ClientAccount> authenticate(String providerName, String username, String password) {
-        CompletableFuture<ClientAccount> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                ClientProvider provider = requireProvider(providerName);
-                EnumSet<LoginMethod> methods = loginMethods(provider.getName());
-                if (methods.contains(LoginMethod.OFFLINE)) {
-                    future.complete(saveLogin(OfflineAccount.create(username), LoginMethod.OFFLINE));
-                } else if (methods.contains(LoginMethod.PASSWORD)) {
-                    future.complete(saveLogin(yggdrasil.login(provider, username, password), LoginMethod.PASSWORD));
-                } else {
-                    throw new IllegalArgumentException("Password login is unavailable for this provider.");
-                }
-            } catch (Exception e) {
-                future.completeExceptionally(e);
+        return schedule(() -> {
+            ClientProvider provider = requireProvider(providerName);
+            EnumSet<LoginMethod> methods = loginMethods(provider.getName());
+            if (methods.contains(LoginMethod.OFFLINE)) {
+                return saveLogin(OfflineAccount.create(username), LoginMethod.OFFLINE);
             }
+            if (methods.contains(LoginMethod.PASSWORD)) {
+                return saveLogin(yggdrasil.login(provider, username, password), LoginMethod.PASSWORD);
+            }
+            throw new IllegalArgumentException("Password login is unavailable for this provider.");
         });
-        return future;
     }
 
     /**
@@ -166,16 +173,10 @@ public class AccountManager {
      * POST /api/wawelauth/register
      */
     public CompletableFuture<Void> register(String providerName, String username, String password, String inviteToken) {
-        CompletableFuture<Void> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                doRegister(providerName, username, password, inviteToken);
-                future.complete(null);
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
+        return schedule(() -> {
+            doRegister(providerName, username, password, inviteToken);
+            return null;
         });
-        return future;
     }
 
     /**
@@ -190,20 +191,10 @@ public class AccountManager {
 
     public CompletableFuture<Void> changePassword(long accountId, String currentPassword, String newPassword,
         String code) {
-        CompletableFuture<Void> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                ClientAccount account = accountDAO.findById(accountId);
-                if (account == null) {
-                    throw new IllegalArgumentException("Account not found: " + accountId);
-                }
-                doChangePassword(account, currentPassword, newPassword, code);
-                future.complete(null);
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
+        return schedule(() -> {
+            doChangePassword(requireAccount(accountId), currentPassword, newPassword, code);
+            return null;
         });
-        return future;
     }
 
     /**
@@ -217,20 +208,10 @@ public class AccountManager {
     }
 
     public CompletableFuture<Void> deleteWawelAuthAccount(long accountId, String currentPassword, String code) {
-        CompletableFuture<Void> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                ClientAccount account = accountDAO.findById(accountId);
-                if (account == null) {
-                    throw new IllegalArgumentException("Account not found: " + accountId);
-                }
-                doDeleteWawelAuthAccount(account, currentPassword, code);
-                future.complete(null);
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
+        return schedule(() -> {
+            doDeleteWawelAuthAccount(requireAccount(accountId), currentPassword, code);
+            return null;
         });
-        return future;
     }
 
     /**
@@ -291,16 +272,14 @@ public class AccountManager {
      * servers, such as Drasl, don't tell theirs, and say themselves if they refuse the cape.
      */
     public CompletableFuture<CapeUploadInfo> probeCapeUpload(long accountId) {
-        CompletableFuture<CapeUploadInfo> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
+        return schedule(() -> {
             try {
-                future.complete(doProbeCapeUpload(accountId));
+                return doProbeCapeUpload(accountId);
             } catch (Exception e) {
                 ClientPlatform.debug("Cape upload probe failed for account " + accountId + ": " + e.getMessage());
-                future.complete(CapeUploadInfo.unavailable("wawelauth.gui.cape_creator.upload_unknown"));
+                return CapeUploadInfo.unavailable("wawelauth.gui.cape_creator.upload_unknown");
             }
         });
-        return future;
     }
 
     private CapeUploadInfo doProbeCapeUpload(long accountId) throws IOException, YggdrasilRequestException {
@@ -456,15 +435,7 @@ public class AccountManager {
      * Runs on the background thread.
      */
     public CompletableFuture<AccountStatus> refreshAccount(long id) {
-        CompletableFuture<AccountStatus> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                future.complete(validateOrRefresh(id, null).getStatus());
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
-        });
-        return future;
+        return schedule(() -> validateOrRefresh(id, null).getStatus());
     }
 
     /**
@@ -473,74 +444,35 @@ public class AccountManager {
      * Runs on the background thread.
      */
     public CompletableFuture<Void> removeAccount(long id) {
-        CompletableFuture<Void> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
+        return schedule(() -> {
+            ClientAccount account = requireAccount(id);
+            // Best-effort invalidation on the server, unless the session is the launcher's
             try {
-                ClientAccount account = accountDAO.findById(id);
-                if (account == null) {
-                    future.completeExceptionally(new IllegalArgumentException("Account not found: " + id));
-                    return;
+                ClientProvider provider = providerDAO.findByName(account.getProviderName());
+                if (provider != null && account.invalidateOnRemoval()) {
+                    yggdrasil.invalidate(provider, account);
                 }
-
-                // Best-effort invalidation on the server, unless the session is the launcher's
-                try {
-                    ClientProvider provider = providerDAO.findByName(account.getProviderName());
-                    if (provider != null && account.invalidateOnRemoval()) {
-                        yggdrasil.invalidate(provider, account);
-                    }
-                } catch (Exception e) {
-                    ClientPlatform.debug("Failed to invalidate token on server (non-fatal): " + e.getMessage());
-                }
-
-                accountDAO.delete(id);
-                statusCache.remove(id);
-                statusStorageSyncAt.remove(id);
-                future.complete(null);
             } catch (Exception e) {
-                future.completeExceptionally(e);
+                ClientPlatform.debug("Failed to invalidate token on server (non-fatal): " + e.getMessage());
             }
+            deleteLocalRow(id);
+            onRemoval.run();
+            return null;
         });
-        return future;
     }
 
     /**
      * Delete (reset) skin and cape textures for an account profile.
      */
     public CompletableFuture<String> deleteTextures(long accountId) {
-        CompletableFuture<String> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                ClientAccount account = accountDAO.findById(accountId);
-                if (account == null) {
-                    throw new IllegalArgumentException("Account not found: " + accountId);
-                }
-                String result = doDeleteTextures(account);
-                future.complete(result);
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
-        });
-        return future;
+        return schedule(() -> doDeleteTextures(requireAccount(accountId)));
     }
 
     /**
      * Delete (reset) one texture type for an account profile.
      */
     public CompletableFuture<String> deleteTexture(long accountId, TextureType textureType) {
-        CompletableFuture<String> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                ClientAccount account = accountDAO.findById(accountId);
-                if (account == null) {
-                    throw new IllegalArgumentException("Account not found: " + accountId);
-                }
-                String result = doDeleteTexture(account, textureType);
-                future.complete(result);
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
-        });
-        return future;
+        return schedule(() -> doDeleteTexture(requireAccount(accountId), textureType));
     }
 
     /**
@@ -549,20 +481,7 @@ public class AccountManager {
      * @param skinSlim whether skin should be uploaded as slim model (ignored if no skin is uploaded)
      */
     public CompletableFuture<String> uploadTextures(long accountId, File skinFile, File capeFile, boolean skinSlim) {
-        CompletableFuture<String> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                ClientAccount account = accountDAO.findById(accountId);
-                if (account == null) {
-                    throw new IllegalArgumentException("Account not found: " + accountId);
-                }
-                String result = doUploadTextures(account, skinFile, capeFile, skinSlim);
-                future.complete(result);
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
-        });
-        return future;
+        return schedule(() -> doUploadTextures(requireAccount(accountId), skinFile, capeFile, skinSlim));
     }
 
     /**
@@ -572,43 +491,30 @@ public class AccountManager {
      */
     public CompletableFuture<String> uploadTexture(long accountId, TextureType textureType, File file,
         boolean skinSlim) {
-        CompletableFuture<String> future = new CompletableFuture<>();
-        scheduler.submit(() -> {
-            try {
-                ClientAccount account = accountDAO.findById(accountId);
-                if (account == null) {
-                    throw new IllegalArgumentException("Account not found: " + accountId);
-                }
-                String result = doUploadTexture(account, textureType, file, skinSlim);
-                future.complete(result);
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
-        });
-        return future;
+        return schedule(() -> doUploadTexture(requireAccount(accountId), textureType, file, skinSlim));
     }
 
     public String applyOfflineTextures(long accountId, File skinFile, File capeFile, boolean skinSlim)
         throws IOException {
-        ClientAccount account = accountDAO.findById(accountId);
-        if (account == null) {
-            throw new IllegalArgumentException("Account not found: " + accountId);
-        }
-        if (!BuiltinProviders.isOfflineProvider(account.getProviderName())) {
-            throw new IllegalArgumentException("Account is not an offline account: " + accountId);
-        }
-        return doUploadOfflineTextures(account, skinFile, capeFile, skinSlim);
+        return doUploadOfflineTextures(requireOfflineAccount(accountId), skinFile, capeFile, skinSlim);
     }
 
     public String resetOfflineTextures(long accountId) {
-        ClientAccount account = accountDAO.findById(accountId);
-        if (account == null) {
-            throw new IllegalArgumentException("Account not found: " + accountId);
-        }
+        return doDeleteOfflineTextures(requireOfflineAccount(accountId));
+    }
+
+    private ClientAccount requireOfflineAccount(long id) {
+        ClientAccount account = requireAccount(id);
         if (!BuiltinProviders.isOfflineProvider(account.getProviderName())) {
-            throw new IllegalArgumentException("Account is not an offline account: " + accountId);
+            throw new IllegalArgumentException("Account is not an offline account: " + id);
         }
-        return doDeleteOfflineTextures(account);
+        return account;
+    }
+
+    private ClientAccount requireAccount(long id) {
+        ClientAccount account = accountDAO.findById(id);
+        if (account == null) throw new IllegalArgumentException("Account not found: " + id);
+        return account;
     }
 
     // =========================================================================
@@ -660,6 +566,18 @@ public class AccountManager {
         statusStorageSyncAt.put(id, System.currentTimeMillis());
     }
 
+    private void deleteLocalRow(long id) {
+        accountDAO.delete(id);
+        forgetRow(id);
+    }
+
+    private void forgetRow(long id) {
+        statusCache.remove(id);
+        statusStorageSyncAt.remove(id);
+        uploadSupport.remove(id);
+        uploadSupportAsked.remove(id);
+    }
+
     private void maybeSyncCachedStatusFromStorage(long id) {
         long now = System.currentTimeMillis();
         Long lastSyncAt = statusStorageSyncAt.get(id);
@@ -671,8 +589,7 @@ public class AccountManager {
         try {
             ClientAccount account = accountDAO.findById(id);
             if (account == null) {
-                statusCache.remove(id);
-                statusStorageSyncAt.remove(id);
+                forgetRow(id);
                 return;
             }
             syncCachedStatusFromStorage(account);
@@ -1089,24 +1006,22 @@ public class AccountManager {
         int removed = 0;
         for (ClientAccount candidate : providerAccounts) {
             if (shouldRemoveLocalAccountAfterServerDelete(candidate, account, targetUserUuid)) {
-                accountDAO.delete(candidate.getId());
-                statusCache.remove(candidate.getId());
-                statusStorageSyncAt.remove(candidate.getId());
+                deleteLocalRow(candidate.getId());
                 removed++;
             }
         }
 
         if (removed == 0) {
-            accountDAO.delete(account.getId());
-            statusCache.remove(account.getId());
-            statusStorageSyncAt.remove(account.getId());
+            deleteLocalRow(account.getId());
+            removed = 1;
         }
 
+        onRemoval.run();
         WawelCore.LOG.info(
             "Deleted server account '{}' on provider '{}'; removed {} local account row(s)",
             account.getProfileName(),
             account.getProviderName(),
-            removed > 0 ? removed : 1);
+            removed);
     }
 
     private AccountActions discoverAccountActions(ClientProvider provider)
@@ -1143,8 +1058,7 @@ public class AccountManager {
         ReentrantLock lock = accountTokenLock(id);
         lock.lock();
         try {
-            ClientAccount current = accountDAO.findById(id);
-            if (current == null) throw new IllegalArgumentException("Account not found: " + id);
+            ClientAccount current = requireAccount(id);
             if (selectedProvider != null && !selectedProvider.getName()
                 .equals(current.getProviderName())) {
                 throw new IllegalArgumentException("The account's provider has changed.");
@@ -1200,10 +1114,6 @@ public class AccountManager {
             }
             session.validateOrRefresh(effective, account);
         }
-    }
-
-    void setProviderRegistry(ProviderRegistry registry) {
-        this.registry = registry;
     }
 
     private ClientProvider applyRuntimeProviderOverrides(ClientProvider provider) {

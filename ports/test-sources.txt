@@ -47,6 +47,7 @@ wawelclient/http/JoinAddressFallbackTest.java
 wawelclient/oauth/DeviceAuthorizationTest.java
 wawelclient/storage/sqlite/ClientStorageTest.java
 wawelcore/admission/*Test.java
+wawelcore/config/ServerRoutesTest.java
 wawelcore/identity/ScoreboardOwnersTest.java
 wawelcore/identity/ServerNamesTest.java
 wawelcore/session/SessionVerifierTest.java

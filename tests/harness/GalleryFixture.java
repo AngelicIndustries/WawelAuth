@@ -97,6 +97,16 @@ abstract class GalleryFixture {
         check(((Integer) call(list, "size")) == saved, "server picker must show only saved accounts");
     }
 
+    // Render each result in the packaged client's language environment. No browser or sign-in is needed.
+    static void checkCallbackPages() throws Exception {
+        Class<?> callback = Class.forName(CLIENT + "oauth.MicrosoftOAuthClient");
+        for (int outcome = 0; outcome < 4; outcome++) {
+            String page = (String) call(callback, "buildCallbackPageHtml", outcome != 1, outcome == 0, outcome != 2);
+            check(!page.contains("wawelauth.oauth.callback."), "untranslated sign-in page");
+            check(page.contains("data:image/png;base64,"), "missing sign-in logo");
+        }
+    }
+
     void seedAccounts() throws Exception {
         for (String name : new String[]{"WaAlpha", "WaBeta"}) {
             Object offline = ((CompletableFuture<?>) call(accounts, "authenticate", OFFLINE, name, "")).get();

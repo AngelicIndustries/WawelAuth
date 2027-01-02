@@ -288,25 +288,23 @@ public class ProviderRegistry {
             fingerprint = computeKeyFingerprint(publicKeyBase64);
         }
 
-        // 5. Derive endpoint URLs from API root
-        String authServerUrl = apiRoot + "/authserver";
-        String sessionServerUrl = apiRoot + "/sessionserver";
-        String servicesUrl = apiRoot;
+        ClientProvider provider = customProvider(name, apiRoot, true);
+        provider.setSkinDomains(skinDomainsJson);
+        provider.setPublicKeyBase64(publicKeyBase64);
+        provider.setPublicKeyFingerprint(fingerprint);
+        return provider;
+    }
 
-        // 6. Build provider WITHOUT persisting
+    static ClientProvider customProvider(String name, String apiRoot, boolean manual) {
         ClientProvider provider = new ClientProvider();
         provider.setName(name);
         provider.setType(ProviderType.CUSTOM);
         provider.setApiRoot(apiRoot);
-        provider.setAuthServerUrl(authServerUrl);
-        provider.setSessionServerUrl(sessionServerUrl);
-        provider.setServicesUrl(servicesUrl);
-        provider.setSkinDomains(skinDomainsJson);
-        provider.setPublicKeyBase64(publicKeyBase64);
-        provider.setPublicKeyFingerprint(fingerprint);
+        provider.setAuthServerUrl(apiRoot + "/authserver");
+        provider.setSessionServerUrl(apiRoot + "/sessionserver");
+        provider.setServicesUrl(apiRoot);
         provider.setCreatedAt(System.currentTimeMillis());
-        provider.setManualEntry(true);
-
+        provider.setManualEntry(manual);
         return provider;
     }
 

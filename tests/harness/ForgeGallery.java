@@ -17,7 +17,7 @@ import net.minecraftforge.fml.common.Mod;
 /** Disposable test mod. Drive the packaged SRG client without linking WA or Minecraft into the probe. */
 @Mod("wagallery")
 public final class ForgeGallery extends GalleryFixture {
-    private static final String PORT = WA + "forge1201.client.";
+    private static final String PORT = WA + "mc1201.client.";
     private final Path requests = Path.of("harness/gallery.request"), replies = Path.of("harness/gallery.response");
     private String id;
     private int frames;
@@ -54,6 +54,18 @@ public final class ForgeGallery extends GalleryFixture {
         display(menu);
         seedAccounts();
         checkImport(store);
+        checkCallbackPages();
+        checkCachedTexture();
+    }
+
+    // Exercise the packaged HttpTexture mixin without a launcher account or a network request.
+    private void checkCachedTexture() throws Exception {
+        Object texture = make(MC + "renderer.texture.HttpTexture", skin, "", null, true, null);
+        Object file = call(texture, "wawelauth$cacheFile");
+        Object type = constant("com.mojang.authlib.minecraft.MinecraftProfileTexture$Type", "SKIN");
+        Object source = call(Class.forName(PORT + "ManagerPreview"), "cachedSource", file, type);
+        check(java.util.Arrays.equals(Files.readAllBytes(skin.toPath()), (byte[]) call(source, "read")),
+            "export changed the original skin");
     }
 
     private void checkImport(Object store) throws Exception {

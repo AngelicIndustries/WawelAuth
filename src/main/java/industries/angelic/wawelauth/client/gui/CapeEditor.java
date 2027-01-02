@@ -96,7 +96,9 @@ public final class CapeEditor {
     }
 
     public void drop(File file) {
-        if (!busy && file.isFile()) load(file, this::readArtwork);
+        if (busy) return;
+        if (file == null || !file.isFile() || !file.canRead()) status = TextureEditor.dropError();
+        else load(file, this::readArtwork);
     }
 
     private void readArtwork(File file) throws IOException {

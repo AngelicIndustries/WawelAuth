@@ -158,8 +158,12 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
         popup.position(Math.round(wheelAxis.position(popup.offset(), popup.maximum())));
         super.drawScreen(x, y, ticks);
         PopupView.Control focus = popup.focus();
-        if (focus != null)
-            fill(focus.x, focus.y + focus.height - 1, focus.x + focus.width, focus.y + focus.height, accent());
+        if (focus != null) fill(
+            focus.x,
+            focus.y + focus.height - 1,
+            focus.x + focus.width,
+            focus.y + focus.height,
+            PopupPalette.ACCENT);
     }
 
     @Override

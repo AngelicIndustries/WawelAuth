@@ -34,7 +34,7 @@ abstract class WorldEntry {
         if (wawelauth$world == null) return;
         wawelauth$x = x + w - 24;
         wawelauth$y = y + (h - 20) / 2;
-        wawelauth$world.draw(Minecraft.getInstance().screen, g, wawelauth$x, wawelauth$y, hovered && wawelauth$hover(mx, my));
+        wawelauth$world.draw(Minecraft.getInstance().screen, g, wawelauth$x + 2, wawelauth$y + 2, hovered && wawelauth$hover(mx, my));
     }
 
     @Inject(method = {"mouseClicked", "m_6375_"}, at = @At("HEAD"), cancellable = true, allow = 1)

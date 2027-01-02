@@ -53,6 +53,7 @@ import industries.angelic.wawelauth.wawelcore.storage.InviteDAO;
 import industries.angelic.wawelauth.wawelcore.storage.ProfileDAO;
 import industries.angelic.wawelauth.wawelcore.storage.TokenDAO;
 import industries.angelic.wawelauth.wawelcore.storage.UserDAO;
+import industries.angelic.wawelauth.wawelcore.util.BundledAssets;
 import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 import industries.angelic.wawelauth.wawelnet.BinaryResponse;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
@@ -125,7 +126,7 @@ public class AdminWebService {
         this.indexHtml = loadResourceBytes("/assets/wawelauth/web/admin/index.html");
         this.appJs = loadResourceBytes("/assets/wawelauth/web/admin/app.js");
         this.stylesCss = loadResourceBytes("/assets/wawelauth/web/admin/styles.css");
-        this.logoPng = loadResourceBytes("/assets/wawelauth/Logo_Dragon_Outline.png");
+        this.logoPng = loadResourceBytes(BundledAssets.LOGO);
         this.packFallbackPng = loadResourceBytes("/assets/wawelauth/web/admin/pack-fallback.png");
         this.nerdSymbolsSubsetWoff2 = loadResourceBytes(
             "/assets/wawelauth/web/admin/fonts/nerd-fonts/SymbolsNerdFont-Subset.woff2");
@@ -2117,20 +2118,10 @@ public class AdminWebService {
     }
 
     private static byte[] loadResourceBytes(String path) {
-        InputStream in = AdminWebService.class.getResourceAsStream(path);
-        if (in == null && path.equals("/assets/wawelauth/Logo_Dragon_Outline.png"))
-            in = AdminWebService.class.getResourceAsStream(path.toLowerCase(Locale.ROOT));
-        if (in == null) {
-            throw new RuntimeException("Missing classpath resource: " + path);
-        }
-
-        try (InputStream is = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            int read;
-            while ((read = is.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-            }
-            return out.toByteArray();
+        try {
+            byte[] bytes = BundledAssets.read(path);
+            if (bytes == null) throw new IllegalStateException("Missing classpath resource: " + path);
+            return bytes;
         } catch (IOException e) {
             throw new RuntimeException("Failed to read classpath resource: " + path, e);
         }

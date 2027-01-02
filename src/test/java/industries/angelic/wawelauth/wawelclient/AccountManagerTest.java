@@ -67,6 +67,24 @@ public class AccountManagerTest {
     }
 
     @Test
+    public void missingAccountFailsOnWorkerWithoutCallingProvider() {
+        for (CompletableFuture<?> operation : Arrays.asList(
+            manager.refreshAccount(404),
+            manager.deleteTextures(404),
+            manager.changePassword(404, "", ""),
+            manager.removeAccount(404))) {
+            ExecutionException failure = Assert
+                .assertThrows(ExecutionException.class, () -> operation.get(5, TimeUnit.SECONDS));
+            Assert.assertTrue(failure.getCause() instanceof IllegalArgumentException);
+            Assert.assertEquals(
+                "Account not found: 404",
+                failure.getCause()
+                    .getMessage());
+        }
+        Assert.assertTrue(http.urls.isEmpty());
+    }
+
+    @Test
     public void launcherSessionIsNotRefreshed() throws Exception {
         long id = accounts.create(account(null));
 

@@ -71,8 +71,7 @@ public final class AccountActionPolicy {
                 implementation.getAsString()
                     .trim());
         // Managed local providers predate the extension. An arbitrary ALI URL layout alone proves nothing.
-        if (!provider.isManualEntry() && provider.getType() == ProviderType.CUSTOM
-            && LocalAuthProviderResolver.isLocalAuthProvider(provider)) legacy = true;
+        if (provider.isManagedLocal() && LocalAuthProviderResolver.isLocalAuthProvider(provider)) legacy = true;
         AccountActions actions = AccountActionMetadata.decode(
             extension != null ? extension.get(AccountActionMetadata.KEY) : null,
             legacy ? AccountActions.LEGACY : AccountActions.UNSUPPORTED);

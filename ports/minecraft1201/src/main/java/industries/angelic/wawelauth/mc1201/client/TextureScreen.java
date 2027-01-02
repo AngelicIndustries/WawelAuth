@@ -34,8 +34,10 @@ final class TextureScreen extends PreviewScreen {
         });
     }
 
-    void offer(File file) {
-        if (draft.offer(file)) showOver(owner, this);
+    boolean offer(File file) {
+        if (!draft.offer(file)) return false;
+        showOver(owner, this);
+        return true;
     }
 
     void reset(TextureType type) {

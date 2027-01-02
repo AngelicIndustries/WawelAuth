@@ -6,11 +6,8 @@ import java.lang.ref.WeakReference;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 import net.minecraft.client.Minecraft;
@@ -22,7 +19,6 @@ import industries.angelic.wawelauth.Config;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
-import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 
@@ -173,18 +169,12 @@ public final class ServerBindingPersistence {
      *
      * @return number of bindings removed
      */
-    public static int clearMissingAccountBindings(AccountManager accountManager) {
-        if (accountManager == null) return 0;
-        if (scheduleOnClientThread(() -> clearMissingAccountBindings(accountManager))) return 0;
-
-        List<ClientAccount> accounts = accountManager.listAccounts();
-        Set<Long> validIds = new HashSet<>();
-        for (ClientAccount account : accounts) {
-            validIds.add(account.getId());
-        }
+    public static int clearMissingAccountBindings(AccountStore store) {
+        if (store == null) return 0;
+        if (scheduleOnClientThread(() -> clearMissingAccountBindings(store))) return 0;
 
         try {
-            return clearMissingInServerList(authoritativeServerList(), validIds, true);
+            return clearMissingInServerList(authoritativeServerList(), store.savedAccountIds(), true);
         } catch (Exception e) {
             WawelAuth.LOG.warn("Failed to clean stale server bindings: {}", e.getMessage());
             return 0;
@@ -273,50 +263,6 @@ public final class ServerBindingPersistence {
             return clearRetargetedInServerList(authoritativeServerList(), client, true);
         } catch (Exception e) {
             WawelAuth.LOG.warn("Failed to clean retargeted server bindings: {}", e.getMessage());
-            return 0;
-        }
-    }
-
-    /**
-     * Remove managed local-auth providers whose fingerprint/provider identity
-     * is no longer referenced by any saved server entry.
-     *
-     * Not wired to any automatic trigger: "referenced" is evaluated against the
-     * current instance's servers.dat, but the provider registry can be shared
-     * across instances (e.g. symlinked config dir). Opening this instance with
-     * a fresh server list would happily nuke providers another instance still
-     * uses. Retained for an explicit user-driven path only.
-     *
-     * @return number of providers removed
-     */
-    public static int clearOrphanedLocalProviders(WawelClient client) {
-        if (client == null) return 0;
-
-        try {
-            ServerList serverList = authoritativeServerList();
-
-            LocalProviderReferences referenced = new LocalProviderReferences();
-            collectReferencedLocalAuths(serverList, referenced);
-
-            List<ClientProvider> providers = new ArrayList<>(
-                client.getProviderRegistry()
-                    .listProviders());
-            int removed = 0;
-            for (ClientProvider provider : providers) {
-                if (!LocalProviderReferences.managed(provider)) {
-                    continue;
-                }
-                if (referenced.contains(provider)) {
-                    continue;
-                }
-
-                client.getProviderRegistry()
-                    .removeProvider(provider.getName());
-                removed++;
-            }
-            return removed;
-        } catch (Exception e) {
-            WawelAuth.LOG.warn("Failed to clean orphaned local auth providers: {}", e.getMessage());
             return 0;
         }
     }

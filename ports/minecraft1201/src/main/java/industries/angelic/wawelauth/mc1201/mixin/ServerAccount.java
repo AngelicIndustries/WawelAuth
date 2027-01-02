@@ -35,6 +35,7 @@ public abstract class ServerAccount implements ServerBinding.Entry {
 
     public void wawelauth$setBinding(ServerBinding binding) {
         wawelauth$binding = binding;
+        if (binding != null && binding.id() >= 0) ServerBinding.track(this);
     }
 
     @Inject(method = {"write", "m_105378_"}, at = @At("RETURN"), allow = 1)

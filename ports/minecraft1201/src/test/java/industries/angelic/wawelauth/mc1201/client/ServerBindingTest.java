@@ -8,6 +8,27 @@ import net.minecraft.nbt.CompoundTag;
 import org.junit.Test;
 
 public class ServerBindingTest {
+    @Test public void cleanupOnlyRemovesTheMissingAccount() {
+        var tag = new CompoundTag();
+        tag.putString("ip", "server");
+        tag.putBoolean("hidden", true);
+        tag.putString("otherMod", "opaque");
+        new ServerBinding.Local("server", "ab".repeat(32)).write(tag, "server");
+        var original = tag.copy();
+        var account = new ServerBinding(8, "server", "profile", "issuer", "auth");
+        account.write(tag);
+        assertFalse(ServerBinding.prune(tag, java.util.Set.of(8L)));
+        assertEquals(account, ServerBinding.read(tag));
+        assertTrue(ServerBinding.prune(tag, java.util.Set.of(9L)));
+        assertEquals(original, tag);
+        assertFalse(ServerBinding.prune(tag, java.util.Set.of()));
+
+        var launcher = ServerBinding.launcher("server");
+        launcher.write(tag);
+        assertFalse(ServerBinding.prune(tag, java.util.Set.of()));
+        assertEquals(launcher, ServerBinding.read(tag));
+    }
+
     @Test public void editingAddressThenChangingItBackDoesNotReviveThePreviousServer() {
         String address = "server:25565";
         var entry = new ServerAccount() {};

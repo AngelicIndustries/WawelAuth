@@ -1,9 +1,5 @@
 package industries.angelic.wawelauth.wawelcore.config;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-
 import com.gtnewhorizon.gtnhlib.config.Config;
 
 /** Client settings for account management and server connections. */
@@ -61,33 +57,5 @@ public class ClientConfig {
 
     public static boolean isCredentialsDisabled(String name, String root) {
         return restrictions().isCredentialsDisabled(name, root);
-    }
-
-    /**
-     * Returns the disableSkinUpload patterns as a mutable list.
-     */
-    public static List<String> getDisableSkinUploadList() {
-        return new ArrayList<>(Arrays.asList(disableSkinUpload));
-    }
-
-    /**
-     * Returns the disableCapeUpload patterns as a mutable list.
-     */
-    public static List<String> getDisableCapeUploadList() {
-        return new ArrayList<>(Arrays.asList(disableCapeUpload));
-    }
-
-    /**
-     * Returns the disableTextureReset patterns as a mutable list.
-     */
-    public static List<String> getDisableTextureResetList() {
-        return new ArrayList<>(Arrays.asList(disableTextureReset));
-    }
-
-    /**
-     * Returns the disableCredentials patterns as a mutable list.
-     */
-    public static List<String> getDisableCredentialsList() {
-        return new ArrayList<>(Arrays.asList(disableCredentials));
     }
 }

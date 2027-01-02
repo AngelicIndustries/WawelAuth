@@ -1,10 +1,10 @@
 package industries.angelic.wawelauth.wawelclient;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
@@ -22,20 +22,13 @@ public class ConnectionProviderCache {
     /** Begin a new capability announcement. Player mappings follow separately. */
     public void setProviders(List<ClientProvider> providers) {
         clear();
-        this.providers = providers != null ? new CopyOnWriteArrayList<>(providers) : Collections.emptyList();
+        this.providers = providers != null ? new ArrayList<>(providers) : Collections.emptyList();
     }
 
     /** Default provider for the current connection, or null if vanilla/disconnected. */
     public ClientProvider getDefaultProvider() {
         List<ClientProvider> current = this.providers;
         return current.isEmpty() ? null : current.get(0);
-    }
-
-    /**
-     * Get all providers for the current connection.
-     */
-    public List<ClientProvider> getProviders() {
-        return Collections.unmodifiableList(providers);
     }
 
     /** Associate a player UUID with the provider that authenticated them. */
@@ -57,23 +50,6 @@ public class ConnectionProviderCache {
         for (ClientProvider provider : providers) {
             if (target.equals(ProviderEndpoint.key(provider.getSessionServerUrl()))
                 || target.equals(ProviderEndpoint.sessionKeyFromRoot(provider.getApiRoot()))) {
-                return provider;
-            }
-        }
-        return null;
-    }
-
-    /** Find a provider by public key fingerprint, or null. */
-    public ClientProvider findByPublicKeyFingerprint(String fingerprint) {
-        if (fingerprint == null || fingerprint.trim()
-            .isEmpty()) return null;
-        String normalized = fingerprint.trim()
-            .toLowerCase();
-        for (ClientProvider provider : providers) {
-            String providerFingerprint = provider.getPublicKeyFingerprint();
-            if (providerFingerprint != null && normalized.equals(
-                providerFingerprint.trim()
-                    .toLowerCase())) {
                 return provider;
             }
         }

@@ -1,0 +1,83 @@
+// Each loader registers launcher import separately so it can be omitted without changing shared screens.
+def remapped = project.remappedDistribution
+def curseForgeJar = tasks.register('curseForgeJar', Jar) {
+    group = 'build'
+    description = 'Build the client and server without the optional launcher import integration.'
+    dependsOn remapped
+    archiveClassifier = 'curseforge'
+    from({ zipTree(remapped.get().outputs.files.singleFile) }) {
+        exclude 'META-INF/MANIFEST.MF', 'industries/angelic/wawelauth/**/LauncherImport*.class'
+        filesMatching('assets/wawelauth/lang/*.json') {
+            filter { String line ->
+                def entries = new groovy.json.JsonSlurper().parseText(line)
+                groovy.json.JsonOutput.toJson(entries.findAll { key, value -> !key.startsWith('wawelauth.gui.launcher_import.') })
+            }
+        }
+    }
+}
+tasks.assemble { dependsOn curseForgeJar }
+
+tasks.register('verifyCurseForgeJar') {
+    dependsOn curseForgeJar
+    inputs.file(curseForgeJar.flatMap { it.archiveFile })
+    doLast {
+        def jar = curseForgeJar.get().archiveFile.get().asFile
+        new java.util.zip.ZipFile(jar).withCloseable { zip ->
+            assert zip.getEntry('industries/angelic/wawelauth/mc1201/client/ClientAccounts.class')
+            assert zip.getEntry('assets/wawelauth/lang/en_us.json')
+            zip.entries().each { entry ->
+                if (!entry.directory && (entry.name == 'fabric.mod.json' || entry.name.startsWith('industries/angelic/wawelauth/') ||
+                    entry.name.startsWith('assets/wawelauth/lang/'))) {
+                    def contents = zip.getInputStream(entry).getText('ISO-8859-1')
+                    assert !entry.name.contains('LauncherImport') && !contents.contains('LauncherImport') &&
+                        !contents.contains('launcher_import') : "Launcher import reference in ${entry.name}"
+                }
+            }
+        }
+    }
+}
+tasks.check { dependsOn tasks.verifyCurseForgeJar }
+
+// Check the final remapped files, including generated translations and assets shared with the web UI.
+def assetRoot = file('../../src/main/resources/assets/wawelauth')
+def publicAssets = fileTree(assetRoot) {
+    include 'default-providers/**', 'web/**', 'Logo_Dragon_Outline.png'
+}
+def translations = fileTree(assetRoot) { include 'lang/*.lang' }
+tasks.register('verifySharedAssets') {
+    group = 'verification'
+    dependsOn remapped, curseForgeJar
+    inputs.files(remapped, curseForgeJar, translations, publicAssets)
+    doLast {
+        [remapped, curseForgeJar].each { artifact ->
+            def archive = artifact.get().outputs.files.singleFile
+            new java.util.zip.ZipFile(archive).withCloseable { jar ->
+                def read = { name ->
+                    def entry = jar.getEntry("assets/wawelauth/$name")
+                    if (!entry) throw new GradleException("Missing $name in ${archive.name}")
+                    jar.getInputStream(entry).withCloseable { it.bytes }
+                }
+                publicAssets.visit { item ->
+                    if (item.directory) return
+                    def path = item.path == 'Logo_Dragon_Outline.png' ? 'logo_dragon_outline.png' : item.path
+                    if (!Arrays.equals(item.file.bytes, read(path)))
+                        throw new GradleException("Changed $path in ${archive.name}")
+                }
+                translations.each { source ->
+                    def name = source.name.toLowerCase(Locale.ROOT).replace('.lang', '.json')
+                    def entries = new groovy.json.JsonSlurper().parse(read("lang/$name"))
+                    source.eachLine('UTF-8') { line ->
+                        int at = line.indexOf('=')
+                        if (at < 1 || !line.startsWith('wawelauth.')) return
+                        def key = line.substring(0, at)
+                        if (key.startsWith('wawelauth.config.launcherimport')) return
+                        if (artifact == curseForgeJar && key.startsWith('wawelauth.gui.launcher_import.')) return
+                        if (entries[key] != line.substring(at + 1))
+                            throw new GradleException("Missing or different $key in ${archive.name} ($name)")
+                    }
+                }
+            }
+        }
+    }
+}
+tasks.check { dependsOn tasks.verifySharedAssets }

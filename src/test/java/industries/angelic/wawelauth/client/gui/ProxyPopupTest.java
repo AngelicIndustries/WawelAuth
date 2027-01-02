@@ -42,11 +42,6 @@ public class ProxyPopupTest extends FakeFormHost implements PopupView.Canvas {
     }
 
     @Override
-    public int accent() {
-        return 0;
-    }
-
-    @Override
     public void fill(int left, int top, int right, int bottom, int color) {}
 
     @Test

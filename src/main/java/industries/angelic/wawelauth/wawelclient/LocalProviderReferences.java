@@ -5,7 +5,6 @@ import java.util.Locale;
 import java.util.Set;
 
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 
 /** A snapshot of this instance's saved servers. Absence only warrants a question, never automatic removal. */
 public final class LocalProviderReferences {
@@ -14,7 +13,7 @@ public final class LocalProviderReferences {
     private final Set<String> fingerprints = new HashSet<>();
 
     public static boolean managed(ClientProvider provider) {
-        return provider != null && provider.getType() == ProviderType.CUSTOM && !provider.isManualEntry();
+        return provider != null && provider.isManagedLocal();
     }
 
     private static String key(String value) {

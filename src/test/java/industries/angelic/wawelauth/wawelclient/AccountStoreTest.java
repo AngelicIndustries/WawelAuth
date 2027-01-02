@@ -3,8 +3,12 @@ package industries.angelic.wawelauth.wawelclient;
 import java.io.File;
 import java.nio.file.Files;
 import java.sql.DriverManager;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.Assert;
 import org.junit.Rule;
@@ -22,6 +26,32 @@ public class AccountStoreTest {
 
     @Rule
     public final TemporaryFolder temp = new TemporaryFolder();
+
+    @Test
+    public void bindingChecksFollowStoreLifetimeAndObserveOtherInstances() throws Exception {
+        File home = temp.newFolder();
+        List<Set<Long>> snapshots = new ArrayList<>();
+        AccountStore client = new AccountStore(home, home, store -> snapshots.add(store.savedAccountIds()));
+        try (client; AccountStore other = new AccountStore(home, home, ignored -> {})) {
+            long first = client.accounts.create(OfflineAccount.create("Alice"));
+            long second = other.accounts.create(OfflineAccount.create("Bob"));
+            Assert.assertTrue(snapshots.isEmpty());
+            client.start();
+            client.start();
+            Assert.assertEquals(Collections.singletonList(Set.of(first, second)), snapshots);
+            other.accounts.delete(first);
+            client.refreshBindings();
+            Assert.assertEquals(Set.of(second), snapshots.get(1));
+            client.manager.removeAccount(second)
+                .get(5, TimeUnit.SECONDS);
+            Assert.assertEquals(3, snapshots.size());
+            Assert.assertTrue(
+                snapshots.get(2)
+                    .isEmpty());
+        }
+        client.close();
+        Assert.assertThrows(IllegalStateException.class, client::start);
+    }
 
     @Test
     public void independentClientsSeeSameProviderAndIdentity() throws Exception {

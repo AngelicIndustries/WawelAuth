@@ -4,11 +4,11 @@ import static net.minecraft.client.resources.language.I18n.get;
 
 import java.util.function.Consumer;
 
-import industries.angelic.wawelauth.client.auth.LoginPlugin;
 import industries.angelic.wawelauth.client.auth.PluginAction;
 import industries.angelic.wawelauth.client.gui.AccountActionIcon;
 import industries.angelic.wawelauth.client.gui.PluginSession;
-import industries.angelic.wawelauth.client.gui.PluginToolsPopup.Tool;
+import industries.angelic.wawelauth.client.gui.PluginPause;
+import industries.angelic.wawelauth.client.gui.PopupPalette;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding.Assistance;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import net.minecraft.ChatFormatting;
@@ -16,7 +16,6 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -150,39 +149,37 @@ public final class PluginControls {
     public static void pause(Screen parentScreen, Consumer<Button> add) {
         var context = active;
         if (!(parentScreen instanceof PauseScreen) || context == null || !context.current()) return;
-        var prompts = context.prompts;
-        var mc = Minecraft.getInstance();
-        int slot = 0;
-        if (prompts.canLogOut()) {
-            icon(add, slot++, AccountActionIcon.REMOVE, get("wawelauth.gui.plugin_login.logout_button", LoginPlugin.AUTHME.displayName),
-                () -> { if (context.current() && prompts.canLogOut()) mc.setScreen(new PluginTools(context, Tool.AUTHME_LOGOUT)); });
-        } else if (context.hasForm()) {
-            icon(add, slot++, AccountActionIcon.LOGIN, prompts.plugin().displayName, () -> {
-                if (!context.current() || !context.hasForm() || prompts.canLogOut()) return;
-                prompts.take(Util.getMillis());
-                mc.setScreen(new PluginForm(context, prompts.suggestion() == null ? PluginAction.LOGIN
-                    : prompts.suggestion(), false, null));
+        var buttons = PluginPause.buttons(context);
+        for (int slot = 0; slot < buttons.size(); slot++) {
+            var control = buttons.get(slot);
+            icon(add, slot, buttons.size(), control.icon, control.label(context), () -> {
+                if (!context.current() || !control.available(context)) return;
+                var mc = Minecraft.getInstance();
+                if (control.tool != null) {
+                    mc.setScreen(new PluginTools(context, control.tool));
+                } else {
+                    var prompts = context.prompts;
+                    prompts.take(Util.getMillis());
+                    mc.setScreen(new PluginForm(context, prompts.suggestion() == null ? PluginAction.LOGIN
+                        : prompts.suggestion(), false, null));
+                }
             });
-        }
-        if (context.canManage()) {
-            icon(add, slot++, AccountActionIcon.FINGERPRINT, get("wawelauth.gui.limbo.factor_title"),
-                () -> { if (context.current() && context.canManage()) mc.setScreen(new PluginTools(context, Tool.FACTOR)); });
-            icon(add, slot, AccountActionIcon.REMOVE, get("wawelauth.gui.plugin_login.logout_button", LoginPlugin.LIMBOAUTH.displayName),
-                () -> { if (context.current() && context.canManage()) mc.setScreen(new PluginTools(context, Tool.LIMBO_LOGOUT)); });
         }
     }
 
-    private static void icon(Consumer<Button> add, int slot, AccountActionIcon icon, String label, Runnable click) {
+    private static void icon(Consumer<Button> add, int slot, int count, AccountActionIcon icon, String label, Runnable click) {
         var title = Component.literal(label);
-        var button = new Button(6 + slot * 24, 6, 20, 20, title, b -> click.run(), text -> text.get()) {
+        var button = new Button(AccountActionIcon.pauseLeft(slot), AccountActionIcon.PAUSE_TOP,
+            AccountActionIcon.PAUSE_SIZE, AccountActionIcon.PAUSE_SIZE, title, b -> click.run(), text -> text.get()) {
             @Override public void renderString(GuiGraphics g, net.minecraft.client.gui.Font font, int color) {
-                if (icon == AccountActionIcon.REMOVE) g.setColor(1, .32f, .32f, 1);
-                g.blit(ManagerScreen.ACTIONS, getX() + 4, getY() + 4, icon.u, 0, AccountActionIcon.SIZE,
-                    AccountActionIcon.SIZE, AccountActionIcon.SHEET_WIDTH, AccountActionIcon.SIZE);
-                g.setColor(1, 1, 1, 1);
+                int x = getX() + AccountActionIcon.PAUSE_INSET, y = getY() + AccountActionIcon.PAUSE_INSET;
+                int size = AccountActionIcon.SIZE;
+                GuiIcons.blit(g, ManagerScreen.ACTIONS, x + 1, y + 1, size, size, icon.u, AccountActionIcon.SHEET_WIDTH, 0xFF000000);
+                GuiIcons.blit(g, ManagerScreen.ACTIONS, x, y, size, size, icon.u, AccountActionIcon.SHEET_WIDTH, icon.color(isHoveredOrFocused()));
+                if (isHoveredOrFocused()) PluginPause.tooltip(g::fill, count, font.width(label), font.lineHeight,
+                    (left, top) -> g.drawString(font, label, left, top, PopupPalette.TEXT_PRIMARY, false));
             }
         };
-        button.setTooltip(Tooltip.create(title));
         add.accept(button);
     }
 }

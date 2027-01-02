@@ -10,6 +10,8 @@ Run each build from the checkout root. The wrapper is shared. Each project owns 
 
 Run Gradle on JDK 25 with a JDK 17 toolchain for the modern targets. Use the remapped jar in the table for a client or a dedicated server. The jars ending in `-thin.jar` and `-unobfuscated.jar` are build intermediates. Each `clean` affects only its own project. Both modern builds also produce a `-curseforge.jar` variant that omits the launcher import prompt and integration.
 
+Run `./ports/check.sh` to build and test all three targets in sequence, then run the Python harness tests. Pass `--offline` to use cached Gradle dependencies. The modern builds check the shared translations, provider defaults, logo and web files in both distribution jars. [Packaged client replays](../tests/harness/README.md) run separately.
+
 ## Sharing code
 
 The [shared 1.20.1 build](minecraft1201/shared.gradle) selects portable Java files and tests directly from the root source trees. The clients use the same account store, provider registry, account picker, login and registration forms, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
@@ -308,7 +310,7 @@ Pass `--proxies` separately to test the two proxy editors, a game join and a ref
 
 Pass `--manager` to exercise the manager in a disposable instance. This checks both ways in from multiplayer, the signed skin and cape, cape visibility, offline account removal and cancellation, and the full custom provider lifecycle. Browsing must preserve the server selection without joining.
 
-Pass `--accounts` for a separate three-launch replay. It checks direct rejoin after expiry, renewal and choosing the existing account in a second game directory. Both directories share a disposable OS data directory.
+Pass `--accounts` for a separate three-launch replay. It checks startup renewal and direct rejoin, then keeps the game open while a second client deletes the shared account. Reopening Multiplayer must clear the stale choice in the first client. Both clients use disposable directories.
 
 Pass `--collisions` to launch two clients on separate private displays. Both providers issue `WaAlpha` with distinct UUIDs. The replay checks each player’s view of the other’s skin, cape, tab face and chat name, then uses Tab to address a private message by provider and checks the operator UUID, automatic XP scores and team membership before reconnecting `WaAlpha_2` alone. This mode uses optional secure profiles so both synthetic accounts can send chat.
 

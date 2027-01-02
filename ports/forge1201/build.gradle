@@ -50,5 +50,5 @@ renamer.classes(distribution) { archiveClassifier = '' }
 tasks.assemble { dependsOn tasks.renameDistributionJar }
 
 ext.remappedDistribution = tasks.named('renameDistributionJar')
-apply from: '../minecraft1201/curseforge.gradle'
+apply from: '../minecraft1201/distributions.gradle'
 tasks.curseForgeJar { manifest.attributes('MixinConfigs': mixins) }

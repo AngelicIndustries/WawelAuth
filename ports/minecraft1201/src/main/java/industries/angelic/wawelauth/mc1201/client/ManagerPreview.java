@@ -9,6 +9,9 @@ import com.mojang.math.Axis;
 import industries.angelic.wawelauth.client.gui.ManagerPanel;
 import industries.angelic.wawelauth.client.gui.PreviewBackMode;
 import industries.angelic.wawelauth.client.gui.PreviewLayout;
+import industries.angelic.wawelauth.client.gui.TextureSave;
+import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import industries.angelic.wawelauth.mc1201.client.AccountTextures.Look;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -49,9 +52,21 @@ final class ManagerPreview {
         PlayerFaceRenderer.draw(g, textures.look(row, provider).skin, x, y, size);
     }
 
-    byte[] source(ManagerPanel panel, boolean skin) {
-        var row = textures.cached(panel.accountId());
-        return row == null ? null : skin ? row.skinBytes : row.capeBytes;
+    TextureSave.Source source(ManagerPanel panel, boolean skin) {
+        var look = textures.cached(panel.accountId());
+        if (look == null) return null;
+        byte[] bytes = skin ? look.skinBytes : look.capeBytes;
+        if (bytes != null) return () -> bytes;
+        // Vanilla owns Microsoft textures. Use the exact preview's original cache file, never the default skin.
+        var location = skin ? look.skin : look.cape;
+        if (location == null || !BuiltinProviders.isMojangProvider(panel.providerName())
+            || !(mc.getTextureManager().getTexture(location, null) instanceof PlayerTextures.SkinProcessor texture))
+            return null;
+        return cachedSource(texture.wawelauth$cacheFile(), skin ? Type.SKIN : Type.CAPE);
+    }
+
+    static TextureSave.Source cachedSource(java.io.File file, Type type) {
+        return file != null && file.isFile() ? () -> PlayerTextures.read(type, file.toPath()).data() : null;
     }
 
     boolean draw(GuiGraphics g, ManagerPanel panel, int x, int y, int w, int h, int mouseX, int mouseY) {

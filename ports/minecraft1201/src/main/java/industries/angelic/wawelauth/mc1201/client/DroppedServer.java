@@ -3,6 +3,7 @@ package industries.angelic.wawelauth.mc1201.client;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.function.Predicate;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.Util;
@@ -16,6 +17,13 @@ final class DroppedServer {
     private DroppedServer() {}
 
     static boolean save(File directory, CompoundTag entry) {
+        return update(directory, rows -> {
+            entry.putBoolean("hidden", false);
+            return rows.add(entry);
+        });
+    }
+
+    static boolean update(File directory, Predicate<ListTag> edit) {
         File target = new File(directory, "servers.dat");
         try {
             CompoundTag root = NbtIo.read(target);
@@ -30,8 +38,7 @@ final class DroppedServer {
                     || !existing.isEmpty() && existing.getElementType() != Tag.TAG_COMPOUND) return false;
                 rows = existing;
             }
-            entry.putBoolean("hidden", false);
-            rows.add(entry);
+            if (!edit.test(rows)) return true;
             var tmp = Files.createTempFile(directory.toPath(), "servers", ".dat");
             try {
                 NbtIo.write(root, tmp.toFile());
@@ -41,7 +48,7 @@ final class DroppedServer {
                 Files.deleteIfExists(tmp);
             }
         } catch (IOException | RuntimeException failed) {
-            LogUtils.getLogger().warn("Couldn't add dropped server", failed);
+            LogUtils.getLogger().warn("Could not update saved servers", failed);
             return false;
         }
     }
