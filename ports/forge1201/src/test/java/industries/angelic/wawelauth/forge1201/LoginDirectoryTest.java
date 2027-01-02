@@ -37,6 +37,29 @@ public class LoginDirectoryTest {
     }
 
     @Test
+    public void commandsUseCommittedServerNamesAcrossRestarts() throws IOException {
+        configure(ISSUER, "https://second.example/sessionserver");
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        Files.createDirectories(names.getParent());
+        var directory = new ServerNames(new WorldNames(names));
+        try (var original = directory.reserve(first, ISSUER, "Jack");
+             var duplicate = directory.reserve(second, "https://second.example/sessionserver", "Jack")) {
+            original.admit();
+            duplicate.admit();
+        }
+        directory.logout(first);
+        try (var renamed = directory.reserve(first, ISSUER, "NewName")) {
+            renamed.admit();
+        }
+        try (var live = LoginDirectory.open(config, world, true, "test")) {
+            assertEquals(new GameProfile(first, "Jack"), live.assignedProfile("jack"));
+            assertEquals(new GameProfile(second, "Jack_2"), live.assignedProfile("JACK_2"));
+            assertNull(live.assignedProfile("NewName"));
+            assertNull(live.assignedProfile("Missing"));
+        }
+    }
+
+    @Test
     public void lanRequiresExplicitOfflineOptInAndNeverAdmitsVanillaFallbackProfiles() throws IOException {
         var owner = new GameProfile(UUID.randomUUID(), "Host");
         var fallback = new GameProfile(UuidUtil.offlinePlayerUuid("Guest"), "Guest");

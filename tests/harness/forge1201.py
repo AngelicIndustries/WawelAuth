@@ -109,7 +109,7 @@ def check_status(port, providers):
     return plain
 
 
-def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, expected_paths=None):
+def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, expected_paths=None, playing=None):
     # A fresh protocol 763 client and a single synthetic issuer response, local to this run.
     with socket.create_connection((HOST, port), timeout=15) as sock, sock.makefile("rb") as stream:
         send(sock, b"\x00\xfb\x05" + field(HOST.encode()) + port.to_bytes(2, "big") + b"\x02")
@@ -160,6 +160,8 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
                 require(varint(result) == 1 and block(result) == b"waFixture" and block(result) == b"example",
                         "lost profile properties")
             require(block(Response()), "expected play traffic")
+            if playing:
+                playing()
         require(not issuer.joins, "provider did not receive the matching join")
         expected = [] if local_join else (["first"] if route == "first" else ["first", "second"])
         if expected_paths is None:
@@ -248,6 +250,8 @@ def replay(root, args, issuer):
         join(port, issuer, "WaOther", ALPHA, "first", "different provider")
         join(port, issuer, "WaAlpha", ALPHA, "second")
         wait(lambda: "WaAlpha joined the game" in read(log), "returning player", process)
+        commands(process, log, "team add restored", "team join restored WaAlpha",
+                 "scoreboard objectives add kept dummy", "scoreboard players set WaAlpha kept 37")
 
     # Keep the actual saves and simulate restoring one missing row from a backup.
     review = root / "world/data/wawelauth-names-review.json"
@@ -266,9 +270,107 @@ def replay(root, args, issuer):
     with running(root, args.java, 4) as (process, log):
         require(not review.exists() and len(json.loads(names.read_text())) == 2, "incomplete review import")
         join(port, issuer, "WaOther", ALPHA, "first", "different provider")
-        join(port, issuer, "WaAlpha", ALPHA, "second")
-        wait(lambda: "WaAlpha joined the game" in read(log), "reviewed player", process)
-        print("Verified ownership review, partial restore and original provider admission", flush=True)
+        def check_restored_player():
+            wait(lambda: "WaAlpha joined the game" in read(log), "reviewed player", process)
+            reply = commands(process, log, "execute as @a[team=restored] if score @s kept matches 37 run say wa-restored")
+            require("wa-restored" in reply, "team or score did not survive the reviewed restore")
+
+        join(port, issuer, "WaAlpha", ALPHA, "second", playing=check_restored_player)
+        print("Verified ownership review, partial restore, team, score and original provider admission", flush=True)
+
+
+def commands(process, log, *lines):
+    marker = "wa-check-" + secrets.token_hex(5)
+    start = len(read(log))
+    process.stdin.write("\n".join((*lines, "say " + marker)) + "\n")
+    process.stdin.flush()
+    wait(lambda: marker in read(log)[start:], "console round trip", process, 15)
+    output = read(log)[start:]
+    require("unexpected error" not in output.lower() and "exception" not in output.lower(), "command failed: " + output[-500:])
+    return output
+
+
+def replay_commands(root, args, issuer):
+    providers = [{"name": key, "sessionServerUrl": f"http://{HOST}:{issuer.server_port}/{key}"}
+                 for key in ("first", "second")]
+    port = prepare(root, args, providers)
+    # A restored world with two providers sharing an original name. The profile cache predates the assignments.
+    players = {ALPHA: "WaAlpha", BETA: "WaAlpha_2"}
+    owners = root / "world/data/wawelauth-names.json"
+    owners.parent.mkdir(parents=True)
+    owners.write_text(json.dumps([dict(id=str(uid), issuer=provider["sessionServerUrl"], original="WaAlpha", name=name)
+                                  for (uid, name), provider in zip(players.items(), providers)]))
+    cache = root / "usercache.json"
+    stale = [dict(name=name, uuid=str(BETA), expiresOn="2050-01-01 00:00:00 +0000")
+             for name in ("WaAlpha", "WaUnknown")]
+    cache.write_text(json.dumps(stale))
+
+    def check(filename, *expected):
+        rows = json.loads((root / (filename + ".json")).read_text())
+        found = [(UUID(row["uuid"]), row["name"]) for row in rows]
+        require(sorted(found) == sorted((uid, players[uid]) for uid in expected), f"{filename}: wrong targets {found}")
+
+    with running(root, args.java, 1) as (process, log):
+        result = commands(process, log, "op waalpha", "whitelist add WAALPHA_2", "ban WaAlpha_2 fixture",
+                          "op WaUnknown")
+        check("ops", ALPHA)
+        check("whitelist", BETA)
+        check("banned-players", BETA)
+        require(result.count("That player does not exist") == 1, "unassigned cache entry resolved")
+        commands(process, log, "team add first", "team add second", "team join first WaAlpha",
+                 "team join second WaAlpha_2", "scoreboard objectives add points dummy",
+                 "scoreboard players set WaAlpha points 13", "scoreboard players set WaAlpha_2 points 29",
+                 "scoreboard players set #fixture points 7", "scoreboard objectives add elapsed minecraft.custom:minecraft.play_time")
+        print("Verified stale cache, omitted cache entry and unknown name against UUIDs on disk", flush=True)
+
+    cache.unlink(missing_ok=True)
+    with running(root, args.java, 2) as (process, log):
+        def run(*lines):
+            return commands(process, log, *lines)
+
+        run("deop WaAlpha", "whitelist remove waalpha_2", "pardon WAALPHA_2")
+        for filename in ("ops", "whitelist", "banned-players"):
+            check(filename)
+        run("execute run op WaAlpha_2", "whitelist add WaAlpha", "ban WaAlpha")
+        check("ops", BETA)
+        check("whitelist", ALPHA)
+        check("banned-players", ALPHA)
+        run("pardon WaAlpha", "deop WaAlpha_2")
+        check("ops")
+        check("banned-players")
+        for name, points in (("WaAlpha", 13), ("WaAlpha_2", 29), ("#fixture", 7)):
+            reply = run(f"execute if score {name} points matches {points} run say wa-points-ok")
+            require("wa-points-ok" in reply, "wrong score after restart for " + name)
+        for team, name in zip(("first", "second"), players.values()):
+            reply = run("team list " + team)
+            require(re.search(r"\b" + name + r"\b", reply), "wrong team after restart: " + reply[-400:])
+
+        def online():
+            wait(lambda: "WaAlpha joined the game" in read(log), "online target", process)
+            reply = run("op @a[team=first]", "execute if score @a[limit=1] points matches 13 run say wa-live-ok")
+            check("ops", ALPHA)
+            require("wa-live-ok" in reply, "online score or team mismatch")
+            run("deop waalpha")
+            check("ops")
+            wait(lambda: "wa-ticks-ok" in run("execute if score WaAlpha elapsed matches 1.. run say wa-ticks-ok"),
+                 "automatic play time for assigned name", process, 5)
+
+        join(port, issuer, "WaAlpha", ALPHA, "first", playing=online)
+        wait(lambda: "WaAlpha left the game" in read(log), "player release", process)
+        join(port, issuer, "WaAlpha", ALPHA, "second", "different provider")
+        print("Verified empty cache, selectors, live and offline commands, teams and scores", flush=True)
+
+    # Dedicated Forge with WA installed but no providers must retain vanilla lookup.
+    control = root / "control"
+    control.mkdir()
+    prepare(control, args, [])
+    (control / "config/wawelauth/fallback-servers.json").unlink()
+    (control / "usercache.json").write_text(json.dumps(stale[:1]))
+    with running(control, args.java, 3, wa=False) as (process, log):
+        commands(process, log, "op WaAlpha")
+        rows = json.loads((control / "ops.json").read_text())
+        require([UUID(row["uuid"]) for row in rows] == [BETA], "inactive WA changed vanilla lookup")
+        print("Verified vanilla cache lookup with WA inactive", flush=True)
 
 
 def replay_local(root, args, issuer):
@@ -443,10 +545,13 @@ def fixture(handler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--local-auth", action="store_true", help="host Local Auth on the game port")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--local-auth", action="store_true", help="host Local Auth on the game port")
+    mode.add_argument("--commands", action="store_true", help="verify assigned moderation targets, teams and scores")
     args = arguments(parser)
     with fixture(Provider) as (root, issuer):
-        (replay_local if args.local_auth else replay)(root, args, issuer)
+        run = replay_commands if args.commands else replay_local if args.local_auth else replay
+        run(root, args, issuer)
     print("PASS: Forge 1.20.1 joins, ownership and cleanup")
 
 

@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from forge import HOST, environment, read, require, stop_group, wait
-from forge1201 import ALPHA, BETA, Provider, arguments, check_status, fixture, join, prepare, running
+from forge1201 import ALPHA, BETA, Provider, arguments, check_status, commands, fixture, join, prepare, running
 
 VERSION = "1.20.1-forge-47.4.29"
 PLAYERS = {"first": ("WaAlpha", ALPHA), "second": ("WaBeta", BETA)}
@@ -1649,8 +1649,30 @@ def collide(first, second, server):
         for viewer, _, _ in clients:
             wait(lambda: f"<{name}> hello{route}" in read(viewer.client_log), "peer chat " + name, viewer.runner, 8)
         wait(lambda: "players online: WaAlpha, WaAlpha_2" in read(ui.client_log), "both names in /list", ui.runner, 8)
-    for ui, name, _ in clients:
+    for ui, _, _ in clients:
         ui.shot("chat")
+
+    # Exercise vanilla's automatic XP criterion and team selectors with both original names online.
+    def console(*lines):
+        return commands(server, first.log, *lines)
+
+    # The xp criterion tracks totalExperience. Vanilla's "set points" only changes level progress.
+    console("team add primary", "team add suffix", "team join primary WaAlpha", "team join suffix WaAlpha_2",
+            "scoreboard objectives add WaXP xp", "experience add WaAlpha 3 points", "experience add WaAlpha_2 5 points",
+            "op WaAlpha_2")
+    ops = first.log.parent / "ops.json"
+    require([(row["uuid"], row["name"]) for row in json.loads(ops.read_text())] == [(str(BETA), "WaAlpha_2")],
+            "wrong live operator")
+    console("deop WaAlpha_2")
+    require(not json.loads(ops.read_text()), "live operator was not removed")
+
+    def assigned_score(team, value):
+        check = f"execute as @a[team={team}] if score @s WaXP matches {value} run say wa-score-ok"
+        wait(lambda: "wa-score-ok" in console(check), f"{team} XP and team", server, 5)
+
+    assigned_score("primary", 3)
+    assigned_score("suffix", 5)
+    for ui, name, _ in clients:
         ui.disconnect(name, 1)
     first.quit()
     second.picker(1)
@@ -1659,6 +1681,8 @@ def collide(first, second, server):
     second.join_selected()
     second.joined(1, "WaAlpha_2", 2, "second")
     second.tab(1, ["second"])
+    assigned_score("suffix", 5)
+    print("Verified live suffix moderation, separate automatic scores and team on rejoin", flush=True)
     second.disconnect("WaAlpha_2", 2)
     second.quit()
 

@@ -33,6 +33,8 @@ Use a fresh dedicated server with `online-mode=true`. With no provider config or
 
 List every trusted provider, including Microsoft if wanted. WA checks enabled session servers in order and accepts the first positive response. Use HTTPS. Loopback HTTP is supported for tests. Provider details are public through marked server-list pings. Minecraft's optional IP check forwards the client address to each queried provider.
 
+On a dedicated server with WA verification active, use the assigned in-game name for `/op`, `/deop`, `/whitelist add`, `/whitelist remove`, `/ban` and `/pardon`. For example, `/op Jack_2` targets the second player even while both players are offline. WA ignores the vanilla name cache for these arguments. Unassigned names fail. For grants before the first join, use the Local Auth admin panel when available. Vanilla player selectors still work.
+
 To host accounts on the Minecraft port, create `config/wawelauth/server.json` with the public HTTPS origin and your registration policy. This example allows anyone to register. The default policy is `INVITE_ONLY`. Local Auth works alone or alongside the external providers above, with local joins checked first.
 
 ```json
@@ -151,6 +153,8 @@ python3 -B tests/harness/forge1201.py \
 The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. Add `--local-auth` to register and join over same-port HTTPS, then restart with a second issuer and check both logins.
 
 
+Pass `--commands` to verify the UUIDs written by moderation commands with a stale cache and after a restart with no cache. It also checks selectors, team and score persistence, and vanilla cache behavior with WA inactive.
+
 ### Graphical replay
 
 The graphical runner also needs an installed Forge 47.4.29 client distribution, Fjord with public 1.20.1 libraries and assets, McHarness, Xvfb, xdotool and ImageMagick on Linux. It creates its own game directory. It reads no launcher accounts or instance settings.
@@ -210,7 +214,7 @@ Pass `--manager` to exercise the manager in a disposable instance. This checks b
 
 Pass `--accounts` for a separate three-launch replay. It checks direct rejoin after expiry, renewal and choosing the existing account in a second game directory. Both directories share a disposable OS data directory.
 
-Pass `--collisions` to launch two clients on separate private displays. Both providers issue `WaAlpha` with distinct UUIDs. The replay checks each player’s view of the other’s skin, cape, tab face and chat name, then reconnects `WaAlpha_2` alone. This mode uses optional secure profiles so both synthetic accounts can send chat.
+Pass `--collisions` to launch two clients on separate private displays. Both providers issue `WaAlpha` with distinct UUIDs. The replay checks each player’s view of the other’s skin, cape, tab face and chat name, then checks the operator UUID, automatic XP scores and team membership before reconnecting `WaAlpha_2` alone. This mode uses optional secure profiles so both synthetic accounts can send chat.
 
 ### Chat policy replay
 

@@ -131,6 +131,12 @@ public final class LoginDirectory implements AutoCloseable {
         return names.find(id);
     }
 
+    /** Only committed, unique server names are command targets. Provider names may collide. */
+    public GameProfile assignedProfile(String name) {
+        var owner = names.find(name);
+        return owner == null ? null : new GameProfile(owner.id, owner.name);
+    }
+
     String issuer(UUID id) {
         var entry = names.find(id);
         return entry == null ? null : entry.issuer;
