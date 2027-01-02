@@ -3,7 +3,7 @@
 ## Standalone Velocity plugin
 
 Experimental target for Velocity 4.2.0 build 30 on Java 25 with
-Crucible dev-286 or Forge 1.20.1 backends. The proxy authenticates and owns the network
+Crucible dev-286 or Minecraft 1.20.1 backends on Forge or Fabric. The proxy authenticates and owns the network
 name directory. The backend mod authorizes each transfer before loading
 player data. The old McHarness plugins are test fixtures. Do not install
 them alongside this plugin.
@@ -29,7 +29,7 @@ Follow the private network and issuance steps below before first launch.
    needs a guarded backend. Keep server names stable.
 2. Set `online-mode = true` and `force-key-authentication = false` in
    `velocity.toml`. Set `player-info-forwarding-mode` to `"LEGACY"` for
-   Crucible or `"MODERN"` for Forge 1.20.1. This is a proxy-wide choice.
+   Crucible or `"MODERN"` for either 1.20.1 loader. This is a proxy-wide choice.
    Use one backend type per network. Configure the game ports on the
    private network. A minimal server list follows.
 
@@ -128,9 +128,10 @@ access to the service user. Keep the CA signing key off all game hosts.
 -Dwawelauth.proxyAdmission=/etc/wa/admission
 ```
 
-### Forge 1.20.1 backend
+### Minecraft 1.20.1 backend
 
-Use Forge 47.4.29 on Java 17 with the packaged WA port. Start with a fresh
+Use Forge 47.4.29 or Fabric Loader 0.20.1 with Fabric API 0.92.13+1.20.1.
+Install the matching [packaged WA port](../../ports/README.md) on Java 17. Start with a fresh
 world. Use the three backend JVM options above, the private `server-ip`,
 `online-mode=false` and `enforce-secure-profile=false`. Leave Local Auth
 disabled and omit `config/wawelauth/fallback-servers.json`. Copy Velocity's
@@ -140,7 +141,7 @@ protected link. Keep it private and carry it over when replacing the bundle.
 WA handles [Velocity modern forwarding](https://docs.papermc.io/velocity/player-information-forwarding/)
 itself. Use a single forwarding handler. The separate admission connection
 confirms the destination and the proxy's durable name reservation before
-Forge loads the player. The backend records `data/wawelauth-velocity` in
+Minecraft loads the player. The backend records `data/wawelauth-velocity` in
 the world and refuses startup if its proxy settings go missing.
 
 For packs requiring the [full Forge handshake](https://docs.papermc.io/velocity/server-compatibility/),
@@ -187,8 +188,8 @@ timeouts with disposable Linux loopback endpoints.
 
 ## Compare existing WA name directories
 
-This database-only check is for 1.7.10. For Forge 1.20.1 use the
-[stopped-world planner](#forge-1201-snapshots) instead.
+This database-only check is for 1.7.10. For both 1.20.1 loaders use the
+[stopped-world planner](#minecraft-1201-snapshots) instead.
 
 Use JDK 25 and the assembled WA jar. Supply complete SQLite backups of the
 individual backends. Use a consistent snapshot from a stopped server or
@@ -267,16 +268,16 @@ arbitrary plugin stores and region data. Verify those separately. No files
 are imported, no issuer is contacted and the proposal is never applied.
 Run `python3 -B tools/proxy/test_plan.py "$WA"` for the offline checks.
 
-### Forge 1.20.1 snapshots
+### Minecraft 1.20.1 snapshots
 
-Use the same planner with `--forge1201` and the packaged Forge 1.20.1 WA
-jar. Keep this flag on both commands. All supplied worlds must use the same
+Use the same planner with `--mc1201` and the packaged Forge or Fabric
+1.20.1 WA jar. The older `--forge1201` spelling selects the same snapshot format. Keep this flag on both commands. All supplied worlds must use the same
 platform. Supply stopped **direct-login** servers before they were put
 behind a proxy. Each snapshot needs both `world/data/wawelauth-names.json`
 and `config/wawelauth/data/wawelauth.db`. Neither file alone is sufficient.
 
 ```sh
-python3 -B tools/proxy/plan.py --forge1201 --wa "$FORGE_WA" \
+python3 -B tools/proxy/plan.py --mc1201 --wa "$WA_1201" \
     survival=/backups/survival creative=/backups/creative > migration-plan.json
 ```
 
@@ -301,15 +302,15 @@ direct-login worlds as named inputs. Keep backups of all existing network
 worlds for rollback. This command builds a separate trial database.
 
 ```sh
-python3 -B tools/proxy/plan.py --forge1201 --wa "$FORGE_WA" \
+python3 -B tools/proxy/plan.py --mc1201 --wa "$WA_1201" \
     --proxy /backups/proxy/plugins/wawelauth creative=/backups/creative > expansion.json
 # Inspect expansion.json and save its SHA-256 as APPROVED_SHA256.
-python3 -B tools/proxy/stage.py --forge1201 --wa "$FORGE_WA" \
+python3 -B tools/proxy/stage.py --mc1201 --wa "$WA_1201" \
     --proxy /backups/proxy/plugins/wawelauth creative=/backups/creative \
     --approve "$APPROVED_SHA256" --output /private/staging/names.db
 ```
 
-For 1.7.10 omit `--forge1201` and use its assembled WA jar. Review
+For 1.7.10 omit `--mc1201` and use its assembled WA jar. Review
 `servers.@proxy` and `proposal.additions` alongside the full proposal.
 The proxy's existing owners and holds remain in the result. Identical
 assignments collapse to one row. An existing hold keeps its source.
@@ -360,15 +361,15 @@ file or SQLite sidecar stops publication. Keep the receipt with the reviewed
 plan. Check the database digest and enable the required `galacticraft` and
 `enderStorage` flags in the disposable proxy's `velocity.json`.
 
-For Forge 1.20.1, repeat the exact inputs from the Forge plan.
+For 1.20.1, repeat the exact inputs from the reviewed plan.
 
 ```sh
-python3 -B tools/proxy/stage.py --forge1201 --wa "$FORGE_WA" \
+python3 -B tools/proxy/stage.py --mc1201 --wa "$WA_1201" \
     survival=/backups/survival creative=/backups/creative \
     --approve "$APPROVED_SHA256" --output /private/staging/names.db
 ```
 
-For the trial, start with separate [Forge backend](#forge-1201-backend)
+For the trial, start with separate [1.20.1 backend](#minecraft-1201-backend)
 directories. Copy each reviewed world and its own access lists to its
 matching backend. Keep the original snapshots intact. Set aside
 `data/wawelauth-names.json` from each **trial world copy** before launch.
@@ -394,6 +395,6 @@ reachable through the endpoints reviewed in the plan.
 Run `python3 -B tools/proxy/test_stage.py "$WA"` for offline checks or
 [the existing-world rehearsal](../../tests/harness/README.md#standalone-velocity-plugin)
 for the complete disposable run. The staging command never installs or
-rolls back a running server. For Forge 1.20.1, run
-`python3 -B tools/proxy/test_forge1201.py "$FORGE_WA"` and the
+rolls back a running server. For 1.20.1, run
+`python3 -B tools/proxy/test_forge1201.py "$WA_1201"` and the
 [Velocity replay](../../ports/README.md#velocity-replay) with `--migrate`.

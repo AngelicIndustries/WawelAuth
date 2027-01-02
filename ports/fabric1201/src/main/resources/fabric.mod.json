@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "wawelauth",
+  "version": "${modVersion}",
+  "name": "Wawel Auth",
+  "license": "LGPL-3.0-only",
+  "environment": "server",
+  "entrypoints": { "server": ["industries.angelic.wawelauth.mc1201.ServerPlatform"] },
+  "mixins": ["wawelauth.mc1201.mixins.json", "wawelauth.fabric1201.mixins.json"],
+  "accessWidener": "wawelauth.accesswidener",
+  "depends": {
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabricloader": ">=0.16.10",
+    "fabric-api": "*"
+  }
+}

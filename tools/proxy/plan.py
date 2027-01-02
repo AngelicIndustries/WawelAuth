@@ -1,4 +1,4 @@
-"""Read-only WA network migration plan for stopped 1.7.10 or Forge 1.20.1 server snapshots."""
+"""Read-only WA network migration plan for stopped 1.7.10 or Minecraft 1.20.1 server snapshots."""
 import argparse
 import gzip
 import hashlib
@@ -83,7 +83,7 @@ class Snapshot:
         if modern and not self.directory.is_file():
             raise ValueError(f"{label} needs a reviewed data/wawelauth-names.json")
         if not modern and (self.directory.exists() or self.review.exists()):
-            raise ValueError(f"Use --forge1201 for {label}")
+            raise ValueError(f"Use --forge1201 or --mc1201 for {label}")
         if checked(self.data / "wawelauth-velocity").exists():
             raise ValueError(f"{label} already uses a proxy directory. Supply pre-migration snapshots.")
         self.players = checked(self.world / "playerdata")
@@ -291,7 +291,7 @@ def forge_inventory(label, server):
         server.blockers.append("Resolve pending wawelauth-names-review.json before migration")
     rows = json.loads(server.directory.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(rows, list):
-        raise ValueError("Expected an array of Forge world assignments")
+        raise ValueError("Expected an array of 1.20.1 world assignments")
     for row in rows:
         uid = uuid(row["id"])
         if uid in server.world_owners or not all(re.fullmatch(r"[A-Za-z0-9_]{1,16}", row[k]) for k in ("name", "original")):
@@ -525,7 +525,8 @@ def arguments(description):
     cli.add_argument("--proxy", type=Path, help="stopped WA proxy folder containing names.db and velocity.json")
     cli.add_argument("--local", action="append", default=[], metavar="SERVER=SESSION_URL")
     cli.add_argument("--world", action="append", default=[], metavar="SERVER=DIRECTORY")
-    cli.add_argument("--forge1201", action="store_true", help="read Forge 1.20.1 world names and access bindings")
+    cli.add_argument("--mc1201", "--forge1201", dest="forge1201", action="store_true",
+                     help="read 1.20.1 world names and access bindings on Forge or Fabric")
     cli.add_argument("--galacticraft", action="store_true")
     cli.add_argument("--enderstorage", action="store_true")
     cli.add_argument("servers", nargs="+", metavar="SERVER=SNAPSHOT")

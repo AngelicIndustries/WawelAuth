@@ -1,4 +1,4 @@
-"""Replay online-mode joins against a disposable, loopback-only Forge 1.20.1 server."""
+"""Replay online-mode joins against a disposable, loopback-only Forge or Fabric 1.20.1 server."""
 import argparse
 from contextlib import closing, contextmanager
 import gzip
@@ -108,7 +108,7 @@ def status(port, marked):
         return json.loads(block(response))
 
 
-def check_status(port, providers):
+def check_status(port, providers, *, fabric=False):
     plain, marked, after = (status(port, flag) for flag in (False, True, False))
     require("angellib" not in plain and "angellib" not in after, "ordinary ping received WA data")
     payload = marked.pop("angellib")["wawelauth"]
@@ -117,8 +117,8 @@ def check_status(port, providers):
     advertised = payload["acceptedProviderDescriptors"]
     require([p["sessionServerUrl"] for p in advertised] == [p["sessionServerUrl"] for p in providers],
             "incorrect advertised providers")
-    require("forgeData" in plain and plain == marked == after, "modified Forge status")
-    print("Verified marked and ordinary Forge status responses", flush=True)
+    require(("forgeData" in plain) != fabric and plain == marked == after, "modified loader status")
+    print("Verified marked and ordinary status responses", flush=True)
     return plain
 
 
@@ -156,8 +156,22 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
             def read(self, count):
                 return cipher.update(stream.read(count))
 
+        outgoing = Cipher(algorithms.AES(secret), CFB8(secret)).encryptor()
         result = BytesIO(block(Response()))
         kind = varint(result)
+        while kind == 4:
+            start = result.tell()
+            varint(result)
+            transaction = result.getvalue()[start:result.tell()]
+            channel = block(result)
+            reply = b"\x00"
+            if channel == b"wawelauth:assigned_names":
+                require(result.read() == b"\x01", "unexpected name capability version")
+                if assigned:
+                    reply = b"\x01\x01"
+            sock.sendall(outgoing.update(field(b"\x02" + transaction + reply)))
+            result = BytesIO(block(Response()))
+            kind = varint(result)
         if refusal:
             require(kind == 0 and refusal in block(result).decode(), f"missing refusal for {name}: {refusal}")
         else:
@@ -190,8 +204,6 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
             if not proxy:
                 require(block(Response()), "expected play traffic")
             if playing:
-                outgoing = Cipher(algorithms.AES(secret), CFB8(secret)).encryptor()
-
                 def complete(command):
                     # Protocol 763, encrypted play with compression disabled by prepare().
                     sock.sendall(outgoing.update(field(b"\x09\x01" + field(command.encode()))))
@@ -224,8 +236,11 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
 @contextmanager
 def running(root, java, generation, *, wa=True, startup_error=None, jvm_args=(), launch_prefix=()):
     log = root / f"server-{generation}.log"
+    fabric = (root / "fabric-server-launch.jar").is_file()
+    loader = "Fabric" if fabric else "Forge"
+    launch = ["-jar", "fabric-server-launch.jar"] if fabric else ["@" + ARGS]
     cmd = [*launch_prefix, java, *jvm_args, "-Xms256M", "-Xmx1400M", "-XX:ActiveProcessorCount=3",
-           "-Duser.home=" + str(root), "-Djava.io.tmpdir=" + str(root), "@" + ARGS, "nogui"]
+           "-Duser.home=" + str(root), "-Djava.io.tmpdir=" + str(root), *launch, "nogui"]
     with log.open("w") as out:
         process = subprocess.Popen(cmd, cwd=root, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
                                    start_new_session=True, text=True, env={"HOME": str(root), "PATH": os.environ["PATH"]})
@@ -236,9 +251,13 @@ def running(root, java, generation, *, wa=True, startup_error=None, jvm_args=(),
                     "startup did not stop for " + startup_error)
             yield process, log
             return
-        wait(lambda: "Done (" in read(log), "Forge 1.20.1 startup", process, 120)
+        try:
+            wait(lambda: "Done (" in read(log), loader + " 1.20.1 startup", process, 120)
+        except RuntimeError:
+            print(read(log)[-10000:])
+            raise
         require(("Wawel Auth provider verification active" in read(log)) == wa, "unexpected WA server state")
-        print("Forge 1.20.1 ready", generation, flush=True)
+        print(loader, "1.20.1 ready", generation, flush=True)
         yield process, log
     finally:
         try:
@@ -261,8 +280,13 @@ def prepare(root, args, providers, *, gui=False, check_ip=True, port=0):
     with socket.socket() as address:
         address.bind((HOST, port))
         port = address.getsockname()[1]
-    (root / "defaultconfigs").mkdir()
-    (root / "defaultconfigs/forge-server.toml").write_text("[server]\nadvertiseDedicatedServerToLan=false\n")
+    if getattr(args, "fabric_api", None):
+        for name in ("fabric-server-launch.jar", "server.jar"):
+            shutil.copyfile(args.runtime / name, root / name)
+        shutil.copyfile(args.fabric_api, root / "mods/fabric-api.jar")
+    else:
+        (root / "defaultconfigs").mkdir()
+        (root / "defaultconfigs/forge-server.toml").write_text("[server]\nadvertiseDedicatedServerToLan=false\n")
     (root / "server.properties").write_text(
         f"server-ip={HOST}\nserver-port={port}\nonline-mode=true\nnetwork-compression-threshold={256 if gui else -1}\n"
         f"white-list={str(not gui).lower()}\nprevent-proxy-connections={str(check_ip).lower()}\n"
@@ -282,7 +306,7 @@ def replay(root, args, issuer):
     names = root / "world/data/wawelauth-names.json"
     moved = UUID("a17ba685-9a92-4f5c-9f1a-deeece52d311")
     with running(root, args.java, 1) as (process, log):
-        check_status(port, providers)
+        check_status(port, providers, fabric=bool(args.fabric_api))
         join(port, issuer, "WaDenied", ALPHA, "first", "not_whitelisted")
         require(json.loads(names.read_text()) == [], "denied login was persisted")
         process.stdin.write("whitelist off\n")
@@ -364,7 +388,24 @@ def replay(root, args, issuer):
                           "unless score WaOld kept matches 19 if score #fixture kept matches 71 "
                           "if score WaTaken kept matches 82 run say wa-persisted")
         require("wa-persisted" in result and "WaRenamed" in result and "WaOld" not in result, "incorrect saved board")
-        join(port, issuer, "WaTaken", UUID("88d226fe-e885-489e-b91f-d13b609323cf"), "first", "WaTaken_2")
+        guest = UUID("88d226fe-e885-489e-b91f-d13b609323cf")
+        join(port, issuer, "WaTaken", guest, "first", "WaTaken_2")
+        if args.fabric_api:
+            def renamed(profile, stream):
+                properties = {}
+                for _ in range(varint(profile)):
+                    key, value = block(profile), block(profile)
+                    require(profile.read(1) == b"\x00", "expected unsigned fixture properties")
+                    properties[key] = value
+                require(properties == {b"waFixture": b"example", b"wawelauth:original": b"WaTaken",
+                                       b"wawelauth:issuer": providers[0]["sessionServerUrl"].encode()},
+                        "wrong assigned profile hints")
+                require(block(stream), "missing assigned player traffic")
+                wait(lambda: "WaTaken_2 joined the game" in read(log), "assigned name admission", process)
+            join(port, issuer, "WaTaken", guest, "first", assigned="WaTaken_2", proxy=renamed)
+            wait(lambda: "WaTaken_2 left the game" in read(log), "assigned name release", process)
+            join(port, issuer, "WaTaken", guest, "first", "WaTaken_2")
+            print("Verified Fabric assigned-name negotiation is per connection")
         print("Verified second restart, fake players and unowned score protection", flush=True)
 
 
@@ -531,7 +572,7 @@ def replay_commands(root, args, issuer):
         join(port, issuer, "WaAlpha", ALPHA, "second", "different provider")
         print("Verified empty cache, selectors, live and offline commands, teams and scores", flush=True)
 
-    # Dedicated Forge with WA installed but no providers must retain vanilla lookup.
+    # A dedicated server with WA installed but no providers must retain vanilla lookup.
     control = root / "control"
     control.mkdir()
     prepare(control, args, [])
@@ -559,7 +600,8 @@ def replay_local(root, args, issuer):
                     admin={"enabled": True, "token": secrets.token_urlsafe()})
     (config / "server.json").write_text(json.dumps(settings))
     properties = root / "server.properties"
-    properties.write_text(read(properties).replace("white-list=true", "white-list=false"))
+    properties.write_text(read(properties).replace("white-list=true", "white-list=false")
+                          + "max-players=37\nmotd=WA public fixture\n")
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     user = dict(username="WaLocal", password=secrets.token_urlsafe())
 
@@ -686,6 +728,8 @@ def replay_local(root, args, issuer):
         site = json.loads(public("/welcome/__server-info"))
         require(site["branding"]["minecraftVersion"] == "1.20.1" and "modlist" not in site
                 and site["links"].get("admin") == "/admin", "wrong game branding or unexpected public information")
+        require(site["server"]["maxPlayers"] == 37 and site["server"]["motd"] == "WA public fixture",
+                "wrong startup player limit or MOTD")
         require(site["server"]["registration"]["id"] == "INVITE_ONLY", "wrong registration policy")
         require(b"apiRootValue" in public("/welcome") and b"/welcome/__server-info" in public("/welcome/app.js")
                 and public("/welcome/logo-dragon-outline.png").startswith(b"\x89PNG"), "missing public page assets")
@@ -700,11 +744,17 @@ def replay_local(root, args, issuer):
     require(len(json.loads(read(names))) == 2, "incorrect mixed owner count")
 
 
-def arguments(parser):
+def arguments(parser, *, allow_fabric=False):
+    if allow_fabric:
+        parser.add_argument("--fabric-api", type=lambda s: Path(s).resolve(strict=True),
+                            help="use the installed Fabric server and this Fabric API jar")
     for option in ("runtime", "eula", "wa", "java"):
         parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
     args = parser.parse_args()
-    if not getattr(args, "live_plugin", None):
+    if getattr(args, "fabric_api", None):
+        for name in ("fabric-server-launch.jar", "server.jar", "libraries"):
+            require((args.runtime / name).exists(), "missing Fabric runtime file " + name)
+    elif not getattr(args, "live_plugin", None):
         require((args.runtime / ARGS).is_file(), "supply an installed Forge 47.4.29 runtime")
     require("eula=true" in read(args.eula).splitlines(), "supply an accepted EULA file")
     return args
@@ -730,11 +780,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--local-auth", action="store_true", help="host Local Auth on the game port")
     mode.add_argument("--commands", action="store_true", help="verify assigned moderation targets, teams and scores")
-    args = arguments(parser)
+    args = arguments(parser, allow_fabric=True)
     with fixture(Provider) as (root, issuer):
         run = replay_commands if args.commands else replay_local if args.local_auth else replay
         run(root, args, issuer)
-    print("PASS: Forge 1.20.1 joins, ownership and cleanup")
+    print("PASS: 1.20.1 joins, ownership and cleanup")
 
 
 if __name__ == "__main__":

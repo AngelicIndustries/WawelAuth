@@ -1,4 +1,4 @@
-"""Exercise packaged Velocity and Forge 47.4.29 with protocol clients or a pair of modded games."""
+"""Exercise packaged Velocity and 1.20.1 backends with protocol clients or a pair of modded games."""
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack, closing
 from pathlib import Path
@@ -152,7 +152,7 @@ def direct_world(source, args, issuer, index, port, *, seed):
 
 def migrate(root, args, issuer, providers, targets, network):
     tools = Path(__file__).resolve().parents[2] / "tools/proxy"
-    inputs = ["--forge1201", "--wa", args.wa, "--java", args.proxy_java]
+    inputs = ["--mc1201", "--wa", args.wa, "--java", args.proxy_java]
     snapshots = []
     originals = []
     for index, target in enumerate(targets):
@@ -200,7 +200,7 @@ def migrate(root, args, issuer, providers, targets, network):
         print("Verified expansion preserves the original proxy, adds one owner and one hold")
     else:
         stage(snapshots, expected)
-    print("Staged two stopped Forge worlds with a shared player and a scoreboard hold")
+    print("Staged two stopped 1.20.1 worlds with a shared player and a scoreboard hold")
     return originals
 
 
@@ -432,11 +432,13 @@ def main():
     parser.add_argument("--migrate", action="store_true", help="rehearse stopped-world migration and rollback")
     parser.add_argument("--split-hosts", action="store_true", help="use separate backend addresses")
     parser.add_argument("--shots", type=Path)
-    args = arguments(parser)
+    args = arguments(parser, allow_fabric=True)
     args.migrate |= args.expand
     if bool(args.fjord) != bool(args.mcharness):
         parser.error("Pass --fjord and --mcharness together for a graphical replay")
     args.pack_jars = pack_jars(parser, args)
+    if args.fabric_api and args.fjord:
+        parser.error("The graphical replay requires the Forge client jar")
     if args.recovery and (args.migrate or args.fjord):
         parser.error("Run the proxy outage separately from migration and graphical replays")
     if args.migrate and args.fjord:
@@ -451,7 +453,7 @@ def main():
                 for log in (root / folder).glob("*.log"):
                     print(read(log)[-2600:])
             raise
-    print("PASS: Velocity to Forge 1.20.1 and cleanup")
+    print("PASS: Velocity to Minecraft 1.20.1 and cleanup")
 
 
 if __name__ == "__main__":
