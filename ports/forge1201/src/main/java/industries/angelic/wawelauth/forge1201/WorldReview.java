@@ -28,8 +28,8 @@ final class WorldReview extends PlayerReview {
         + "The hints are not proof of ownership. Set approved to true and restart. "
         + "To regenerate, move this review aside and restart.";
 
-    static void apply(Path world, Path root, WorldNames store, List<FallbackServer> providers,
-                      LocalHost host, AccessBindings bindings) throws IOException {
+    static Map<String, String> apply(Path world, Path root, WorldNames store, List<FallbackServer> providers,
+                                     LocalHost host, AccessBindings bindings) throws IOException {
         var missing = new TreeMap<UUID, Player>();
         collect(world.resolve("playerdata"), ".dat", store, missing);
         collect(world.resolve("playerdata"), ".dat_old", store, missing);
@@ -48,8 +48,19 @@ final class WorldReview extends PlayerReview {
                 hint(missing.get(id), rows.get(id));
             }
         }
-        for (var owner : directory.entries()) bindings.require(owner.id, owner.issuer);
-        if (missing.isEmpty()) return;
+        var board = ScoreboardData.read(world);
+        board.recordedNames().forEach((id, name) -> {
+            if (!store.contains(id)) missing.computeIfAbsent(id, key -> new Player(key, null)).hints.add(name);
+        });
+        try {
+            for (var owner : directory.entries()) {
+                bindings.require(owner.id, owner.issuer);
+                board.checkDestination(owner);
+            }
+            if (missing.isEmpty()) return board.moves(directory::find);
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Check scoreboard.dat and the WA name directory. " + invalid.getMessage(), invalid);
+        }
         readProfiles(root.resolve("usercache.json")).forEach((id, name) -> hint(missing.get(id), name));
         var plan = new WorldReview();
         var local = new HashMap<UUID, String>();
@@ -72,15 +83,23 @@ final class WorldReview extends PlayerReview {
             Files.createDirectories(file.getParent());
             Files.writeString(file, JSON.toJson(plan), StandardOpenOption.CREATE_NEW);
         }
+        Map<String, String> moves;
         try {
             var review = JSON.fromJson(Files.readString(file), WorldReview.class);
             var approved = plan.validate(review, directory, missing, local, LoginDirectory::validName);
-            for (var entry : approved) bindings.require(entry.id, entry.issuer);
+            var proposed = new HashMap<UUID, ServerNames.Entry>();
+            for (var entry : approved) {
+                bindings.require(entry.id, entry.issuer);
+                board.checkDestination(entry);
+                proposed.put(entry.id, entry);
+            }
+            moves = board.moves(id -> proposed.getOrDefault(id, directory.find(id)));
             store.importReviewed(approved);
         } catch (JsonParseException | IllegalArgumentException invalid) {
             throw new IOException("Review existing player ownership in " + file + " and restart. " + invalid.getMessage(), invalid);
         }
         Files.move(file, file.resolveSibling("wawelauth-names-imported-" + System.currentTimeMillis() + ".json"));
+        return moves;
     }
 
     private static void collect(Path folder, String suffix, WorldNames store, Map<UUID, Player> missing) throws IOException {

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -25,7 +26,9 @@ import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 import industries.angelic.wawelauth.wawelserver.LocalAdmin;
 import io.netty.channel.Channel;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
+import net.minecraft.world.scores.Scoreboard;
 
 public final class LoginDirectory implements AutoCloseable {
     private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
@@ -34,6 +37,8 @@ public final class LoginDirectory implements AutoCloseable {
     private record Access(List<FallbackServer> providers, boolean offline, JsonObject advertisement) {}
     private volatile Access access;
     private final ServerNames names;
+    private Scoreboard scoreboard;
+    private Map<String, String> scoreboardMoves = Map.of();
     private final LocalHost host;
     final AccessBindings bindings;
     final QualifiedCommands commands;
@@ -94,8 +99,9 @@ public final class LoginDirectory implements AutoCloseable {
         LocalHost host = local == null ? null : new LocalHost(config.toAbsolutePath().getParent(), local, version);
         var bindings = host == null ? AccessBindings.open(config.toAbsolutePath().getParent()) : host.access;
         try {
-            WorldReview.apply(world, root, store, providers, host, bindings);
+            var moves = WorldReview.apply(world, root, store, providers, host, bindings);
             LoginDirectory directory = new LoginDirectory(providers, store, host, bindings, null, false);
+            directory.scoreboardMoves = moves;
             store.initialize();
             return directory;
         } catch (IOException | RuntimeException | Error failure) {
@@ -132,6 +138,22 @@ public final class LoginDirectory implements AutoCloseable {
     void admin(LocalAdmin.Reply reply, String sender, boolean console, String[] args) {
         if (host == null) reply.error("Local Auth is disabled.");
         else host.admin(reply, sender, console, args);
+    }
+
+    void attachBoard(Scoreboard board) {
+        scoreboard = board;
+    }
+
+    public boolean loadBoard(Scoreboard board, CompoundTag data) {
+        if (board != scoreboard) return false;
+        boolean changed = !scoreboardMoves.isEmpty() || !data.contains(ScoreboardData.OWNERS);
+        ScoreboardData.rename(data, scoreboardMoves);
+        scoreboardMoves = Map.of();
+        return changed;
+    }
+
+    public void saveBoard(Scoreboard board, CompoundTag data) {
+        if (board == scoreboard) ScoreboardData.save(data, names);
     }
 
     ServerNames.Entry owner(UUID id) {
@@ -250,7 +272,8 @@ public final class LoginDirectory implements AutoCloseable {
                 throw new IllegalStateException("Existing player data has no LAN provider record.");
         }
         if (bindings != null) bindings.require(guest.getId(), guest.issuer);
-        var reservation = names.reserve(guest.getId(), guest.issuer, guest.getName());
+        var reservation = names.reserve(guest.getId(), guest.issuer, guest.getName(), name ->
+            scoreboard != null && (scoreboard.getPlayersTeam(name) != null || !scoreboard.getPlayerScores(name).isEmpty()));
         if (lan != null && lan.owner.getName().equalsIgnoreCase(reservation.entry.name)) {
             reservation.close();
             throw new IllegalStateException("That name is in use by the host.");

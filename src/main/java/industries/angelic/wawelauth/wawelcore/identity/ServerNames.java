@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /** One directory per server. Assignments and reviewed holds persist. Connection reservations are transient. */
@@ -136,7 +137,12 @@ public final class ServerNames {
     }
 
     /** A game UUID cannot represent two providers, even with different names. */
-    public synchronized Reservation reserve(UUID id, String issuer, String original) {
+    public Reservation reserve(UUID id, String issuer, String original) {
+        return reserve(id, issuer, original, name -> false);
+    }
+
+    /** A platform may hold additional names in live name-keyed data, such as an unowned team member. */
+    public synchronized Reservation reserve(UUID id, String issuer, String original, Predicate<String> occupied) {
         if (awaitingReview)
             throw new IllegalStateException("Server name migration pending. Please contact the server operator.");
         if (id == null || issuer == null
@@ -149,7 +155,7 @@ public final class ServerNames {
         Entry previous = byId.get(id);
         if (previous != null && !previous.issuer.equals(issuer))
             throw new IllegalStateException("This profile UUID belongs to a different provider.");
-        String name = previous == null ? allocate(original) : previous.name;
+        String name = previous == null ? allocate(original, occupied) : previous.name;
         Reservation reservation = new Reservation(new Entry(id, issuer, original, name));
         active.put(id, reservation);
         pending.add(storageKey(name));
@@ -175,14 +181,17 @@ public final class ServerNames {
         return key.isEmpty() || assigned.contains(key);
     }
 
-    private String allocate(String original) {
+    private String allocate(String original, Predicate<String> occupied) {
         for (int i = 1; i > 0; i++) {
             String suffix = i == 1 ? "" : "_" + i;
             int end = Math.min(original.length(), 16 - suffix.length());
             if (Character.isHighSurrogate(original.charAt(end - 1))) end--;
             String name = original.substring(0, end) + suffix;
             String key = storageKey(name);
-            if (!key.isEmpty() && !assigned.contains(key) && !held.contains(key) && !pending.contains(key)) return name;
+            if (!key.isEmpty() && !assigned.contains(key)
+                && !held.contains(key)
+                && !pending.contains(key)
+                && !occupied.test(name)) return name;
         }
         throw new IllegalStateException("No available server name.");
     }

@@ -61,11 +61,13 @@ Set `admin.enabled` to true in `server.json` and supply `WAWELAUTH_ADMIN_TOKEN` 
 
 To publish the server page on modern, explicitly set `enablePublicPage` and `enablePublicInfoApi` to true in `server.json`. The information endpoint includes connected player names and UUIDs. `enablePublicModList` separately opts into listing mod versions and filenames. Edit the seeded files under `config/wawelauth/public-page/` and restart. Avatars use the local skin store or the assigned provider’s permitted texture domains.
 
-Back up `world/data/wawelauth-names.json` with the world. The server refuses to load a managed world without its config. A conflicting issuer for the same UUID is refused.
+Back up `world/data/wawelauth-names.json` and `world/data/scoreboard.dat` together with the world. The server refuses to load a managed world without its config. A conflicting issuer for the same UUID is refused.
 
-If existing saves or access lists contain UUIDs with no assignment, startup stops and creates `world/data/wawelauth-names-review.json`. Check every UUID against your records. Cached names are hints only. Fill in the provider key, original username and unique server name, set `approved` to true and restart. WA checks the whole list against the current world and providers before importing and archiving it. To regenerate a stale draft, move it aside and restart. Keep the prior in-game name when restoring a player. Changing it during review leaves existing scoreboard points and team membership under the old name.
+If existing saves, scoreboard owners or access lists contain UUIDs with no assignment, startup stops and creates `world/data/wawelauth-names-review.json`. Check every UUID against your records. Cached names are hints only. Fill in the provider key, original username and unique server name, set `approved` to true and restart. WA checks the whole list against the current world and providers before importing and archiving it. To regenerate a stale draft, move it aside and restart.
 
-The first admitted player keeps the name. Another player with that name gets `_2`, then `_3`, with the base shortened to fit 16 characters. Each player keeps their assignment across reconnects and provider name changes. Only clients that need a different name must support WA's `wawelauth:assigned_names` Forge channel. Other clients can still join under their original name.
+During a reviewed rename, scores and team membership follow the recorded UUID and provider. WA stops if the provider differs or the destination has unowned scoreboard data. For an older world without ownership records, keep the prior in-game names during the first restore. Let the upgraded server save once before changing assignments. WA leaves old scores in place and records exact matches on save.
+
+The first admitted player keeps an available name. New assignments skip names with unowned scores or team membership. A player whose name is taken gets `_2`, then `_3`, with the base shortened to fit 16 characters. Each player keeps their assignment across reconnects and provider name changes. Only clients that need a different name must support WA's `wawelauth:assigned_names` Forge channel. Other clients can still join under their original name.
 
 ## Forge 1.20.1 client prototype
 
@@ -145,7 +147,7 @@ The picker warns when the server requests secure chat and the selected external 
 
 ## Local replay
 
-Use a Linux Forge 47.4.29 server installation, an accepted EULA file, Python with `cryptography`, and Java 17. The runner copies the runtime libraries into a temporary directory. It uses two synthetic providers and protocol clients on loopback. It starts the server twice and removes the temporary world when finished.
+Use a Linux Forge 47.4.29 server installation, an accepted EULA file, Python with `cryptography`, and Java 17. The runner copies the runtime libraries into a temporary directory. It uses two synthetic providers and protocol clients on loopback. It restarts the server to exercise recovery and removes the temporary world when finished.
 
 ```sh
 python3 -B tests/harness/forge1201.py \
@@ -154,8 +156,7 @@ python3 -B tests/harness/forge1201.py \
   --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
 ```
 
-The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. Add `--local-auth` to register and join over same-port HTTPS, then restart with a second issuer and check both logins.
-
+The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. It tests rejected reviews, a rename with saved scores, trigger state and team membership, and a further restart. Add `--local-auth` to register and join over same-port HTTPS, then restart with a second issuer and check both logins.
 
 Pass `--commands` to verify the UUIDs written by moderation commands with a stale cache and after a restart with no cache. It also checks pre-join grants, cancellation, issuer conflicts, offline removals, selectors, command suggestions before and after op, team and score persistence, and vanilla cache behavior with WA inactive. The `--local-auth` replay covers local aliases.
 

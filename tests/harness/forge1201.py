@@ -1,6 +1,7 @@
 """Replay online-mode joins against a disposable, loopback-only Forge 1.20.1 server."""
 import argparse
 from contextlib import closing, contextmanager
+import gzip
 import hashlib
 import http.client
 import secrets
@@ -263,6 +264,7 @@ def replay(root, args, issuer):
                  for route in ("first", "second")]
     port = prepare(root, args, providers)
     names = root / "world/data/wawelauth-names.json"
+    moved = UUID("a17ba685-9a92-4f5c-9f1a-deeece52d311")
     with running(root, args.java, 1) as (process, log):
         check_status(port, providers)
         join(port, issuer, "WaDenied", ALPHA, "first", "not_whitelisted")
@@ -278,32 +280,48 @@ def replay(root, args, issuer):
         join(port, issuer, "WaAlpha", BETA, "first", "WaAlpha_2")
         join(port, issuer, "WaBeta", BETA, "first")
         wait(lambda: "WaBeta joined the game" in read(log), "second admission", process)
-    require(len(json.loads(names.read_text())) == 2, "incorrect owner count")
-    for identity in (ALPHA, BETA):
+        join(port, issuer, "WaOld", moved, "second")
+        wait(lambda: "WaOld left the game" in read(log), "third admission", process)
+    require(len(json.loads(names.read_text())) == 3, "incorrect owner count")
+    for identity in (ALPHA, BETA, moved):
         require((root / "world/playerdata" / f"{identity}.dat").is_file(), "missing player data")
     with running(root, args.java, 2) as (process, log):
         join(port, issuer, "WaOther", ALPHA, "first", "different provider")
         join(port, issuer, "WaAlpha", ALPHA, "second")
         wait(lambda: "WaAlpha joined the game" in read(log), "returning player", process)
         commands(process, log, "team add restored", "team join restored WaAlpha",
-                 "scoreboard objectives add kept dummy", "scoreboard players set WaAlpha kept 37")
+                 "scoreboard objectives add kept dummy", "scoreboard players set WaAlpha kept 37",
+                 "team add moved", "team join moved WaOld", "scoreboard players set WaOld kept 19",
+                 "scoreboard objectives add button trigger", "scoreboard players enable WaOld button",
+                 "scoreboard players set #fixture kept 71", "scoreboard players set WaTaken kept 82")
 
-    # Keep the actual saves and simulate restoring one missing row from a backup.
+    # Keep the actual saves. Review one unchanged assignment and one deliberate rename.
     review = root / "world/data/wawelauth-names-review.json"
     entries = json.loads(names.read_text())
-    retained = [row for row in entries if row["id"] != str(ALPHA)]
+    retained = [row for row in entries if row["id"] == str(BETA)]
     names.write_text(json.dumps(retained))
     with running(root, args.java, 3, review=True):
         require(json.loads(names.read_text()) == retained, "unapproved review changed ownership")
         plan = json.loads(review.read_text())
-        [row] = plan["players"]
-        require(row["uuid"] == str(ALPHA) and not row["provider"] and not plan["approved"],
-                "ownership inferred from a cached name")
-    row.update(provider="second", original="WaAlpha", name="WaAlpha")
+        rows = {UUID(row["uuid"]): row for row in plan["players"]}
+        require(set(rows) == {ALPHA, moved} and not any(row["provider"] for row in rows.values())
+                and not plan["approved"], "unapproved owner assignment")
+    rows[ALPHA].update(provider="second", original="WaAlpha", name="WaAlpha")
     plan["approved"] = True
+    board = root / "world/data/scoreboard.dat"
+    before = names.read_bytes(), board.read_bytes()
+    for attempt, provider, name, reason in ((4, "first", "WaRenamed", "scoreboard owner and provider"),
+                                            (5, "second", "WaTaken", "WaTaken is occupied")):
+        rows[moved].update(provider=provider, original="WaRenamed", name=name)
+        review.write_text(json.dumps(plan))
+        with running(root, args.java, attempt, review=True) as (_, log):
+            require(reason in read(log), "unexpected review rejection")
+            require((names.read_bytes(), board.read_bytes()) == before, "rejected review changed the world")
+    print("Verified provider mismatch and occupied name leave directory and scoreboard unchanged", flush=True)
+    rows[moved].update(provider="second", original="WaRenamed", name="WaRenamed")
     review.write_text(json.dumps(plan))
-    with running(root, args.java, 4) as (process, log):
-        require(not review.exists() and len(json.loads(names.read_text())) == 2, "incomplete review import")
+    with running(root, args.java, 6) as (process, log):
+        require(not review.exists() and len(json.loads(names.read_text())) == 3, "incomplete review import")
         join(port, issuer, "WaOther", ALPHA, "first", "different provider")
         def check_restored_player(_complete):
             wait(lambda: "WaAlpha joined the game" in read(log), "reviewed player", process)
@@ -311,7 +329,27 @@ def replay(root, args, issuer):
             require("wa-restored" in reply, "team or score did not survive the reviewed restore")
 
         join(port, issuer, "WaAlpha", ALPHA, "second", playing=check_restored_player)
-        print("Verified ownership review, partial restore, team, score and original provider admission", flush=True)
+        wait(lambda: "WaAlpha left the game" in read(log), "reviewed player release", process)
+
+        def check_renamed_player(_complete):
+            wait(lambda: "WaRenamed[/" in read(log), "renamed player", process)
+            reply = commands(process, log,
+                             "execute as @a[team=moved] if score @s kept matches 19 run say wa-moved",
+                             "execute as WaRenamed run trigger button add 1",
+                             "execute if score WaRenamed button matches 1 run say wa-trigger")
+            require("wa-moved" in reply and "wa-trigger" in reply, "lost team, score or enabled trigger: " + reply[-500:])
+
+        join(port, issuer, "WaRenamed", moved, "second", playing=check_renamed_player)
+        print("Verified ownership review, retained and renamed players, teams, scores and trigger state", flush=True)
+
+    with running(root, args.java, 7) as (process, log):
+        result = commands(process, log, "team list moved",
+                          "execute if score WaRenamed kept matches 19 if score WaRenamed button matches 1 "
+                          "unless score WaOld kept matches 19 if score #fixture kept matches 71 "
+                          "if score WaTaken kept matches 82 run say wa-persisted")
+        require("wa-persisted" in result and "WaRenamed" in result and "WaOld" not in result, "incorrect saved board")
+        join(port, issuer, "WaTaken", UUID("88d226fe-e885-489e-b91f-d13b609323cf"), "first", "WaTaken_2")
+        print("Verified second restart, fake players and unowned score protection", flush=True)
 
 
 def commands(process, log, *lines):
@@ -484,10 +522,13 @@ def replay_commands(root, args, issuer):
     (control / "config/wawelauth/fallback-servers.json").unlink()
     (control / "usercache.json").write_text(json.dumps(stale[:1]))
     with running(control, args.java, 3, wa=False) as (process, log):
-        commands(process, log, "op WaAlpha")
+        commands(process, log, "op WaAlpha", "team add plain", "team join plain WaAlpha")
         rows = json.loads((control / "ops.json").read_text())
         require([UUID(row["uuid"]) for row in rows] == [BETA], "inactive WA changed vanilla lookup")
-        print("Verified vanilla cache lookup with WA inactive", flush=True)
+    with gzip.open(control / "world/data/scoreboard.dat", "rb") as saved:
+        board = saved.read()
+        require(b"WaAlpha" in board and b"WawelAuthOwnersV1" not in board, "inactive WA altered the saved board")
+    print("Verified vanilla cache lookup and scoreboard with WA inactive", flush=True)
 
 
 def replay_local(root, args, issuer):

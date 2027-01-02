@@ -39,6 +39,18 @@ public class ServerNamesTest {
     }
 
     @Test
+    public void liveRowsBlockNewAllocationsOnly() {
+        try (Reservation first = names
+            .reserve(jack, "local", "Jack", name -> "Jack".equals(name) || "Jack_2".equals(name))) {
+            Assert.assertEquals("Jack_3", first.entry.name);
+            first.admit();
+        }
+        try (Reservation again = names.reserve(jack, "local", "NewJack", name -> true)) {
+            Assert.assertEquals("Jack_3", again.entry.name);
+        }
+    }
+
+    @Test
     public void differentIssuersKeepNamesAcrossRestartAndRename() {
         UUID other = UUID.randomUUID();
         names.reserve(jack, "local", "Jack")
