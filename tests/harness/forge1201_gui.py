@@ -236,6 +236,9 @@ def client_config(game, args, port, providers):
                                       "maxFps:30\nenableVsync:false\nskipMultiplayerWarning:true\n"
                                       "onboardAccessibility:false\ntutorialStep:none\nlang:en_us\n")
 
+    if getattr(args, "dedicated_local", False):
+        with (game / "options.txt").open("a") as options:
+            options.write("key_wawelauth.key.accountmanager:key.keyboard.k\n")
     (game / "servers.dat").write_bytes(server_list(port, old_launcher=getattr(args, "api_hosts", False) and not getattr(args, "import_profile", False)))
 
 
@@ -688,8 +691,10 @@ def live_textures(ui, root, port):
         ui.check_color("70x55+445+240", skin, "retained skin")
         ui.shot("live-skin")
         request("DELETE", route + "skin", **headers)
-        ui.check_color("70x55+445+240", skin, "removed skin", present=False)
-        ui.shot("live-reset")
+        try:
+            ui.check_color("70x55+445+240", skin, "removed skin", present=False)
+        finally:
+            ui.shot("live-reset")
     finally:
         ui.x("key", "F5")
         ui.x("key", "F5")
@@ -727,7 +732,8 @@ def dedicated_account(ui):
         ui.shot("dedicated-" + name)
         print("Verified native", name, "upload and manager preview", flush=True)
     ui.x("key", "Escape")
-    ui.picker_ready(1, local=True)
+    ui.picker_ready(1, local=True, external=True)
+    ui.footer()
 
 
 def reopen_lan(host, port, count):
@@ -1520,24 +1526,31 @@ def proxies(ui, port, issuer):
             ui.pick_action(1)
             configure(True)
             require(b"wawelServerProxy" in (db.parents[3] / "servers.dat").read_bytes(), "server proxy not saved")
+            # The parent server list can refresh the badge as soon as Apply changes the route.
+            # Check each action against its own starting point, independent of background pings.
+            before = endpoint.tunnels
             ui.click(695, 438)
             ui.picker_ready(0)
-            wait(lambda: endpoint.tunnels == 2, "picker using saved route", ui.runner, 6)
+            wait(lambda: endpoint.tunnels > before, "picker using saved route", ui.runner, 6)
+            before = endpoint.tunnels
             ui.manager_login("WaAlpha", 0)
-            wait(lambda: endpoint.tunnels == 3, "picker refresh after managing accounts", ui.runner, 6)
+            wait(lambda: endpoint.tunnels > before, "picker refresh after managing accounts", ui.runner, 6)
             ui.pick_row(0)
+            before = endpoint.tunnels
             ui.join_selected()
             ui.joined(0, "WaAlpha", 1, "first")
-            require(endpoint.tunnels == 4, "game did not use saved route")
+            require(endpoint.tunnels == before + 1, "game did not use saved route")
+            before = endpoint.tunnels
             ui.disconnect("WaAlpha", 1)
-            wait(lambda: endpoint.tunnels == 5, "server badge through saved route", ui.runner, 6)
+            wait(lambda: endpoint.tunnels > before, "server badge through saved route", ui.runner, 6)
             ui.x("mousemove", "--window", ui.window, "728", "108")
             time.sleep(.5)
             ui.shot("proxy-castle")
+            before = endpoint.tunnels
             endpoint.reject = True
             ui.click(480, 100)
             ui.click(271, 450)
-            wait(lambda: endpoint.tunnels == 6, "proxy refusal", ui.runner, 6)
+            wait(lambda: endpoint.tunnels > before, "proxy refusal", ui.runner, 6)
             time.sleep(2)
             ui.shot("proxy-refused")
             require(read(ui.log).count(" joined the game") == 1, "proxy refusal fell back to direct join")
@@ -1670,7 +1683,8 @@ def launcher_hosts(ui, issuer):
         require(conn.execute("SELECT profile_name FROM accounts").fetchall() == [("WaAlpha",)],
                 "launcher account was imported")
     # The same profile saved in WA must appear as an ordinary account after WaAlpha.
-    ui.picker(1)
+    ui.picker(1, external=True)
+    ui.footer()
     ui.manager_login("WaBeta", 1)
     require(issuer.signins == 2, "missing explicit launcher profile sign-in")
     ui.check_color(f"16x16+296+{ui.row_top + 40}", COLORS["second"][0], "saved WaBeta face")
@@ -1880,6 +1894,9 @@ def replay(root, issuer, args):
         from https_fixture import loopback_certificate
         from forge1201_hosted import dedicated_replay
         port = prepare(root, args, [], gui=True)
+        if args.dedicated_account:
+            with (root / "server.properties").open("a") as properties:
+                properties.write("enforce-secure-profile=true\n")
         config = root / "config/wawelauth"
         args.fixture_trust, provision = loopback_certificate(root)
         provision(SimpleNamespace(db=config / "data/wawelauth.db"))
@@ -2046,6 +2063,9 @@ def main():
         parser.error("--accounts is a separate restart check")
     if args.browser_prompts and (args.collisions or args.chat or args.ncr_client or args.ncr_server):
         parser.error("--browser-prompts is a separate sign-in check")
+    # Reopening a bound external account on these servers includes the missing chat key notice.
+    if args.dedicated_account or (args.api_hosts and not args.import_profile):
+        args.chat = "required"
     if args.collisions:
         if args.chat == "required":
             parser.error("--collisions needs optional chat for the two synthetic players")

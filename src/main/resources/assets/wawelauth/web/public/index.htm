@@ -41,9 +41,9 @@
                 <p class="desc hidden" id="serverDescription"></p>
 
                 <div class="badge-row">
-                    <span class="badge" id="playerCountPill">Players: 0 / ?</span>
-                    <span class="badge" id="registrationPill">Invite Only</span>
-                    <span class="badge muted" id="minecraftVersionPill">Minecraft 1.7.10</span>
+                    <span class="badge" id="playerCountPill">Players: ? / ?</span>
+                    <span class="badge hidden" id="registrationPill"></span>
+                    <span class="badge muted hidden" id="minecraftVersionPill"></span>
                 </div>
 
                 <div class="hero-actions">
@@ -70,7 +70,7 @@
                     <p class="section-help">You can join this server using an account from one of the listed auth
                         providers.</p>
                     <div id="fallbackList"></div>
-                    <p class="muted" id="fallbackEmpty">No authorized auth providers are configured.</p>
+                    <p class="muted hidden" id="fallbackEmpty">No authorized auth providers are configured.</p>
                 </article>
 
                 <article id="modlistSection" class="hidden">
@@ -89,7 +89,7 @@
                 <article>
                     <p class="section-title">Connected Players</p>
                     <div class="player-list hidden" id="playerList"></div>
-                    <p class="muted" id="playerListEmpty">Nobody is connected right now.</p>
+                    <p class="muted hidden" id="playerListEmpty">Nobody is connected right now.</p>
                 </article>
 
                 <article>
@@ -97,13 +97,12 @@
                     <div class="info-grid">
                         <div class="info-card">
                             <p class="label">Registration</p>
-                            <p class="value" id="registrationPolicy">Invite Only</p>
-                            <p class="muted small" id="registrationDescription">Registration requires a valid invite
-                                token.</p>
+                            <p class="value" id="registrationPolicy">Loading...</p>
+                            <p class="muted small" id="registrationDescription"></p>
                         </div>
                         <div class="info-card">
                             <p class="label">API Root</p>
-                            <button type="button" class="copy-value info-copy-value" id="apiRootValue" disabled>Not configured</button>
+                            <button type="button" class="copy-value info-copy-value" id="apiRootValue" disabled>Loading...</button>
                             <p class="muted small" id="apiRootDescription">Required for authlib-injector and public API
                                 discovery.</p>
                         </div>

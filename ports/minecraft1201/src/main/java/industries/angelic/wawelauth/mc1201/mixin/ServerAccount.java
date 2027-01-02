@@ -1,7 +1,6 @@
 package industries.angelic.wawelauth.mc1201.mixin;
 
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
-import industries.angelic.wawelauth.mc1201.client.PluginControls;
 import industries.angelic.wawelauth.mc1201.client.ServerBinding;
 import industries.angelic.wawelauth.mc1201.client.ServerProxy;
 import net.minecraft.client.multiplayer.ServerData;
@@ -13,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerData.class)
-abstract class ServerAccount implements ServerBinding.Entry, ServerProxy.Entry, PluginControls.Entry {
+public abstract class ServerAccount implements ServerBinding.Entry {
     @Unique private ServerLoginBinding wawelauth$forms;
 
     public ServerLoginBinding wawelauth$forms() { return wawelauth$forms; }
@@ -40,28 +39,29 @@ abstract class ServerAccount implements ServerBinding.Entry, ServerProxy.Entry, 
 
     @Inject(method = {"write", "m_105378_"}, at = @At("RETURN"), allow = 1)
     private void wawelauth$write(CallbackInfoReturnable<CompoundTag> ci) {
-        if (wawelauth$proxy != null) wawelauth$proxy.write(ci.getReturnValue(), ((ServerData) (Object) this).ip);
-        if (wawelauth$forms != null && wawelauth$forms.matches(((ServerData) (Object) this).ip)) {
+        var server = (ServerData) (Object) this;
+        ServerBinding.discardRetargeted(this, server.ip);
+        if (wawelauth$proxy != null) wawelauth$proxy.write(ci.getReturnValue(), server.ip);
+        if (wawelauth$forms != null) {
             ci.getReturnValue().putString("wawelPluginForms", wawelauth$forms.hint);
             ci.getReturnValue().putString("wawelPluginServer", wawelauth$forms.target);
         }
         var local = wawelauth$local;
-        if (local != null) local.write(ci.getReturnValue(), ((ServerData) (Object) this).ip);
+        if (local != null) local.write(ci.getReturnValue(), server.ip);
         var binding = wawelauth$binding;
-        if (binding != null && !((ServerData) (Object) this).isLan()) binding.write(ci.getReturnValue());
+        if (binding != null && !server.isLan()) binding.write(ci.getReturnValue());
     }
 
     @Inject(method = {"read", "m_105385_"}, at = @At("RETURN"), allow = 1)
     private static void wawelauth$read(CompoundTag tag, CallbackInfoReturnable<ServerData> ci) {
+        var entry = (ServerBinding.Entry) ci.getReturnValue();
         if (tag.contains("wawelPluginForms")) {
             var mode = ServerLoginBinding.Assistance.fromHint(tag.getString("wawelPluginForms"));
-            var forms = mode.bind(tag.getString("wawelPluginServer"));
-            if (forms != null && forms.matches(ci.getReturnValue().ip))
-                ((PluginControls.Entry) ci.getReturnValue()).wawelauth$forms(forms);
+            entry.wawelauth$forms(mode.bind(tag.getString("wawelPluginServer")));
         }
-        ((ServerProxy.Entry) ci.getReturnValue()).wawelauth$route(ServerProxy.read(tag));
-        var entry = (ServerBinding.Entry) ci.getReturnValue();
+        entry.wawelauth$route(ServerProxy.read(tag));
         entry.wawelauth$setBinding(ServerBinding.read(tag));
         entry.wawelauth$localProvider(ServerBinding.Local.read(tag, ci.getReturnValue().ip));
+        ServerBinding.discardRetargeted(entry, ci.getReturnValue().ip);
     }
 }

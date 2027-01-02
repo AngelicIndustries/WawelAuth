@@ -113,7 +113,7 @@
         const serverName = nonEmpty(server.name) || "Wawel Auth Server";
         const implementationName = nonEmpty(branding.implementationName) || "Wawel Auth";
         const implementationVersion = nonEmpty(branding.implementationVersion) || "unknown";
-        const minecraftVersion = nonEmpty(branding.minecraftVersion) || "1.7.10";
+        const minecraftVersion = nonEmpty(branding.minecraftVersion);
         const description = nonEmpty(server.description);
         const apiRoot = nonEmpty(links.apiRoot);
         const homepage = nonEmpty(links.homepage);
@@ -133,7 +133,9 @@
         el.footerVersion.textContent = implementationVersion;
         el.motdLine.textContent = motd;
         el.playerCountPill.textContent = "Players: " + formatPlayerCount(playersOnline, maxPlayers);
-        el.minecraftVersionPill.textContent = "Minecraft " + minecraftVersion;
+        el.minecraftVersionPill.classList.toggle("hidden", !minecraftVersion);
+        el.minecraftVersionPill.textContent = minecraftVersion ? "Minecraft " + minecraftVersion : "";
+        el.registrationPill.classList.remove("hidden");
         el.registrationPill.textContent = registrationLabel;
         el.registrationPolicy.textContent = registrationLabel;
         el.registrationDescription.textContent = registrationDescription;
@@ -172,6 +174,10 @@
         el.serverIcon.src = FALLBACK_ICON_URL;
         el.motdLine.textContent = "Minecraft Server";
         el.playerCountPill.textContent = "Players: ? / ?";
+        el.minecraftVersionPill.classList.add("hidden");
+        el.registrationPill.classList.add("hidden");
+        el.registrationPolicy.textContent = "Unavailable";
+        el.registrationDescription.textContent = "";
         configureServerAddress(el, null, null);
         el.apiRootValue.textContent = "Unavailable";
         el.apiRootValue.disabled = true;
@@ -179,9 +185,9 @@
         el.apiRootValue.removeAttribute("title");
         el.apiRootDescription.textContent = "Public server information could not be loaded.";
         el.fallbackList.innerHTML = "";
-        el.fallbackEmpty.classList.remove("hidden");
+        el.fallbackEmpty.classList.add("hidden");
         el.playerList.classList.add("hidden");
-        el.playerListEmpty.classList.remove("hidden");
+        el.playerListEmpty.classList.add("hidden");
         el.playerList.innerHTML = "";
         el.modlistSection.classList.add("hidden");
         renderModlist(el, []);

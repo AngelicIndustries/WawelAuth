@@ -57,7 +57,8 @@ def switch_backend(network, ui):
 def graphical(root, args, network, providers, process, log, process2, log2):
     from gui_ports import fjord_client
 
-    args.client = fjord_client(root / "distribution", args.fjord, VERSION)
+    args.client = args.runtime if args.fabric else fjord_client(root / "distribution", args.fjord, VERSION)
+    args.fabric_client = args.fabric
     args.api_hosts = args.accounts = args.settings = args.lan = args.worlds = False
     args.collisions = bool(args.pack_jars)
     args.ncr_client = args.ncr_server = args.chat = None
@@ -76,7 +77,7 @@ def graphical(root, args, network, providers, process, log, process2, log2):
                 if index:
                     switch_backend(network, ui)
                 ui.log, ui.server = logfile, target
-                wait(lambda: ui.server_events("WaAlpha_2 joined the game") == count, "renamed Forge client", target, 30)
+                wait(lambda: ui.server_events("WaAlpha_2 joined the game") == count, "renamed client", target, 30)
                 marker = "wa-arrived-" + str(index)
                 commands(target, logfile, "say " + marker)
                 wait(lambda: marker in read(ui.client_log), "client play", ui.runner, 15)
@@ -107,7 +108,7 @@ def graphical(root, args, network, providers, process, log, process2, log2):
         if args.pack_jars:
             first.disconnect("WaAlpha", 1)
             first.quit()
-        print("Verified packaged Forge client, renamed skin, cape and Tab")
+        print("Verified packaged", "Fabric" if args.fabric else "Forge", "client, renamed skin, cape and Tab")
 
 
 def check_world(process, log, index):
@@ -437,8 +438,8 @@ def main():
     if bool(args.fjord) != bool(args.mcharness):
         parser.error("Pass --fjord and --mcharness together for a graphical replay")
     args.pack_jars = pack_jars(parser, args)
-    if args.fabric and args.fjord:
-        parser.error("The graphical replay requires the Forge client jar")
+    if args.fabric and args.pack_jars:
+        parser.error("--forge-mods and Ambassador require Forge")
     if args.recovery and (args.migrate or args.fjord):
         parser.error("Run the proxy outage separately from migration and graphical replays")
     if args.migrate and args.fjord:

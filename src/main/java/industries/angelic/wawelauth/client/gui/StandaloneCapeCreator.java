@@ -1,5 +1,7 @@
 package industries.angelic.wawelauth.client.gui;
 
+import java.io.File;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.util.ResourceLocation;
@@ -55,6 +57,10 @@ final class StandaloneCapeCreator extends LegacyPreviewScreen {
     @Override
     protected PopupView createView() {
         return new CapeCreatorPopup(editor, this, this::pick, back);
+    }
+
+    void drop(File image) {
+        editor.drop(image);
     }
 
     private void pick() {

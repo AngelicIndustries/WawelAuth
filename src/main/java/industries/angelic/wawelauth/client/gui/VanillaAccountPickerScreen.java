@@ -35,9 +35,9 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
             target.picker,
             world ? target.worldTitle() : target.server == null ? null : target.server.serverName,
             this::close,
-            () -> leave(AccountNavigator::openAccounts),
+            this::manage,
             row -> target.select(row, false, this::close, this::leave),
-            row -> leave(() -> AccountNavigator.openForProvider(row.provider, row.id)));
+            row -> AccountNavigator.openForProvider(row.provider, row.id));
         WawelClient client = WawelClient.instance();
         if (world && client != null) {
             var fallback = LegacyWorldAccounts.fallback(target.worldDirectory, client);
@@ -75,13 +75,29 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
             mc.displayGuiScreen(new LegacyLocalAuthScreen(parent, target, target.localOffer, action));
         } else if (target.matchesLocalProvider(target.localProvider)) {
             if (action == LocalAuthPopup.Action.REVIEW)
-                leave(() -> AccountNavigator.openForProvider(target.localProvider.getName(), -1L));
+                AccountNavigator.openForProvider(target.localProvider.getName(), -1L);
             else AccountNavigator.openVanillaForm(
                 parent,
                 target.refresh(),
                 target.localProvider,
                 action == LocalAuthPopup.Action.REGISTER);
         }
+    }
+
+    private void manage() {
+        if (target.server != null) {
+            for (AccountPicker.Row row : target.picker.rows) {
+                if (row.id == target.picker.selectedId) {
+                    AccountNavigator.openForProvider(row.provider, row.id);
+                    return;
+                }
+            }
+        }
+        AccountNavigator.openAccounts();
+    }
+
+    VanillaAccountPickerScreen refreshed() {
+        return new VanillaAccountPickerScreen(parent, target.refresh(), null);
     }
 
     GuiScreen parentScreen() {
@@ -113,7 +129,7 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
             case Keyboard.KEY_NEXT -> PickerPopup.Key.PAGE_DOWN;
             case Keyboard.KEY_HOME -> PickerPopup.Key.HOME;
             case Keyboard.KEY_END -> PickerPopup.Key.END;
-            case Keyboard.KEY_RETURN, Keyboard.KEY_NUMPADENTER -> PickerPopup.Key.ENTER;
+            case Keyboard.KEY_RETURN, Keyboard.KEY_NUMPADENTER, Keyboard.KEY_SPACE -> PickerPopup.Key.ENTER;
             default -> null;
         };
         if (input == null) {

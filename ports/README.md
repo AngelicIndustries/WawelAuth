@@ -24,7 +24,7 @@ Both 1.20.1 loaders compile [the same screens, client mixins, server code and te
 
 ## Minecraft 1.20.1 dedicated servers
 
-Choose the jar matching the loader. On Fabric, put just the remapped WA jar in `mods/` on each client or server. It bundles eight modules from Fabric API 0.92.13+1.20.1. Leave the full API installed if the pack already uses it. Both configurations were tested with Loader 0.20.1.
+Choose the jar matching the loader. On Fabric, put just the remapped WA jar in `mods/` on each client or server. It bundles nine modules from Fabric API 0.92.13+1.20.1. Leave the full API installed if the pack already uses it. Both configurations were tested with Loader 0.20.1.
 
 For a private Velocity backend, follow the [proxy setup](../tools/proxy/README.md#minecraft-1201-backend).
 The following direct server settings are for standalone installations.
@@ -79,7 +79,7 @@ The first admitted player keeps an available name. New assignments skip names wi
 
 ## Forge 1.20.1 client prototype
 
-Install the same remapped jar on the client. In **Multiplayer**, hover over the castle to see the accepted providers. Hold Shift for details. Click the castle to change the server account. Shift-click the castle to review Local Auth, or Shift-click the face to clear the saved account. Select a row to save the choice and return to Multiplayer. To add an account, open **Manage Accounts**, sign in and return to the picker. Click the icon beside an account or press Shift+Enter to manage it.
+Install the same remapped jar on the client. In **Multiplayer**, hover over the castle to see the accepted providers. Hold Shift for details. Click the castle to change the server account. Shift-click the castle to manage Local Auth, or Shift-click the face to clear the saved account. Select a row to save the choice and return to Multiplayer. To add an account, open **Manage Accounts**, sign in and return to the picker. Click the icon beside an account or press Shift+Enter to manage it.
 
 The server picker shows saved WA accounts only. **Import** on the title screen adds the launcher profile. **Not now** leaves the store unchanged. On 1.20.1 the import saves a reference to the profile. Minecraft handles authentication and chat signing when launched with that profile. To use the account with a different launcher profile or to manage provider credentials, sign in through **Manage Accounts**. An existing WA sign-in stays intact.
 
@@ -87,7 +87,7 @@ Choose an offline profile only on a server that uses vanilla offline identities.
 
 For AuthMe or LimboAuth, join with your usual Minecraft identity. **Plugin login forms** in the picker defaults to **Automatic**. A recognized server prompt opens the form. Pause to reopen it or use the plugin controls. The server can log commands, so use a unique password. WA saves the preference per server and sends commands only on confirmation.
 
-If the server advertises **Manage Local Auth**, check its HTTPS address and compare the SHA-256 fingerprint with the server owner. **Trust** verifies and adds the provider. Register or log in to bind an account to this server. Reopen **Manage Local Auth** to refresh registration availability.
+If the server advertises **Manage Local Auth**, check its HTTPS address and compare the SHA-256 fingerprint with the server owner. **Trust** verifies the provider and opens the manager with that provider selected. **Manage Local Auth** goes straight there on subsequent visits. Use **Register** or **Login** in the picker to bind an account to this server.
 
 Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this file private. It contains session and refresh tokens. To isolate an instance, set `useOsConfigDir` to `false` in `config/wawelauth/local.json` before launching. This uses `config/wawelauth/client/accounts.db` and `config/wawelauth/default-providers/`.
 
@@ -101,7 +101,7 @@ Choose **LAN Access** in a saved world's picker or **Open to LAN** before starti
 
 While sharing, open **Pause → Manage LAN**. Provider and game mode changes apply to the next join. **Allow Cheats** changes permissions for everyone immediately. **Stop LAN World** disconnects guests and restores the previous cheats setting. The host stays in the world and can open it again on the same port. With e4mc installed, **Manage LAN** also lets you copy the current relay address and respects hidden domains. Stopping LAN closes the relay.
 
-Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Select a configured WA provider to register or manage a hosted account.
+Open the dragon icon in **Multiplayer** or **Select World**, or choose **Manage Accounts** in the server picker. During play, use **Open Account Manager** from Controls (unbound by default). The manager lists all WA accounts, including offline accounts. Select a provider to sign in or add an offline name. Use **Add Provider** to review the endpoint and fingerprint before trusting a custom provider. Changes to shared accounts and custom providers apply across instances. Select a configured WA provider to register or manage a hosted account.
 
 Select an account to see which skin and cape actions its provider supports. Choose a file or drop a PNG or GIF on the manager, preview it and confirm. Offline accounts keep local file paths. The menu below the preview opens **Cape Creator** and can save available textures to disk. The preview button cycles through cape, Elytra and hidden. **Show on Elytra** controls whether the artwork is included on the wings when you export.
 
@@ -195,7 +195,7 @@ python3 -B tests/harness/velocity1201.py \
 ```
 
 For Fabric backends, substitute the Fabric runtime and WA jar and supply
-`--fabric` as above. Use the protocol client for this replay.
+`--fabric` as above. The graphical replay uses the same loader as the backends.
 
 Add `--fjord "$FJORD" --mcharness "$MCHARNESS"` to check the packaged client,
 skin, cape and Tab face before and after the switch. Add `--shots` with
@@ -334,9 +334,19 @@ For real joins, use the live runner below with `--oauth` instead of `--assigned`
 
 Use `--restart` to check both identities across launches. Pick each account, join and disconnect. Quit completely and relaunch. Use ordinary **Join Server** first, then choose the other account and join again. The runner checks log rotation and both issuer/UUID pairs. It never opens the account database.
 
+### Local website and admin panel
+
+Use the dedicated server command with `tests/harness/forge1201_live.py` and add
+`--web --game <fresh-game-directory> --minutes 90`. Use `--fabric` for Fabric.
+The loopback server accepts Local Auth registration and serves HTTPS on the game port.
+Use the printed CA in a temporary browser profile and the printed JVM argument
+in the test instance. The runner prints the admin token file path, keeps accounts
+inside the instance and deletes the server and token at timeout. To finish early,
+create an empty `STOP` file beside the token. Remove the test profiles after use.
+
 ### Signed launcher replay
 
-Use the dedicated server command above with `tests/harness/forge1201_live.py` and add `--game` pointing to a **new, nonexistent** game directory in a Forge 47.4.29 instance. Start the game from the launcher once the server prints its address. The fixture exposes only loopback listeners and also contacts Microsoft's session server for launcher joins. It uses secure chat and vanilla's default IP forwarding setting.
+Use the dedicated server command above with `tests/harness/forge1201_live.py` and add `--game` pointing to a **new, nonexistent** game directory in a matching Forge or Fabric instance. Start the game from the launcher once the server prints its address. The fixture exposes only loopback listeners and also contacts Microsoft's session server for launcher joins. It uses secure chat and vanilla's default IP forwarding setting.
 
 For a restart check, add `--import-restart`. Launch with Microsoft, choose **Import**, check the toast and join with the saved Microsoft profile. Send `wa-before`, quit Minecraft, relaunch with the same profile, join directly and send `wa-after`. The runner checks the saved profile, a new client log and both signed messages.
 

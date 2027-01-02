@@ -8,11 +8,23 @@ import net.minecraft.nbt.CompoundTag;
 
 /** Only a reference lives in servers.dat. Changing the address invalidates the choice. */
 public record ServerBinding(long id, String address, String profile, String issuer, String auth) {
-    public interface Entry {
+    public interface Entry extends ServerProxy.Entry, PluginControls.Entry {
         ServerBinding wawelauth$getBinding();
         void wawelauth$setBinding(ServerBinding binding);
         Local wawelauth$localProvider();
         void wawelauth$localProvider(Local provider);
+    }
+
+    /** Vanilla edits the existing row in place before saving. Do not revive old choices on a later edit back. */
+    public static void discardRetargeted(Entry entry, String address) {
+        var binding = entry.wawelauth$getBinding();
+        if (binding != null && !binding.address.equals(address)) entry.wawelauth$setBinding(null);
+        var local = entry.wawelauth$localProvider();
+        if (local != null && !local.address.equals(address)) entry.wawelauth$localProvider(null);
+        var forms = entry.wawelauth$forms();
+        if (forms != null && !forms.matches(address)) entry.wawelauth$forms(null);
+        var route = entry.wawelauth$route();
+        if (route != null && route.forAddress(address) == null) entry.wawelauth$route(null);
     }
 
     /** Independent of the selected account. Only populated after a verified local provider review. */

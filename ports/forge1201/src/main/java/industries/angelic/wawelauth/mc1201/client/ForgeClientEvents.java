@@ -1,5 +1,6 @@
 package industries.angelic.wawelauth.mc1201.client;
 
+import net.minecraft.client.Minecraft;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -72,6 +73,6 @@ public final class ForgeClientEvents {
 
     @SubscribeEvent
     public static void tick(TickEvent.ClientTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) PluginControls.tick();
+        if (event.phase == TickEvent.Phase.END) ClientEvents.tick(Minecraft.getInstance());
     }
 }

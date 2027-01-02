@@ -37,7 +37,8 @@ final class StandaloneProxyScreen extends LegacyFormScreen {
             () -> InetSocketAddress.createUnresolved(host, port),
             settings -> {
                 ext.setWawelServerProxySettings(settings);
-                ServerBindingPersistence.persistServerSelection(server);
+                if (ServerBindingPersistence.isSavedEntry(server))
+                    ServerBindingPersistence.persistServerSelection(server);
             });
         return new StandaloneProxyScreen(target, null, onClose);
     }

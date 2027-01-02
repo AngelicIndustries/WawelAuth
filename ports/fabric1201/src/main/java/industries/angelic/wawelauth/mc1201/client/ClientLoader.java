@@ -7,6 +7,7 @@ import industries.angelic.wawelauth.mc1201.TextureUpdate;
 import industries.angelic.wawelauth.wawelclient.ClientSettings;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -33,7 +34,8 @@ public final class ClientLoader implements ClientModInitializer {
             ScreenMouseEvents.allowMouseClick(screen).register((s, x, y, button) -> !ClientEvents.click(s, x, y, button));
             ScreenKeyboardEvents.allowKeyPress(screen).register((s, key, scan, mods) -> !ServerDropScreen.paste(s, key));
         });
-        ClientTickEvents.END_CLIENT_TICK.register(game -> PluginControls.tick());
+        KeyBindingHelper.registerKeyBinding(ClientEvents.OPEN_MANAGER);
+        ClientTickEvents.END_CLIENT_TICK.register(ClientEvents::tick);
         HudRenderCallback.EVENT.register((graphics, tick) -> ToastRenderer.hud(graphics));
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> !PluginControls.system(message, overlay));
         ClientPlayConnectionEvents.JOIN.register((handler, sender, game) -> PluginControls.login(handler));

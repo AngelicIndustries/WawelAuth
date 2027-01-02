@@ -50,6 +50,8 @@ final class LocalAuthScreen extends SharedPopupScreen implements LocalAuthPopup.
         java.util.function.BooleanSupplier current =
             () -> address.equals(server.ip) && offer.current(ClientAccounts.store(), target);
         if (!current.getAsBoolean()) cancel();
+        else if (action == Action.REVIEW)
+            minecraft.setScreen(new ManagerScreen(picker, target.name(), -1L));
         else if (action == Action.REGISTER)
             showOver(picker, new RegistrationScreen(picker, target, actions, current, picker::loginFinished));
         else ClientAccounts.openLogin(picker, target, "", picker::loginFinished);

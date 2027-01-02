@@ -297,8 +297,18 @@ def local_status(hosted):
             worker.join()
 
 
+def local_manager(ui, label, accounts):
+    # The fixtures fill the provider list. The selected local row follows the group header.
+    try:
+        ui.check_color("6x28+332+200", "94e4d3", "focused Local Auth provider")
+    finally:
+        ui.shot(label)
+    ui.x("key", "Escape")
+    ui.picker_ready(accounts, local=True)
+
+
 def register_local(ui, invite=None):
-    ui.click(480, 372)
+    ui.pick_action(4, 580)
     ui.registration_form()
     values = [NAME, PASSWORD, PASSWORD]
     if invite:
@@ -336,7 +346,7 @@ def dedicated_factors(ui):
         ui.x("key", "Return")
 
     def factors():
-        ui.click(544, 482)
+        ui.click(584, 482)  # Credentials after the local trust and fingerprint buttons.
         ui.popup(72)
         ui.click(360, 430)
         time.sleep(.7)
@@ -359,7 +369,7 @@ def dedicated_factors(ui):
 
     def signin(proof=None):
         before = account()
-        ui.click(504, 482)
+        ui.click(544, 482)  # Reauthenticate.
         ui.login_form()
         enter(PASSWORD)
         if proof:
@@ -422,7 +432,7 @@ def dedicated_replay(ui, refresh, account=None):
 
     wait(saved, "native local provider", ui.runner, 8)
     time.sleep(.5)
-    ui.shot("dedicated-trusted")
+    local_manager(ui, "dedicated-trusted", 0)
     register_local(ui)
     ui.shot("dedicated-bound")
     if account:
@@ -437,6 +447,13 @@ def dedicated_replay(ui, refresh, account=None):
         ui.wait_for_play(1)
         time.sleep(2)
         ui.shot("dedicated-play")
+        ui.x("key", "k")
+        try:
+            ui.check_color("6x28+332+64", "94e4d3", "connected provider first in account manager")
+        finally:
+            ui.shot("dedicated-shortcut")
+        ui.x("key", "Escape")
+        ui.wait_for_play(1)
     refresh()
     ui.disconnect(NAME, 1)
     ui.quit()
@@ -496,7 +513,7 @@ def local_replay(ui, server):
     wait(lambda: saved() == expected, "trusted provider", ui.runner, 6)
     require(b"wawelAccountId" not in (game / "servers.dat").read_bytes(), "trust created a binding")
     time.sleep(.4)
-    ui.shot("local-trusted")
+    local_manager(ui, "local-trusted", 0)
     register_local(ui, INVITE)
     require(server.events == ["register", "authenticate"], "unexpected login flow")
     require(b"wawelAccountId" in (game / "servers.dat").read_bytes(), "local account not bound")
@@ -505,16 +522,14 @@ def local_replay(ui, server):
     server.registration = "CLOSED"
     before = server.probes
     ui.pick_action(1)
-    ui.popup(130)
     wait(lambda: server.probes > before, "refresh local account actions", ui.runner, 6)
     time.sleep(.5)
-    ui.shot("local-closed")
-    ui.click(450, 372)  # Register is now gone. The wider Cancel button occupies its former left edge.
-    ui.picker_ready(1, local=True)
+    local_manager(ui, "local-closed", 1)
     # The ping still advertises registration. Both shortcuts must verify the current HTTPS policy.
+    before = server.probes
     ui.pick_action(4, 580)
     ui.popup(130)
-    wait(lambda: server.probes > before + 1, "recheck registration on shortcut", ui.runner, 6)
+    wait(lambda: server.probes > before, "recheck registration on shortcut", ui.runner, 6)
     time.sleep(.5)
     ui.click(450, 372)
     ui.picker_ready(1, local=True)

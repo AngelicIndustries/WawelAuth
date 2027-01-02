@@ -47,6 +47,10 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
         @Override public void mask() { if (box instanceof SecretBox secret) secret.mask(); }
         @Override public boolean focused() { return box.isFocused(); }
 
+        boolean contains(double mx, double my) {
+            return mx >= x && mx < x + width && my >= y && my < y + CONTROL_HEIGHT;
+        }
+
         void attach() {
             box.setPosition(x + 4, y + 5);
             box.setWidth(width - 8 - (eye != null ? CONTROL_HEIGHT : 0));
@@ -80,6 +84,18 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
 
     @Override public boolean mouseClicked(double x, double y, int button) {
         refocus = null;
+        // The painted padding belongs to the editor. Let Minecraft handle focus and dragging.
+        if (button == 0 && form.editing() && !form.confirming()) {
+            for (var field : form.fields) {
+                Editor editor = (Editor)field;
+                if (!editor.contains(x, y)) continue;
+                if (editor.eye != null && x >= editor.eye.getX()) break;
+                EditBox box = editor.box;
+                x = Math.max(box.getX(), Math.min(x, box.getX() + box.getWidth() - 1));
+                y = Math.max(box.getY(), Math.min(y, box.getY() + box.getHeight() - 1));
+                break;
+            }
+        }
         boolean handled = super.mouseClicked(x, y, button);
         // Native buttons claim focus after their action, even if it rebuilt the form (e.g. Paste).
         if (refocus != null) setFocused(refocus);
@@ -109,10 +125,9 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
         if (form.confirming()) mouseX = mouseY = -1;
         for (var field : form.fields) {
             int x = field.x, y = field.y, right = x + field.width, bottom = y + CONTROL_HEIGHT;
-            boolean hover = mouseX >= x && mouseX < right && mouseY >= y && mouseY < bottom;
-            graphics.fill(x, y, right, bottom, hover ? FIELD_HOVER : FIELD);
-            graphics.fill(x, bottom - 1, right, bottom, accent());
             Editor editor = (Editor)field;
+            graphics.fill(x, y, right, bottom, editor.contains(mouseX, mouseY) ? FIELD_HOVER : FIELD);
+            graphics.fill(x, bottom - 1, right, bottom, accent());
             if (editor.eye != null) editor.eye.render(graphics, mouseX, mouseY, partial);
             EditBox box = editor.box;
             if (box.getValue().isEmpty()) {

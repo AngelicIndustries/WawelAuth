@@ -272,6 +272,11 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
         if (panel.scroll(x, y, move)) rebuild();
     }
 
+    private void back() {
+        // Leaving a picker cancels its selection snapshot. Account edits may also change its rows.
+        mc.displayGuiScreen(parent instanceof VanillaAccountPickerScreen picker ? picker.refreshed() : parent);
+    }
+
     @Override
     protected void keyTyped(char typed, int key) {
         if (menu != null) {
@@ -281,7 +286,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
             return;
         }
         if (key == Keyboard.KEY_ESCAPE) {
-            mc.displayGuiScreen(parent);
+            back();
             return;
         }
         if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
@@ -319,7 +324,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
         } else if (id >= SETTINGS || id == ADD) {
             ClientProvider subject = id == ADD ? null : panel.providerAt(id);
             AccountNavigator.openProviderForm(parent, subject, selection.providerName(), selection.accountId());
-        } else if (id == DONE) mc.displayGuiScreen(parent);
+        } else if (id == DONE) back();
         else if (id == TRUST) {
             actions.invalidate();
             refresh(selection.providerName(), selection.accountId());

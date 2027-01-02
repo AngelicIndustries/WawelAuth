@@ -44,6 +44,19 @@ final class ColorScreen extends SharedPopupScreen implements CapeColorPopup.Surf
         returnTo(creator);
     }
 
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        if (button == 0) {
+            // The borderless text starts inside the field and its native box extends below it.
+            if (popup.hexHit((int) x, (int) y)) {
+                double cursor = Math.max(popup.hexX(), Math.min(x, popup.hexX() + HEX_WIDTH - 1));
+                return super.mouseClicked(cursor, popup.hexY(), button);
+            }
+            if (getFocused() == hex) setFocused(null);
+            if (hex.isMouseOver(x, y)) return false;
+        }
+        return super.mouseClicked(x, y, button);
+    }
+
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (key != GLFW.GLFW_KEY_ENTER && key != GLFW.GLFW_KEY_KP_ENTER) return super.keyPressed(key, scan, modifiers);
         popup.submit();

@@ -12,6 +12,7 @@ def commonApi = ['fabric-api-base', 'fabric-command-api-v2', 'fabric-lifecycle-e
 
 // Client-only modules cannot be hard dependencies on a dedicated server.
 def apiModules = commonApi + [
+    'fabric-key-binding-api-v1',
     'fabric-screen-api-v1', 'fabric-rendering-v1', 'fabric-message-api-v1', 'fabric-resource-loader-v0'
 ]
 

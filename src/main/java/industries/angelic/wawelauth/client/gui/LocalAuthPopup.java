@@ -94,8 +94,7 @@ public final class LocalAuthPopup extends PopupView {
 
     private void open(Action intent) {
         if (!host.active()) close();
-        else if (intent == Action.LOGIN || intent == Action.REGISTER && actions.canRegister())
-            host.open(intent, target, actions);
+        else if (intent != Action.REGISTER || actions.canRegister()) host.open(intent, target, actions);
     }
 
     private void verify() {
@@ -115,9 +114,8 @@ public final class LocalAuthPopup extends PopupView {
                         failed = true;
                     }
                 }
-                if (!failed && (action == Action.LOGIN || action == Action.REGISTER && actions.canRegister()))
-                    open(action);
-                else refresh();
+                if (failed || action == Action.REGISTER && !actions.canRegister()) refresh();
+                else open(action);
             }, host);
     }
 

@@ -22,13 +22,13 @@ def connect(context, port):
     return context.wrap_socket(sock, server_hostname=SERVER_NAME)
 
 
-def issue(name, key, parent=None, ca=False, *, san=None):
+def issue(name, key, parent=None, ca=False, *, san=None, lifetime=timedelta(hours=1)):
     subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, name)])
     issuer, signer = (parent[0].subject, parent[1]) if parent else (subject, key)
     now = datetime.now(timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(issuer)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + timedelta(hours=8760 if ca else 1))
+            .not_valid_before(now - timedelta(minutes=5)).not_valid_after(now + (timedelta(days=365) if ca else lifetime))
             .add_extension(x509.BasicConstraints(ca, None), critical=True)
             .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
             .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(signer.public_key()), critical=False)
@@ -41,7 +41,7 @@ def issue(name, key, parent=None, ca=False, *, san=None):
     return cert.sign(signer, hashes.SHA256()), key
 
 
-def loopback_certificate(root):
+def loopback_certificate(root, *, lifetime=timedelta(hours=1)):
     """One local issuer trusted only by the child game. Preserve public roots for mod dependencies."""
     issuer = issue("Scratch UI fixture", ec.generate_private_key(ec.SECP256R1()), ca=True)
     cert = root / "issuer.pem"
@@ -52,7 +52,7 @@ def loopback_certificate(root):
     subprocess.run([keytool, "-importcert", "-noprompt", "-alias", "wa-ui-fixture", "-file", cert,
                     "-keystore", trust, "-storepass", "changeit"], check=True, timeout=15)
     leaf, key = issue(HOST, ec.generate_private_key(ec.SECP256R1()), issuer,
-                      san=x509.IPAddress(ip_address(HOST)))
+                      san=x509.IPAddress(ip_address(HOST)), lifetime=lifetime)
 
     def provision(server):
         directory = server.db.parent.parent / "https"

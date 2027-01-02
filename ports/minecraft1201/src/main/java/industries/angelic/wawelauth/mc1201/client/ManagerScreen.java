@@ -24,6 +24,7 @@ import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import industries.angelic.wawelauth.wawelclient.LocalProviderReferences;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -99,7 +100,15 @@ public final class ManagerScreen extends Screen {
     private void refresh(String provider, long id) {
         actions.invalidate();
         preview.close();
-        panel = new ManagerPanel(store.registry.listProviders(), store.manager.listAccounts(), null, provider, id);
+        var providers = store.registry.listProviders();
+        var server = Minecraft.getInstance().getCurrentServer();
+        String connected = null;
+        if (server != null) {
+            var local = ((ServerBinding.Entry) server).wawelauth$localProvider();
+            if (local != null && server.ip.equals(local.address()))
+                connected = LocalProviderReferences.connectedProvider(providers, local.fingerprint());
+        }
+        panel = new ManagerPanel(providers, store.manager.listAccounts(), connected, provider, id);
     }
 
     void providerClosed(String original, String name, Screen next) {
@@ -208,7 +217,7 @@ public final class ManagerScreen extends Screen {
 
     private void menu() {
         menu = new ManagerMenu(width, height, panel.menuX(), panel.menuY(), font::width,
-            () -> menu = null, () -> Util.getPlatform().openFile(store.dataDir), SettingsScreen.openFrom(this),
+            () -> menu = null, () -> Util.getPlatform().openFile(store.configDir), SettingsScreen.openFrom(this),
             () -> PopupScreen.showOver(this, new CapeScreen(this, panel)), save(true), save(false));
     }
 

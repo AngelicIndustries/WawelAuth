@@ -65,7 +65,26 @@ public final class WawelGalleryVerbs extends GalleryFixture implements Verbs {
             display(menu);
         }
         seedAccounts();
+        if (!classic) checkLocalManager();
         MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    private void checkLocalManager() throws Exception {
+        Object entry = make(MC + "multiplayer.ServerData", "Local manager", "127.0.0.1:1");
+        call(entry, "setWawelLocalAuthApiRoot", ROOT);
+        call(entry, "setWawelLocalAuthFingerprint", FINGERPRINT);
+        nav("openForJoin", menu, entry);
+        Object picker = screen();
+        Object popup = get(picker, "popup");
+        Object button = ((List<?>) get(popup, "controls")).get((Integer) get(popup, "actionsStart") + 1);
+        ((Runnable) get(button, "press")).run();
+        check(LOCAL.equals(call(get(screen(), "panel"), "providerName")), "wrong Local Auth provider");
+        click(0); // Done
+        check(screen() != picker && picker.getClass().isInstance(screen()), "manager lost the join picker");
+        Object current = get(get(screen(), "target"), "picker");
+        check("JOIN".equals(get(current, "target").toString()) && (Boolean) call(current, "isOpen"),
+                "manager returned to a canceled picker");
+        display(menu);
     }
 
     private void click(int id) throws Exception {

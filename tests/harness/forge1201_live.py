@@ -1,11 +1,16 @@
-"""Loopback signed launcher replay or browser provider joins. Launch the game normally."""
+"""Interactive 1.20.1 launcher, browser provider and Local Auth replays."""
 import argparse
 from contextlib import ExitStack, contextmanager
+from datetime import timedelta
 import json
 from pathlib import Path
 import re
+import secrets
+import ssl
 from tempfile import TemporaryDirectory
 import time
+from types import SimpleNamespace
+from urllib.request import urlopen
 from uuid import uuid4
 
 from forge import HOST, read, require
@@ -198,7 +203,7 @@ def browser_joins(args):
             properties.write("enforce-secure-profile=false\n")
         owners = root / "world/data/wawelauth-names.json"
         with running(root, args.java, 1) as (server, log), stage(args.game, args, port, []):
-            check_status(port, servers)
+            check_status(port, servers, fabric=args.fabric)
             print(f"Ready at {HOST}:{port} for {args.minutes} minutes", flush=True)
             deadline = time.monotonic() + 60 * args.minutes
             seen = set()
@@ -222,22 +227,72 @@ def browser_joins(args):
             raise TimeoutError("missing browser provider joins")
 
 
+def web_review(args):
+    from https_fixture import loopback_certificate
+
+    with TemporaryDirectory(prefix="wa-review-") as tmp:
+        root = Path(tmp)
+        port = prepare(root, args, [], gui=True)
+        origin = f"https://{HOST}:{port}"
+        config = root / "config/wawelauth"
+        trust, provision = loopback_certificate(root, lifetime=timedelta(minutes=args.minutes + 10))
+        provision(SimpleNamespace(db=config / "data/wawelauth.db"))
+        token = root / "admin-token.txt"
+        token.write_text(secrets.token_urlsafe() + "\n")
+        token.chmod(0o600)
+        (config / "server.json").write_text(json.dumps(dict(
+            {"server-address": f"{HOST}:{port}"},
+            wawelAuthEnabled=True, enableLocalAuth=True, publicBaseUrl=origin,
+            http={"useExternalCertificate": True}, registration={"policy": "OPEN"},
+            enablePublicPage=True, enablePublicInfoApi=True, enablePublicModList=True,
+            admin={"enabled": True, "token": token.read_text().strip()})))
+        with (root / "server.properties").open("a") as properties:
+            properties.write("enforce-secure-profile=false\nmotd=Wawel Auth 1.20.1 review\n")
+        with running(root, args.java, 1) as (server, _):
+            ca = root / "issuer.pem"
+            context = ssl.create_default_context(cafile=str(ca))
+            for path in ("/", "/admin", "/__server-info"):
+                with urlopen(origin + path, context=context, timeout=10) as response:
+                    body = response.read()
+                    require(response.status == 200 and body, "missing review page " + path)
+                    if path == "/__server-info":
+                        info = json.loads(body)
+                        require(info["links"]["admin"] == "/admin" and info["modlist"], "incomplete public page")
+                        require(info["server"]["address"] == f"{HOST}:{port}" and
+                                info["server"]["registration"]["id"] == "OPEN" and
+                                info["branding"]["minecraftVersion"] == "1.20.1", "incorrect public server info")
+            with stage(args.game, args, port, []):
+                (args.game / "config/wawelauth/local.json").write_text('{"useOsConfigDir":false}')
+                print(f"Website {origin}/\nAdmin {origin}/admin\nToken file {token}\nBrowser CA {ca}\n"
+                      f"Game JVM argument -Djavax.net.ssl.trustStore={trust}", flush=True)
+                print(f"Ready at {HOST}:{port} for {args.minutes} minutes", flush=True)
+                deadline = time.monotonic() + 60 * args.minutes
+                while time.monotonic() < deadline and not (root / "STOP").exists():
+                    require(server.poll() is None, "server stopped early")
+                    time.sleep(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", type=Path, required=True, help="fresh .minecraft directory unless reusing a test instance")
     parser.add_argument("--reuse-port", type=int, help="reuse the existing test instance and saved loopback port")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--web", action="store_true", help="disposable Local Auth, public website and admin panel")
     mode.add_argument("--import-restart", action="store_true", help="verify a saved Microsoft account and signed chat across restart")
     mode.add_argument("--assigned", help="reserve this launcher name in the disposable world before login")
     mode.add_argument("--restart", action="store_true", help="verify both browser profiles before and after a restart")
     mode.add_argument("--oauth", action="store_true", help="test Ely.by and LittleSkin with manual browser approval")
     parser.add_argument("--minutes", type=int, default=30)
-    args = arguments(parser)
+    args = arguments(parser, allow_fabric=True)
+    args.fabric_client = args.fabric
     if args.reuse_port is not None:
         require(1 <= args.reuse_port <= 65535 and args.game.is_dir(), "invalid test instance or saved port")
     else:
         require(not args.game.exists() and args.game.parent.is_dir(), "supply a fresh game directory")
     require(1 <= args.minutes <= 90, "invalid time limit")
+    if args.web:
+        require(not args.reuse_port, "use a fresh instance for the web replay")
+        return web_review(args)
     if args.oauth or args.restart:
         return browser_joins(args)
     with fixture(LoginFixture) as (root, issuer):

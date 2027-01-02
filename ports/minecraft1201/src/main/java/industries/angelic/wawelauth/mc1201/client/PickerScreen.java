@@ -128,7 +128,23 @@ public final class PickerScreen extends AccountPickerScreen {
     }
 
     private void openLocal() {
-        openLocal(LocalAuthPopup.Action.REVIEW);
+        if (local.known == null) {
+            openLocal(LocalAuthPopup.Action.REVIEW);
+            return;
+        }
+        var store = ClientAccounts.store();
+        if (!originalAddress.equals(server.ip)) {
+            back();
+            return;
+        }
+        if (store == null || !local.current(store, local.known)) {
+            leavingPicker();
+            refreshPicker();
+            return;
+        }
+        leavingPicker();
+        OrphanProvider.remember(parent, server, local.known.localFingerprint());
+        minecraft.setScreen(new ManagerScreen(this, local.known.name(), AccountPicker.UNBOUND));
     }
 
     private void openLocal(LocalAuthPopup.Action action) {

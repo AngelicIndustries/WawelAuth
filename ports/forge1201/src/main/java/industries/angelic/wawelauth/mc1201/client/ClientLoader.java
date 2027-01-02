@@ -9,6 +9,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.client.ConfigScreenHandler.ConfigScreenFactory;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
@@ -26,6 +27,11 @@ public final class ClientLoader {
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
         ClientAccounts.setup(FMLPaths.CONFIGDIR.get());
+    }
+
+    @SubscribeEvent
+    public static void registerKeys(RegisterKeyMappingsEvent event) {
+        event.register(ClientEvents.OPEN_MANAGER);
     }
 
     public static void profile(User user, PropertyMap properties) {

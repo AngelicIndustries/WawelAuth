@@ -22,6 +22,7 @@ public final class AccountNavigator {
         GuiScreen screen = Minecraft.getMinecraft().currentScreen;
         if (screen instanceof StandaloneAccountManagerScreen manager) manager.openTextures(image);
         else if (screen instanceof StandaloneTextureScreen editor) editor.offer(image);
+        else if (screen instanceof StandaloneCapeCreator creator) creator.drop(image);
     }
 
     public static void openAccounts() {

@@ -172,6 +172,23 @@ public class LocalProviderTrustTest {
     }
 
     @Test
+    public void trustFromManageResumesManagementWithoutStartingLogin() throws Exception {
+        var offer = inspect(ping(ROOT, KEY));
+        Review host = new Review();
+        var popup = new LocalAuthPopup("example.org", offer, LocalAuthPopup.Action.REVIEW, host);
+        popup.init(480, 270, () -> {});
+        popup.controls.get(1).press.run();
+        Assert.assertNull(host.opened);
+        host.result.complete(offer.verifyMetadata(store, metadata(KEY)));
+        Assert.assertEquals(LocalAuthPopup.Action.REVIEW, host.opened);
+        var known = inspect(ping(ROOT, KEY)).known;
+        Assert.assertEquals(
+            known.name(),
+            LocalProviderReferences.connectedProvider(store.registry.listProviders(), known.localFingerprint()));
+        Assert.assertNull(LocalProviderReferences.connectedProvider(store.registry.listProviders(), null));
+    }
+
+    @Test
     public void reviewedLoginResumesAndConflictsOfferOnlyCancel() throws Exception {
         var offer = inspect(ping(ROOT, KEY));
         Review host = new Review();

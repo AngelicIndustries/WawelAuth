@@ -37,9 +37,20 @@ public final class LocalProviderReferences {
 
     /** A stale binding and a newer issuer may point at different providers. Never guess between them. */
     public ClientProvider candidate(Iterable<ClientProvider> providers, LocalProviderReferences removed) {
+        return removed.uniqueProvider(providers, this);
+    }
+
+    public static String connectedProvider(Iterable<ClientProvider> providers, String fingerprint) {
+        LocalProviderReferences reference = new LocalProviderReferences();
+        reference.add(null, fingerprint);
+        ClientProvider match = reference.uniqueProvider(providers, null);
+        return match == null ? null : match.getName();
+    }
+
+    private ClientProvider uniqueProvider(Iterable<ClientProvider> providers, LocalProviderReferences excluded) {
         ClientProvider result = null;
         for (ClientProvider provider : providers) {
-            if (!managed(provider) || !removed.contains(provider) || contains(provider)) continue;
+            if (!managed(provider) || !contains(provider) || excluded != null && excluded.contains(provider)) continue;
             if (result != null) return null;
             result = provider;
         }

@@ -14,6 +14,7 @@ import industries.angelic.wawelauth.wawelcore.config.LocalConfig;
 public final class AccountStore implements AutoCloseable {
 
     public final File dataDir;
+    public final File configDir;
     final ClientDatabase database;
     final SqliteClientAccountDAO accounts;
     final ClientProviderDAO providers;
@@ -37,6 +38,7 @@ public final class AccountStore implements AutoCloseable {
 
     public AccountStore(File dataDir, File configDir, Consumer<AccountManager> onRemoval) {
         this.dataDir = dataDir;
+        this.configDir = configDir;
         database = new ClientDatabase(new File(dataDir, "accounts.db"));
         try {
             database.initialize();

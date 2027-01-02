@@ -99,6 +99,12 @@ final class LegacyLocalAuthScreen extends LegacyPopupScreen implements LocalAuth
             cancel();
             return;
         }
-        AccountNavigator.openVanillaForm(parent, current, current.localProvider, register);
+        if (action == Action.REVIEW) {
+            mc.displayGuiScreen(
+                new StandaloneAccountManagerScreen(
+                    new VanillaAccountPickerScreen(parent, current, null),
+                    provider.name(),
+                    -1L));
+        } else AccountNavigator.openVanillaForm(parent, current, current.localProvider, register);
     }
 }
