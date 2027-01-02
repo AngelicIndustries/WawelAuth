@@ -280,10 +280,11 @@ def prepare(root, args, providers, *, gui=False, check_ip=True, port=0):
     with socket.socket() as address:
         address.bind((HOST, port))
         port = address.getsockname()[1]
-    if getattr(args, "fabric_api", None):
+    if getattr(args, "fabric", False):
         for name in ("fabric-server-launch.jar", "server.jar"):
             shutil.copyfile(args.runtime / name, root / name)
-        shutil.copyfile(args.fabric_api, root / "mods/fabric-api.jar")
+        if args.fabric_api:
+            shutil.copyfile(args.fabric_api, root / "mods/fabric-api.jar")
     else:
         (root / "defaultconfigs").mkdir()
         (root / "defaultconfigs/forge-server.toml").write_text("[server]\nadvertiseDedicatedServerToLan=false\n")
@@ -306,7 +307,7 @@ def replay(root, args, issuer):
     names = root / "world/data/wawelauth-names.json"
     moved = UUID("a17ba685-9a92-4f5c-9f1a-deeece52d311")
     with running(root, args.java, 1) as (process, log):
-        check_status(port, providers, fabric=bool(args.fabric_api))
+        check_status(port, providers, fabric=args.fabric)
         join(port, issuer, "WaDenied", ALPHA, "first", "not_whitelisted")
         require(json.loads(names.read_text()) == [], "denied login was persisted")
         process.stdin.write("whitelist off\n")
@@ -390,7 +391,7 @@ def replay(root, args, issuer):
         require("wa-persisted" in result and "WaRenamed" in result and "WaOld" not in result, "incorrect saved board")
         guest = UUID("88d226fe-e885-489e-b91f-d13b609323cf")
         join(port, issuer, "WaTaken", guest, "first", "WaTaken_2")
-        if args.fabric_api:
+        if args.fabric:
             def renamed(profile, stream):
                 properties = {}
                 for _ in range(varint(profile)):
@@ -746,12 +747,14 @@ def replay_local(root, args, issuer):
 
 def arguments(parser, *, allow_fabric=False):
     if allow_fabric:
+        parser.add_argument("--fabric", action="store_true", help="use Fabric with the modules bundled in WA")
         parser.add_argument("--fabric-api", type=lambda s: Path(s).resolve(strict=True),
-                            help="use the installed Fabric server and this Fabric API jar")
+                            help="also install the full Fabric API jar (implies --fabric)")
     for option in ("runtime", "eula", "wa", "java"):
         parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
     args = parser.parse_args()
-    if getattr(args, "fabric_api", None):
+    args.fabric = allow_fabric and (args.fabric or args.fabric_api is not None)
+    if args.fabric:
         for name in ("fabric-server-launch.jar", "server.jar", "libraries"):
             require((args.runtime / name).exists(), "missing Fabric runtime file " + name)
     elif not getattr(args, "live_plugin", None):

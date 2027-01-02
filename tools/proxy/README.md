@@ -130,7 +130,7 @@ access to the service user. Keep the CA signing key off all game hosts.
 
 ### Minecraft 1.20.1 backend
 
-Use Forge 47.4.29 or Fabric Loader 0.20.1 with Fabric API 0.92.13+1.20.1.
+Use Forge 47.4.29 or Fabric Loader 0.20.1. WA bundles the required Fabric API modules.
 Install the matching [packaged WA port](../../ports/README.md) on Java 17. Start with a fresh
 world. Use the three backend JVM options above, the private `server-ip`,
 `online-mode=false` and `enforce-secure-profile=false`. Leave Local Auth

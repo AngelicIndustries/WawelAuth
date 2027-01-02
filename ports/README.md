@@ -24,7 +24,7 @@ Both 1.20.1 loaders compile [the same server code and tests](minecraft1201/src).
 
 ## Minecraft 1.20.1 dedicated servers
 
-Choose the jar matching the server loader. The Fabric port currently runs on dedicated servers only. Install Fabric API alongside it. The tested versions are Fabric Loader 0.20.1 and Fabric API 0.92.13+1.20.1. The Forge client remains a separate build.
+Choose the jar matching the server loader. The Fabric port currently runs on dedicated servers only. On Fabric Loader, put just the remapped WA jar in `mods/`. It bundles the base, command v2, lifecycle events v1 and networking v1 modules from Fabric API 0.92.13+1.20.1. If the pack already includes Fabric API, leave it installed. Both configurations were tested with Loader 0.20.1. The Forge client remains a separate build.
 
 For a private Velocity backend, follow the [proxy setup](../tools/proxy/README.md#minecraft-1201-backend).
 The following direct server settings are for standalone installations.
@@ -169,9 +169,11 @@ For Fabric, use the same runner with these arguments. The server installation mu
 ```sh
 python3 -B tests/harness/forge1201.py \
   --runtime "$FABRIC_SERVER" --eula "$FABRIC_SERVER/eula.txt" \
-  --java "$JAVA17_HOME/bin/java" --fabric-api "$FABRIC_API" \
+  --java "$JAVA17_HOME/bin/java" --fabric \
   --wa ports/fabric1201/build/libs/wawelauth-fabric-1.20.1-0.1.0-dev.jar
 ```
+
+Add `--fabric-api "$FABRIC_API"` to install the full API alongside WA for a compatibility check. This flag also implies `--fabric`.
 
 The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. It tests rejected reviews, a rename with saved scores, trigger state and team membership, and a further restart. Add `--local-auth` to register and join over same-port HTTPS, then restart with a second issuer and check both logins.
 
@@ -193,7 +195,7 @@ python3 -B tests/harness/velocity1201.py \
 ```
 
 For Fabric backends, substitute the Fabric runtime and WA jar and supply
-`--fabric-api "$FABRIC_API"` as above. Use the protocol client for this replay.
+`--fabric` as above. Use the protocol client for this replay.
 
 Add `--fjord "$FJORD" --mcharness "$MCHARNESS"` to check the packaged client,
 skin, cape and Tab face before and after the switch. Add `--shots` with

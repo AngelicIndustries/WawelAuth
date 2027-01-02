@@ -437,7 +437,7 @@ def main():
     if bool(args.fjord) != bool(args.mcharness):
         parser.error("Pass --fjord and --mcharness together for a graphical replay")
     args.pack_jars = pack_jars(parser, args)
-    if args.fabric_api and args.fjord:
+    if args.fabric and args.fjord:
         parser.error("The graphical replay requires the Forge client jar")
     if args.recovery and (args.migrate or args.fjord):
         parser.error("Run the proxy outage separately from migration and graphical replays")

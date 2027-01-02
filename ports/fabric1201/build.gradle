@@ -6,11 +6,19 @@ group = 'industries.angelic.wawelauth'
 version = '0.1.0-dev'
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 repositories { mavenCentral() }
+
+// Loom's include is non-transitive. Keep base alongside the three APIs that use it.
+def apiModules = ['fabric-api-base', 'fabric-command-api-v2', 'fabric-lifecycle-events-v1', 'fabric-networking-api-v1']
+
 dependencies {
     minecraft 'com.mojang:minecraft:1.20.1'
     mappings loom.officialMojangMappings()
     modImplementation 'net.fabricmc:fabric-loader:0.20.1'
-    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.92.13+1.20.1'
+    apiModules.each { id ->
+        def module = fabricApi.module(id, '0.92.13+1.20.1')
+        modImplementation module
+        include module
+    }
 }
 
 def distribution = tasks.register('distributionJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar)
@@ -22,3 +30,29 @@ tasks.processResources {
 }
 tasks.remapJar { inputFile = distribution.flatMap { it.archiveFile } }
 sourceSets.main.java.include 'industries/angelic/wawelauth/fabric1201/**'
+
+// Check what Loader actually sees, including jars added during remapping.
+def packaged = tasks.named('remapJar').flatMap { it.archiveFile }
+tasks.register('checkBundledApi') {
+    group = 'verification'
+    inputs.file packaged
+    doLast {
+        new java.util.zip.ZipFile(packaged.get().asFile).withCloseable { jar ->
+            def json = new groovy.json.JsonSlurper()
+            def metadata = json.parse(jar.getInputStream(jar.getEntry('fabric.mod.json')))
+            def required = metadata.depends.keySet().findAll { it.startsWith('fabric-') }
+            assert required.toSorted() == apiModules.toSorted()
+            def bundled = metadata.jars.collect { nested ->
+                def stream = jar.getInputStream(jar.getEntry(nested.file))
+                new java.util.zip.ZipInputStream(stream).withCloseable { zip ->
+                    for (def entry = zip.nextEntry; entry != null; entry = zip.nextEntry) {
+                        if (entry.name == 'fabric.mod.json') return json.parse(zip.readAllBytes()).id
+                    }
+                    throw new GradleException("Missing Fabric metadata in ${nested.file}")
+                }
+            }
+            assert bundled.toSorted() == apiModules.toSorted()
+        }
+    }
+}
+tasks.check { dependsOn 'checkBundledApi' }
