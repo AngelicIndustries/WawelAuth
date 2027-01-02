@@ -40,14 +40,17 @@ class Tags:
         text = raw.decode("utf-8", "surrogatepass")
         return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
-    def value(self, kind, keep=True, depth=0):
+    def value(self, kind, keep=True, depth=0, field=None):
         self.remaining -= 1
         if depth > 64 or self.remaining < 0:
             raise ValueError("tag limit exceeded")
         if 1 <= kind <= 6:
             return struct.unpack(">" + "bhiqfd"[kind-1], self.take((1, 2, 4, 8, 4, 8)[kind-1]))[0]
         if kind in (7, 11, 12):
-            self.take(self.number(4) * {7: 1, 11: 4, 12: 8}[kind])
+            count = self.number(4)
+            data = self.take(count * {7: 1, 11: 4, 12: 8}[kind])
+            if keep and field == "UUID" and kind == 11 and count == 4:  # Minecraft's UUID representation since 1.16
+                return data
             return None
         if kind == 8:
             return self.string()
@@ -75,7 +78,7 @@ class Tags:
                 wanted = keep and key in self.fields
                 if wanted and key in result:
                     raise ValueError("duplicate tag")
-                value = self.value(child, wanted, depth+1)
+                value = self.value(child, wanted, depth+1, key)
                 if wanted:
                     result[key] = value
             return result

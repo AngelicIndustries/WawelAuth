@@ -2,9 +2,13 @@
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack, closing
 from pathlib import Path
+import hashlib
+import json
 import secrets
 import shutil
 import sqlite3
+import subprocess
+import sys
 import time
 
 from backend_admission import check_peers, provision
@@ -105,6 +109,76 @@ def graphical(root, args, network, providers, process, log, process2, log2):
         print("Verified packaged Forge client, renamed skin, cape and Tab")
 
 
+def check_world(process, log, index):
+    # Both backends have the same UUID, with independent inventories, scores and teams.
+    amount = 3 + index
+    inventory = f'{{Inventory:[{{id:"minecraft:emerald",Count:{amount}b}}]}}'
+    output = commands(process, log, "execute as @a[name=WaAlpha,team=home] "
+                      f"if score @s kept matches {amount} if entity @s[nbt={inventory}] run say wa-retained")
+    require("wa-retained" in output, "missing inventory, scoreboard or team on backend " + str(index))
+
+
+def direct_world(source, args, issuer, index, port, *, seed):
+    with running(source, args.java, 1 if seed else 2) as (server, log):
+        if seed:
+            commands(server, log, "whitelist off")
+
+        def admitted(profile, stream):
+            require(block(stream), "missing direct play traffic")
+            wait(lambda: "WaAlpha joined the game" in read(log), "direct login", server)
+            if seed:
+                commands(server, log, "team add home", "team join home WaAlpha",
+                         "scoreboard objectives add kept dummy", f"scoreboard players set WaAlpha kept {3 + index}",
+                         "scoreboard players set WaTaken kept 10", f"give WaAlpha minecraft:emerald {3 + index}",
+                         "op WaAlpha" if index else "whitelist add WaAlpha")
+            check_world(server, log, index)
+
+        join(port, issuer, "WaAlpha", ALPHA, "first/sessionserver", proxy=admitted,
+             expected_paths=["/first/sessionserver/session/minecraft/hasJoined"])
+        wait(lambda: "WaAlpha left the game" in read(log), "direct logout", server)
+
+
+def migrate(root, args, issuer, providers, targets, network):
+    tools = Path(__file__).resolve().parents[2] / "tools/proxy"
+    inputs = ["--forge1201", "--wa", args.wa, "--java", args.proxy_java]
+    originals = []
+    for index, target in enumerate(targets):
+        source = root / ("snapshot-" + target.root.name)
+        source.mkdir()
+        port = prepare(source, args, providers, check_ip=False)
+        inputs.append(target.root.name + "=" + str(source))
+        originals.append((source, port))
+        direct_world(source, args, issuer, index, port, seed=True)
+        # Operate exclusively on the trial copy. Leave the source directory and access database intact.
+        shutil.copytree(source / "world", target.root / "world")
+        (target.root / "world/data/wawelauth-names.json").unlink()
+        for name in ("whitelist.json", "ops.json", "banned-players.json"):
+            shutil.copyfile(source / name, target.root / name)
+
+    def run(tool, *options):
+        result = subprocess.run([sys.executable, "-B", tools / tool, *inputs, *options],
+                                capture_output=True, timeout=90)
+        require(result.returncode == 0, (result.stderr or result.stdout).decode()[:2400])
+        return result.stdout
+
+    raw = run("plan.py")
+    report = json.loads(raw)
+    expected = {str(ALPHA): dict(issuer=providers[0]["sessionServerUrl"], original="WaAlpha", name="WaAlpha")}
+    require(report["proposal"] == dict(keep=expected, reserve=["WaTaken"]), "wrong existing world proposal")
+    path = network.data / "names.db"
+    receipt = json.loads(run("stage.py", "--approve", hashlib.sha256(raw).hexdigest(), "--output", path))
+    require(receipt["database_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest(), "wrong staged directory")
+    print("Staged two stopped Forge worlds with a shared player and a scoreboard hold")
+    return originals
+
+
+def rollback(args, issuer, originals):
+    # The trial must leave both direct-login snapshots independently usable.
+    for index, (source, port) in enumerate(originals):
+        direct_world(source, args, issuer, index, port, seed=False)
+    print("Verified rollback to both direct-login worlds")
+
+
 def replay(root, args, issuer):
     issuer.expected_ip = None
     client_providers, providers = local_providers(issuer, collisions=True)
@@ -124,7 +198,7 @@ def replay(root, args, issuer):
         (folder / "config/wawelauth/fallback-servers.json").unlink()
         props = folder / "server.properties"
         text = read(props).replace(f"server-ip={HOST}", f"server-ip={host}").replace("online-mode=true", "online-mode=false")
-        if name == "second":
+        if name == "second" and not args.migrate:
             text = text.replace("white-list=true", "white-list=false")
         props.write_text(text + "enforce-secure-profile=false\n")
         prefix = ("nsenter", "--net", "--target", NETWORKS[name]) if NETWORKS else ()
@@ -137,6 +211,8 @@ def replay(root, args, issuer):
         shutil.copyfile(args.ambassador, network.root / "plugins/ambassador.jar")
         network.plugins += ("Loaded plugin ambassador",)
     configure(network, providers)
+    if args.migrate:
+        originals = migrate(root, args, issuer, providers, (first, second), network)
     secret = network.root / "forwarding.secret"
     secret.write_text(secrets.token_hex(32))
     for server in (backend, other):
@@ -166,7 +242,7 @@ def replay(root, args, issuer):
                 "wrong advertised providers")
         print("Verified modern proxy discovery")
 
-        def login(identity, route, reply=None, *, refusal=None, assigned=None):
+        def login(identity, route, reply=None, *, refusal=None, assigned=None, username="WaAlpha"):
             def negotiate(query):
                 require(varint(query) == 4, "missing name negotiation")
                 start = query.tell()
@@ -177,13 +253,14 @@ def replay(root, args, issuer):
 
             paths = [f"/{slug}/sessionserver/session/minecraft/hasJoined" for slug in
                      (["first"] if route == "first" else ["first", "second"])]
-            join(network.port, issuer, "WaAlpha", identity, route + "/sessionserver", refusal,
+            join(network.port, issuer, username, identity, route + "/sessionserver", refusal,
                  login_query=negotiate, proxy=reply, assigned=assigned, expected_paths=paths)
 
         def visit(identity, route, refused=False, assigned=None):
             original = "WaAlpha"
             name = assigned or original
             offset = len(read(log))
+            other_offset = len(read(log2))
 
             def received(profile, stream):
                 properties = {}
@@ -205,10 +282,14 @@ def replay(root, args, issuer):
                 else:
                     wait(lambda: name + " joined the game" in read(log)[offset:], "world join", process, 8)
                     require("[Backend] Admitted " + name in read(log)[offset:], "missing admission")
-                    if assigned:
+                    if args.migrate and not assigned:
+                        check_world(process, log, 0)
+                    if assigned or args.migrate:
                         network.console("send " + name + " second")
-                        wait(lambda: name + " joined the game" in read(log2), "backend transfer", process2, 10)
-                        require("[Backend] Admitted " + name in read(log2), "missing second admission")
+                        wait(lambda: name + " joined the game" in read(log2)[other_offset:], "backend transfer", process2, 10)
+                        require("[Backend] Admitted " + name in read(log2)[other_offset:], "missing second admission")
+                        if args.migrate and not assigned:
+                            check_world(process2, log2, 1)
                         print("Verified backend transfer")
 
             login(identity, route, received, assigned=assigned)
@@ -216,10 +297,22 @@ def replay(root, args, issuer):
                 wait(lambda: name + " left the game" in read(log)[offset:], "world leave", process)
 
         if not args.pack_jars:
-            visit(ALPHA, "first", True)
-            require(not owners(), "denied name committed")
+            if args.migrate:
+                require(len(owners()) == 1, "missing staged owner")
+                # First admits by whitelist, second by operator status. Neither grant belongs to the other UUID.
+                visit(ALPHA, "first")
+                issuer.players["second"] = ("WaTaken", BETA)
+                login(BETA, "second", refusal="WaTaken_2", username="WaTaken")
+                issuer.players["second"] = ("WaAlpha", BETA)
+                visit(BETA, "second", True, "WaAlpha_2")
+                require(len(owners()) == 1, "refused join changed the staged directory")
+                commands(process2, log2, "whitelist off")
+            else:
+                visit(ALPHA, "first", True)
+                require(not owners(), "denied name committed")
             commands(process, log, "whitelist off")
-            visit(ALPHA, "first")
+            if not args.migrate:
+                visit(ALPHA, "first")
             login(BETA, "second", refusal="WaAlpha_2")
             require(len(owners()) == 1, "unsupported rename committed")
             visit(BETA, "second", assigned="WaAlpha_2")
@@ -228,12 +321,22 @@ def replay(root, args, issuer):
             graphical(root, args, network, client_providers, process, log, process2, log2)
         require(owners() == [(str(ALPHA), providers[0]["sessionServerUrl"], "WaAlpha"),
                              (str(BETA), providers[1]["sessionServerUrl"], "WaAlpha_2")], "wrong proxy owners")
+    if args.migrate:
+        for index, folder in enumerate((backend, other)):
+            for filename, active in (("ops.json", index == 1), ("whitelist.json", index == 0)):
+                ids = [row["uuid"] for row in json.loads(read(folder / filename))]
+                require(ids == ([str(ALPHA)] if active else []), "access list changed during migration")
+        with closing(sqlite3.connect((network.data / "names.db").as_uri() + "?mode=ro", uri=True)) as db:
+            require(db.execute("SELECT name FROM server_name_holds").fetchall() == [("WaTaken",)], "lost score hold")
+        print("Verified migrated inventories, teams, scores, per-backend privileges and held name")
     require((other / "world/playerdata" / f"{BETA}.dat").is_file(), "wrong transfer UUID")
     for identity in (ALPHA, BETA):
         require((backend / "world/playerdata" / f"{identity}.dat").is_file(), "wrong save UUID")
     require(not (backend / "world/data/wawelauth-names.json").exists(), "second name directory")
     with running(backend, args.java, 2, launch_prefix=first.prefix, startup_error="This world requires WA proxy admission"):
         print("Verified protected world refuses startup without proxy settings")
+    if args.migrate:
+        rollback(args, issuer, originals)
 
 
 def main():
@@ -242,12 +345,15 @@ def main():
         parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
     for option in ("fjord", "mcharness", "forge-mods", "ambassador", "pcf"):
         parser.add_argument("--" + option, type=lambda value: Path(value).resolve(strict=True))
+    parser.add_argument("--migrate", action="store_true", help="rehearse stopped-world migration and rollback")
     parser.add_argument("--split-hosts", action="store_true", help="use separate backend addresses")
     parser.add_argument("--shots", type=Path)
     args = arguments(parser)
     if bool(args.fjord) != bool(args.mcharness):
         parser.error("Pass --fjord and --mcharness together for a graphical replay")
     args.pack_jars = pack_jars(parser, args)
+    if args.migrate and args.fjord:
+        parser.error("Run the migration rehearsal separately from graphical replays")
     if args.shots:
         args.shots.mkdir(mode=0o700)
     with fixture(LoginFixture) as (root, issuer):

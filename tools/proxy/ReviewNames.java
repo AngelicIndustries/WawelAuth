@@ -1,3 +1,6 @@
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
@@ -64,7 +67,41 @@ public final class ReviewNames {
         }
     }
 
-    private void read(String server, Path snapshot, String local) throws Exception {
+    private void assignment(String server, String local, String uuid, String recorded, String original, String name) {
+        UUID id = UUID.fromString(uuid);
+        if (!id.toString().equalsIgnoreCase(uuid))
+            throw new IllegalArgumentException("Invalid UUID on " + server);
+        String issuer = "local".equals(recorded) ? local : ProviderEndpoint.key(recorded);
+        if (issuer == null) {
+            conflict("Unmapped issuer", server + "/" + id);
+            issuer = "unmapped:" + server;
+        }
+        if (inventory) row("owner", server, id.toString(), issuer, original,
+            name, "local".equals(recorded) ? "local" : "external");
+        owner(new Owner(server, id, issuer, name));
+    }
+
+    private void hold(String server, String name, String source) {
+        if (inventory) row("hold", server, name, source);
+        String key = storageKey.apply(name);
+        if (key.isEmpty()) conflict("Reserved hold", server + "/" + name);
+        else holds.merge(key, server + "/" + name, (a, b) -> a + ", " + b);
+    }
+
+    // The planner validates world JSON and scoreboard NBT. Use the same comparison rules as SQLite.
+    private void worlds(Map<String, Path> snapshots, Map<String, String> locals) throws Exception {
+        var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        for (String line; (line = input.readLine()) != null;) {
+            String[] fields = line.split("\\t", -1);
+            String server = fields[0];
+            if (!snapshots.containsKey(server)) throw new IllegalArgumentException("Unknown world");
+            if (fields.length == 5) assignment(server, locals.get(server), fields[1], fields[2], fields[3], fields[4]);
+            else if (fields.length == 2) hold(server, fields[1], "scoreboard.dat");
+            else throw new IllegalArgumentException("Invalid world inventory");
+        }
+    }
+
+    private void read(String server, Path snapshot, String local, boolean modern) throws Exception {
         Path file = snapshot.toRealPath();
         if (!Files.isRegularFile(file)) throw new IllegalArgumentException("Expected a snapshot for " + server);
         for (String suffix : new String[]{"-journal", "-wal", "-shm"}) {
@@ -76,18 +113,9 @@ public final class ReviewNames {
             String owners = "SELECT profile_uuid, issuer, name" + (inventory ? ", original" : "");
             try (var rows = query.executeQuery(owners + " FROM server_names ORDER BY name")) {
                 while (rows.next()) {
-                    UUID id = UUID.fromString(rows.getString(1));
-                    if (!id.toString().equalsIgnoreCase(rows.getString(1)))
-                        throw new IllegalArgumentException("Invalid UUID on " + server);
-                    String recorded = rows.getString(2);
-                    String issuer = "local".equals(recorded) ? local : ProviderEndpoint.key(recorded);
-                    if (issuer == null) {
-                        conflict("Unmapped issuer", server + "/" + id);
-                        issuer = "unmapped:" + server;
-                    }
-                    if (inventory) row("owner", server, id.toString(), issuer, rows.getString(4),
-                        rows.getString(3), "local".equals(recorded) ? "local" : "external");
-                    owner(new Owner(server, id, issuer, rows.getString(3)));
+                    if (modern) throw new IllegalArgumentException("Unexpected legacy assignments on " + server);
+                    assignment(server, local, rows.getString(1), rows.getString(2),
+                        inventory ? rows.getString(4) : null, rows.getString(3));
                 }
             }
             if (inventory) {
@@ -100,21 +128,19 @@ public final class ReviewNames {
             try (var rows = query.executeQuery("SELECT " + columns + " FROM server_name_holds ORDER BY name")) {
                 while (rows.next()) {
                     String name = rows.getString(1);
-                    if (inventory) row("hold", server, name, rows.getString(2));
-                    String key = storageKey.apply(name);
-                    if (key.isEmpty()) conflict("Reserved hold", server + "/" + name);
-                    else holds.merge(key, server + "/" + name, (a, b) -> a + ", " + b);
+                    hold(server, name, inventory ? rows.getString(2) : null);
                 }
             }
         }
     }
 
     public static void main(String[] args) throws Exception {
-        boolean ender = false, galacticraft = false, inventory = false;
+        boolean ender = false, galacticraft = false, inventory = false, modern = false;
         Map<String, Path> snapshots = new LinkedHashMap<>();
         Map<String, String> locals = new HashMap<>();
         for (String arg : args) {
             if (arg.equals("--inventory")) inventory = true;
+            else if (arg.equals("--forge1201")) modern = true;
             else if (arg.equals("--enderstorage")) ender = true;
             else if (arg.equals("--galacticraft")) galacticraft = true;
             else {
@@ -136,8 +162,12 @@ public final class ReviewNames {
             throw new IllegalArgumentException("Supply named snapshots for all servers");
         Class.forName("org.sqlite.JDBC");
         ReviewNames review = new ReviewNames(ender, galacticraft, inventory);
+        if (modern) {
+            if (!inventory) throw new IllegalArgumentException("Use plan.py for Forge 1.20.1 worlds");
+            review.worlds(snapshots, locals);
+        }
         for (var entry : snapshots.entrySet()) {
-            review.read(entry.getKey(), entry.getValue(), locals.get(entry.getKey()));
+            review.read(entry.getKey(), entry.getValue(), locals.get(entry.getKey()), modern);
         }
         review.holds.forEach((key, sources) -> {
             Owner owner = review.names.get(key);

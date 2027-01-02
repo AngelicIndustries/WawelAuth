@@ -189,6 +189,12 @@ namespaces. It needs `unshare`, `nsenter`, `ip` and `wg`. Both backends must
 accept the proxy address, refuse a second source and exchange traffic over
 their own WireGuard link. All dependencies must be available locally.
 
+Use `--migrate` without the graphical options to [rehearse a cutover](../tools/proxy/README.md#forge-1201-snapshots).
+It creates two direct-login worlds with the same UUID, distinct inventories,
+scores and privileges, then runs the planner and stages a trial directory.
+The replay checks transfers and a reserved scoreboard name before returning
+to direct login on both original worlds. It takes no real world paths.
+
 For a pack requiring the Forge handshake, add these arguments to the graphical replay.
 
 ```sh

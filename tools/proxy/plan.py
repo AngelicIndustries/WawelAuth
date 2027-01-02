@@ -1,4 +1,4 @@
-"""Read-only WA network migration plan for stopped 1.7.10 server snapshots."""
+"""Read-only WA network migration plan for stopped 1.7.10 or Forge 1.20.1 server snapshots."""
 import argparse
 import gzip
 import hashlib
@@ -37,8 +37,12 @@ def entries(path):
 
 def nbt(path, *fields, keys_at=None):
     try:
-        with checked(path).open("rb") as source, gzip.GzipFile(fileobj=source) as compressed:
-            raw = compressed.read(LIMIT + 1)
+        with checked(path).open("rb") as source:
+            if source.peek(2)[:2] == b"\x1f\x8b":
+                with gzip.GzipFile(fileobj=source) as compressed:
+                    raw = compressed.read(LIMIT + 1)
+            else:
+                raw = source.read(LIMIT + 1)
         if len(raw) > LIMIT:
             raise ValueError("oversized NBT file")
         return Tags(raw, set(fields), keys_at=keys_at).root()
@@ -66,12 +70,21 @@ def closed(path):
 
 
 class Snapshot:
-    def __init__(self, label, root, world):
+    def __init__(self, label, root, world, modern=False):
         self.root = checked(Path(root)).resolve(strict=True)
         if not world or Path(world).name != world or world in (".", ".."):
             raise ValueError("expected a world directory name")
         self.world = checked(self.root / world)
         self.data = checked(self.world / "data")
+        self.modern = modern
+        self.directory = checked(self.data / "wawelauth-names.json")
+        self.review = checked(self.data / "wawelauth-names-review.json")
+        if modern and not self.directory.is_file():
+            raise ValueError(f"{label} needs a reviewed data/wawelauth-names.json")
+        if not modern and (self.directory.exists() or self.review.exists()):
+            raise ValueError(f"Use --forge1201 for {label}")
+        if checked(self.data / "wawelauth-velocity").exists():
+            raise ValueError(f"{label} already uses a proxy directory. Supply pre-migration snapshots.")
         self.players = checked(self.world / "playerdata")
         self.storage = checked(self.world / "EnderStorage")
         plugins = checked(self.root / "plugins")
@@ -82,6 +95,7 @@ class Snapshot:
         self.db = checked(checked(config / "data") / "wawelauth.db")
         if not checked(self.world / "level.dat").is_file() or not self.players.is_dir() or not self.db.is_file():
             raise ValueError(f"{label} needs level.dat, playerdata/ and a WA database")
+        self.world_owners = {}
         self.owners = {}
         self.holds = {}
         self.bindings = {}
@@ -133,6 +147,12 @@ class Snapshot:
         if uid in self.saves:
             self.blockers.append(f"Multiple player files for {uid}")
         self.saves.add(uid)
+        if self.modern:
+            embedded = embedded_uuid(nbt(path, "UUID"))
+            if embedded != uid:
+                self.blockers.append(f"{path.name} contains a different UUID {embedded}")
+            self.evidence(uid, "playerdata/" + path.name)
+            return
         row = nbt(path, "UUIDMost", "UUIDLeast", "bukkit", "lastKnownName")
         if "UUIDMost" in row and "UUIDLeast" in row:
             embedded = UUID(bytes=b"".join(row[key].to_bytes(8, "big", signed=True)
@@ -162,7 +182,7 @@ class Snapshot:
                 row = nbt(path, "UUID", "Name")
                 self.evidence(row.get("UUID", path.stem), "serverutilities/players/" + path.name, row.get("Name"))
         scoreboard = checked(self.data / "scoreboard.dat")
-        if scoreboard.exists():
+        if not self.modern and scoreboard.exists():
             keys = ("WawelAuthTeamsV1", "WawelAuthScoresV1")
             scores = nbt(scoreboard, "data", *keys, "Owner", "Name")["data"]
             for key in keys:
@@ -240,7 +260,9 @@ class Snapshot:
             providers = set(bindings.values())
             if len(providers) > 1:
                 self.blockers.append(f"Review conflicting saved providers for {uid}")
-            if uid in self.owners and ("local" in providers) != (self.owners[uid]["source"] == "local"):
+            if self.modern and uid in self.world_owners and providers != {self.world_owners[uid]["issuer"]}:
+                self.blockers.append(f"Check access list issuer against the world owner of {uid}")
+            elif uid in self.owners and ("local" in providers) != (self.owners[uid]["source"] == "local"):
                 self.blockers.append(f"Review local versus external ownership for {uid}")
         for uid in sorted(self.owners.keys() - self.saves):
             self.warnings.append(f"No player save for assigned UUID {uid}")
@@ -250,11 +272,82 @@ class Snapshot:
                     holds=self.holds, warnings=self.warnings, blockers=self.blockers)
 
 
+def embedded_uuid(row):
+    if not isinstance(row.get("UUID"), bytes):
+        raise ValueError("Expected a four-integer UUID tag")
+    return str(UUID(bytes=row["UUID"]))
+
+
+def unique_fields(items):
+    row = dict(items)
+    if len(row) != len(items):
+        raise ValueError("Duplicate ownership field")
+    return row
+
+
+def forge_inventory(label, server):
+    if server.review.exists():
+        server.blockers.append("Resolve pending wawelauth-names-review.json before migration")
+    rows = json.loads(server.directory.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(rows, list):
+        raise ValueError("Expected an array of Forge world assignments")
+    for row in rows:
+        uid = uuid(row["id"])
+        if uid in server.world_owners or not all(re.fullmatch(r"[A-Za-z0-9_]{1,16}", row[k]) for k in ("name", "original")):
+            raise ValueError(f"Duplicate or invalid world assignment on {label}")
+        issuer = row["issuer"]
+        if not isinstance(issuer, str) or not issuer.strip() or any(c in issuer for c in "\t\r\n"):
+            raise ValueError(f"Invalid issuer on {label}")
+        server.world_owners[uid] = row
+        yield "\t".join((label, uid, issuer, row["original"], row["name"]))
+
+    for folder, suffix in (("stats", ".json"), ("advancements", ".json"), ("playerdata", ".dat_old")):
+        for path in entries(server.world / folder):
+            if path.suffix == suffix:
+                server.evidence(path.stem, folder + "/" + path.name)
+                if suffix == ".dat_old" and embedded_uuid(nbt(path, "UUID")) != uuid(path.stem):
+                    server.blockers.append(f"{path.name} contains a different UUID")
+
+    path = checked(server.data / "scoreboard.dat")
+    if not path.exists():
+        return
+    key = "WawelAuthOwnersV1"
+    board = nbt(path, "data", key, "UUID", "Issuer", "Name", "PlayerScores", "Teams", "Players")["data"]
+
+    def rows(tag, field):
+        values = tag.get(field, [])
+        if not isinstance(values, list):
+            raise ValueError(f"Invalid scoreboard list {field}")
+        return values
+
+    holders = {score["Name"] for score in rows(board, "PlayerScores")}
+    for team in rows(board, "Teams"):
+        holders.update(rows(team, "Players"))
+    claimed = set()
+    ids = set()
+    for index, row in enumerate(rows(board, key)):
+        uid, name = embedded_uuid(row), row["Name"]
+        owner = server.world_owners.get(uid)
+        server.evidence(uid, f"scoreboard.dat/{key}[{index}]")
+        if (uid in ids or name in claimed or name not in holders or not owner
+                or owner["issuer"] != row["Issuer"] or owner["name"] != name):
+            server.blockers.append(f"Check scoreboard owner {uid} and name {name} before migration")
+        claimed.add(name)
+        ids.add(uid)
+    # A name-only score or team member may be a placeholder. Never award it to a new login.
+    for name in sorted(holders - claimed):
+        if re.fullmatch(r"[A-Za-z0-9_]{1,16}", name):
+            yield label + "\t" + name
+
+
 def compare(args, snapshots, flags):
     command = [args.java, "-Dfile.encoding=UTF-8", "-cp", args.wa, HERE / "ReviewNames.java", "--inventory",
                *flags, *("--local=" + value for value in args.local),
                *(f"{key}={s.db}" for key, s in snapshots.items())]
-    result = subprocess.run(command, capture_output=True, encoding="utf-8", timeout=120)
+    inventory = ""
+    if "--forge1201" in flags:
+        inventory = "".join(line + "\n" for key, server in snapshots.items() for line in forge_inventory(key, server))
+    result = subprocess.run(command, input=inventory, capture_output=True, encoding="utf-8", timeout=120)
     if result.returncode not in (0, 2):
         raise ValueError("Directory comparison failed. Check closed backups, WA schema and JDK.\n" + result.stderr)
     blockers = []
@@ -279,7 +372,12 @@ def compare(args, snapshots, flags):
             server.holds[name] = source
         elif kind == "binding":
             uid, category, provider = values
-            server.bindings.setdefault(uuid(uid), {})[category] = provider
+            uid = uuid(uid)
+            if category in server.bindings.setdefault(uid, {}):
+                raise ValueError(f"Duplicate {category} binding on {label}")
+            server.bindings[uid][category] = re.sub(r"[?#].*", "[redacted]", provider)
+            if server.bindings[uid][category] != provider:
+                server.blockers.append(f"Cannot stage a redacted binding for {uid}")
         else:
             raise ValueError("unknown directory record")
     if lines[-1] != f"summary\t{len(snapshots)}\t{len(blockers)}" or bool(blockers) != (result.returncode == 2):
@@ -301,7 +399,8 @@ def sources(args):
     roots, worlds = pairs(args.servers), pairs(args.world)
     if worlds.keys() - roots.keys() or pairs(args.local).keys() - roots.keys():
         raise ValueError("unknown server in world or issuer mapping")
-    snapshots = {key: Snapshot(key, root, worlds.get(key, "world")) for key, root in sorted(roots.items())}
+    modern = getattr(args, "forge1201", False)
+    snapshots = {key: Snapshot(key, root, worlds.get(key, "world"), modern) for key, root in sorted(roots.items())}
     if len({s.root for s in snapshots.values()}) != len(snapshots):
         raise ValueError("duplicate snapshot")
     return snapshots
@@ -320,7 +419,7 @@ def verify_inputs(args, report):
 def plan(args):
     snapshots = sources(args)
     inputs = fingerprints(args, snapshots)
-    flags = []
+    flags = ["--forge1201"] if getattr(args, "forge1201", False) else []
     if args.galacticraft or any(s.stations for s in snapshots.values()):
         flags.append("--galacticraft")
     if args.enderstorage or any(s.storage.exists() for s in snapshots.values()):
@@ -360,6 +459,7 @@ def arguments(description):
     cli.add_argument("--wa", required=True, help="assembled WA mod jar")
     cli.add_argument("--local", action="append", default=[], metavar="SERVER=SESSION_URL")
     cli.add_argument("--world", action="append", default=[], metavar="SERVER=DIRECTORY")
+    cli.add_argument("--forge1201", action="store_true", help="read Forge 1.20.1 world names and access bindings")
     cli.add_argument("--galacticraft", action="store_true")
     cli.add_argument("--enderstorage", action="store_true")
     cli.add_argument("servers", nargs="+", metavar="SERVER=SNAPSHOT")
