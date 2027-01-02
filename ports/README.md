@@ -12,6 +12,12 @@ Run Gradle on JDK 25 with a JDK 17 toolchain for the modern targets. Use the rem
 
 Run `./ports/check.sh` to build and test all three targets in sequence, then run the Python harness tests. Pass `--offline` to use cached Gradle dependencies. The modern builds check the shared translations, provider defaults, logo and web files in both distribution jars. [Packaged client replays](../tests/harness/README.md) run separately.
 
+## Experimental snapshots
+
+The release workflow publishes a seven-character commit tag ending in `-snapshot` as a GitHub prerelease. The legacy job runs first. Each 1.20.1 job tests its build, attaches the remapped jar to the same release, publishes it to Angelic Maven and lists a separate beta on 67minecraft. Snapshots skip Modrinth and CurseForge.
+
+To reproduce the modern version metadata locally, add `-PwaVersion=0.1.0-<tag>` to either modern build command. Without this property both ports keep the development version.
+
 ## Sharing code
 
 The [shared 1.20.1 build](minecraft1201/shared.gradle) selects portable Java files and tests directly from the root source trees. The clients use the same account store, provider registry, account picker, login and registration forms, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.

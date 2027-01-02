@@ -6,7 +6,7 @@ plugins {
 }
 
 group = 'industries.angelic.wawelauth'
-version = '0.1.0-dev'
+version = providers.gradleProperty('waVersion').getOrElse('0.1.0-dev')
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 minecraft {

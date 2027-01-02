@@ -16,3 +16,57 @@ jobs:
       CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
       MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
       SIX_SEVEN_TOKEN: ${{ secrets.SIX_SEVEN_TOKEN }}
+
+  modern-snapshots:
+    if: endsWith(github.ref_name, '-snapshot')
+    # Let the legacy publisher finish selecting its GitHub assets before adding the modern jars.
+    needs: release
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        loader: [forge, fabric]
+    env:
+      LOADER: ${{ matrix.loader }}
+      VERSION: 0.1.0-${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build and verify the snapshot
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^[0-9a-f]{7}-snapshot$ ]]
+          port="ports/${LOADER}1201"
+          jar="build/libs/wawelauth-$LOADER-1.20.1-$VERSION.jar"
+          ./gradlew -p "$port" "-PwaVersion=$VERSION" build
+          test -s "$port/$jar"
+          echo "PORT=$port" >> "$GITHUB_ENV"
+          echo "JAR=$jar" >> "$GITHUB_ENV"
+      - name: Attach to the GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "$PORT/$JAR"
+      - name: Publish to Angelic Maven
+        env:
+          MAVEN_USER: ${{ secrets.MAVEN_USER }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+        run: ./gradlew -p "$PORT" "-PwaVersion=$VERSION" publishRuntimeJarPublicationToAngelicRepository
+      - name: Publish the loader-specific beta to 67minecraft
+        env:
+          SIX_SEVEN_TOKEN: ${{ secrets.SIX_SEVEN_TOKEN }}
+        run: |
+          project=$(awk '$1 == "67minecraftProjectId" {print $3}' gradle.properties)
+          test -n "$project"
+          ./gradlew -p "$PORT" publish67Minecraft \
+            "-P67minecraftProjectId=$project" "-P67minecraftFile=$JAR" \
+            "-P67minecraftLoaders=$LOADER" -P67minecraftGameVersions=1.20.1 \
+            "-P67minecraftVersionNumber=$LOADER-1.20.1-$GITHUB_REF_NAME" \
+            "-P67minecraftVersionName=Experimental $LOADER 1.20.1 - $GITHUB_REF_NAME" \
+            -P67minecraftChangelogFile=../minecraft1201/snapshot.md

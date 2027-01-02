@@ -81,3 +81,34 @@ tasks.register('verifySharedAssets') {
     }
 }
 tasks.check { dependsOn tasks.verifySharedAssets }
+
+// Publish only the remapped runtime jar. Neither the thin nor the development jar can run in a launcher.
+if (providers.gradleProperty('waVersion').isPresent()) {
+    apply plugin: 'maven-publish'
+    publishing {
+        publications {
+            runtimeJar(MavenPublication) {
+                artifact(remapped.map { it.outputs.files.singleFile }) {
+                    extension = 'jar'
+                    builtBy remapped
+                }
+            }
+        }
+        repositories {
+            maven {
+                name = 'angelic'
+                url = uri('https://maven.angelic.industries/releases')
+                credentials {
+                    username = providers.environmentVariable('MAVEN_USER').orNull
+                    password = providers.environmentVariable('MAVEN_PASSWORD').orNull
+                }
+            }
+        }
+    }
+}
+
+if (providers.gradleProperty('67minecraftProjectId').isPresent()) {
+    def rootProperties = new Properties()
+    file('../../gradle.properties').withInputStream { rootProperties.load(it) }
+    apply from: "https://raw.githubusercontent.com/AngelicIndustries/67minecraft-gradle-publish/${rootProperties.publish67ScriptTag}/67minecraft-publish.gradle.kts"
+}

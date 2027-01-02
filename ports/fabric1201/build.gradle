@@ -3,7 +3,7 @@ plugins {
     id 'com.gradleup.shadow' version '9.6.1' apply false
 }
 group = 'industries.angelic.wawelauth'
-version = '0.1.0-dev'
+version = providers.gradleProperty('waVersion').getOrElse('0.1.0-dev')
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 repositories { mavenCentral() }
 
