@@ -3,12 +3,24 @@ name: Release tagged build
 on:
   push:
     tags: [ '*' ]
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: Existing seven-character snapshot tag to copy to Maven
+        required: true
+        type: string
+      loader:
+        description: Modern loader with a missing Maven artifact
+        required: true
+        type: choice
+        options: [forge, fabric]
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.event_name == 'push'
     uses: AngelicIndustries/67minecraft-gradle-publish/.github/workflows/gtnh-release-with-67minecraft.yml@v1
     secrets:
       MAVEN_USER: ${{ secrets.MAVEN_USER }}
@@ -70,3 +82,51 @@ jobs:
             "-P67minecraftVersionNumber=$LOADER-1.20.1-$GITHUB_REF_NAME" \
             "-P67minecraftVersionName=Experimental $LOADER 1.20.1 - $GITHUB_REF_NAME" \
             -P67minecraftChangelogFile=../minecraft1201/snapshot.md
+
+  recover-modern-maven:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.snapshot }}
+      LOADER: ${{ inputs.loader }}
+    steps:
+      - name: Verify the existing prerelease and its runtime jar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[0-9a-f]{7}-snapshot$ && "$LOADER" =~ ^(forge|fabric)$ ]]
+          artifact="wawelauth-$LOADER-1.20.1"
+          version="0.1.0-$TAG"
+          jar="$artifact-$version.jar"
+          base="https://maven.angelic.industries/releases"
+          code=$(curl --silent --show-error --head --output /dev/null --write-out '%{http_code}' \
+            "$base/industries/angelic/wawelauth/$artifact/$version/$jar")
+          [[ "$code" == 404 ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          digest=$(jq -er --arg jar "$jar" 'select(.prerelease and (.draft | not)) |
+            .assets[] | select(.name == $jar) | .digest' release.json)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$jar"
+          echo "${digest#sha256:}  $jar" | sha256sum --check
+          echo "ARTIFACT=$artifact" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "JAR=$jar" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          server-id: angelic
+          server-username: MAVEN_USER
+          server-password: MAVEN_PASSWORD
+      - name: Publish the verified jar without rebuilding Minecraft
+        env:
+          MAVEN_USER: ${{ secrets.MAVEN_USER }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+        run: |
+          mvn -B --no-transfer-progress org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy-file \
+            -DrepositoryId=angelic -Durl=https://maven.angelic.industries/releases \
+            -DgroupId=industries.angelic.wawelauth "-DartifactId=$ARTIFACT" "-Dversion=$VERSION" \
+            -Dpackaging=jar "-Dfile=$JAR"
