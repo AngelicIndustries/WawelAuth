@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -17,6 +18,8 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.logging.LogUtils;
@@ -38,8 +41,8 @@ import static industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListT
 /** Keep vanilla's command grammar, permissions, list mutations, kicks and feedback. */
 public final class QualifiedCommands implements AutoCloseable {
     private final LoginDirectory directory;
-    private final List<FallbackServer> providers;
     private final LocalHost host;
+    private final QualifiedName.Providers keys;
     private final ThreadPoolExecutor lookups = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(16), task -> {
             var worker = new Thread(task, "WA command lookup");
@@ -52,8 +55,8 @@ public final class QualifiedCommands implements AutoCloseable {
 
     QualifiedCommands(LoginDirectory directory, List<FallbackServer> providers, LocalHost host) {
         this.directory = directory;
-        this.providers = providers;
         this.host = host;
+        this.keys = new QualifiedName.Providers(providers, host != null);
     }
 
     static void register(RegisterCommandsEvent event) {
@@ -68,7 +71,8 @@ public final class QualifiedCommands implements AutoCloseable {
         wrap(root, BANS, false, "pardon", "targets");
     }
 
-    // Brigadier merges the executor into the existing node, retaining its requirements and children.
+    // Brigadier merges executors but ignores a replacement suggestion provider. Rebuild only the
+    // six target nodes and keep their requirements, nested arguments and original suggestions.
     private static void wrap(CommandNode<CommandSourceStack> root, ProviderAwareUserListType type, boolean add,
                              String... path) {
         var parent = root;
@@ -79,11 +83,84 @@ public final class QualifiedCommands implements AutoCloseable {
         var node = parent.getChild(path[path.length - 1]);
         if (node == null || node.getCommand() == null) return;
         var vanilla = node.getCommand();
-        parent.addChild(node.createBuilder().executes(context -> {
-            var live = WawelForge.directory();
-            if (live == null || live.commands == null) return vanilla.run(context);
-            return live.commands.execute(context, vanilla, type, add);
-        }).build());
+        Command<CommandSourceStack> execute = context -> {
+            var live = active();
+            return live == null ? vanilla.run(context) : live.execute(context, vanilla, type, add);
+        };
+        if (node instanceof ArgumentCommandNode<CommandSourceStack, ?> target
+            && target.getType() instanceof GameProfileArgument) {
+            var replacement = target.createBuilder().executes(execute).suggests((context, builder) -> {
+                var live = active();
+                if (live == null || (add && !suffix(builder.getRemaining()))) {
+                    return target.listSuggestions(context, builder);
+                }
+                return live.suggest(context.getSource().getServer().getPlayerList(), builder, type, add);
+            }).build();
+            target.getChildren().forEach(replacement::addChild);
+            parent.getChildren().remove(target);
+            parent.addChild(replacement);
+        } else {
+            parent.addChild(node.createBuilder().executes(execute).build());
+        }
+    }
+
+    public static QualifiedCommands active() {
+        var directory = WawelForge.directory();
+        return directory == null ? null : directory.commands;
+    }
+
+    public static boolean suffix(String value) {
+        int at = value.indexOf('@');
+        return at > 0 && LoginDirectory.validName(value.substring(0, at));
+    }
+
+    private static void offer(SuggestionsBuilder builder, String option) {
+        if (option.regionMatches(true, 0, builder.getRemaining(), 0, builder.getRemaining().length())) builder.suggest(option);
+    }
+
+    private CompletableFuture<Suggestions> suggest(PlayerList players, SuggestionsBuilder builder,
+                                                    ProviderAwareUserListType type, boolean add) {
+        String typed = builder.getRemaining();
+        if (add) {
+            String prefix = typed.substring(0, typed.indexOf('@') + 1);
+            for (var label : keys.labels()) offer(builder, prefix + label);
+        } else {
+            for (var row : savedProfiles(players, type)) {
+                var owner = directory.owner(row.getId());
+                String label = keys.label(owner == null ? directory.bindings.issuer(row.getId()) : owner.issuer);
+                if (owner != null && !suffix(typed)) offer(builder, owner.name);
+                if (label != null && (owner == null || suffix(typed))) {
+                    offer(builder, (owner == null ? row.getName() : owner.original) + "@" + label);
+                }
+                if (label == null && owner == null || typed.length() > 16) offer(builder, row.getId().toString());
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    public ServerPlayer online(PlayerList players, String value) {
+        var name = QualifiedName.parse(value);
+        if (name == null) return null;
+        String issuer = keys.issuer(name.providerName);
+        if (issuer == null) return null;
+        ServerPlayer result = null;
+        for (var player : players.getPlayers()) {
+            var owner = directory.owner(player.getUUID());
+            if (owner == null || !issuer.equals(owner.issuer) || !name.username.equalsIgnoreCase(owner.original)) continue;
+            if (result != null) return null;
+            result = player;
+        }
+        return result;
+    }
+
+    public CompletableFuture<Suggestions> suggestOnline(PlayerList players, SuggestionsBuilder builder) {
+        for (var player : players.getPlayers()) {
+            var owner = directory.owner(player.getUUID());
+            if (owner == null) continue;
+            String label = keys.label(owner.issuer);
+            if (label != null) offer(builder, owner.original + "@" + label);
+        }
+        return builder.buildFuture();
     }
 
     public static String literal(CommandContext<CommandSourceStack> context, String argument) {
@@ -136,8 +213,10 @@ public final class QualifiedCommands implements AutoCloseable {
             return result;
         }
         if (!LoginDirectory.validName(name.username)) throw GameProfileArgument.ERROR_UNKNOWN_PLAYER.create();
-        var provider = provider(name.providerName);
-        String issuer = provider == null ? "local" : provider.getSessionServerUrl();
+        if (keys.ambiguous(name.providerName)) throw error("Ambiguous provider name.");
+        String issuer = keys.issuer(name.providerName);
+        if (issuer == null) throw error("Unknown provider.");
+        var provider = keys.fallback(name.providerName);
         var request = new Request(type, issuer, name.username.toLowerCase(Locale.ROOT));
         if (!add) {
             boolean canceled = pending.remove(request) != null;
@@ -194,18 +273,6 @@ public final class QualifiedCommands implements AutoCloseable {
         }
         for (var node : context.getNodes()) if (!node.getNode().canUse(source)) return false;
         return true;
-    }
-
-    private FallbackServer provider(String key) throws CommandSyntaxException {
-        boolean local = QualifiedName.isLocalAlias(key);
-        FallbackServer result = null;
-        for (var provider : providers) {
-            if (provider.getName() == null || !key.equalsIgnoreCase(provider.getName().trim())) continue;
-            if (result != null || local) throw error("Ambiguous provider name.");
-            result = provider;
-        }
-        if (result == null && (!local || host == null)) throw error("Unknown provider.");
-        return result;
     }
 
     private static GameProfile lookup(String name, FallbackServer provider) {

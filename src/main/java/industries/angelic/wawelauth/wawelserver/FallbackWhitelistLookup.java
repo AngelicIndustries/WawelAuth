@@ -119,20 +119,13 @@ public final class FallbackWhitelistLookup {
         return match == null ? null : new GameProfile(match.getId(), match.getName());
     }
 
-    private static FallbackServer findFallbackByName(String providerName) {
+    static QualifiedName.Providers providers() {
         ServerConfig config = Config.server();
-        if (config == null) return null;
+        if (config == null) return new QualifiedName.Providers(java.util.Collections.emptyList(), false);
+        return new QualifiedName.Providers(config.getFallbackServers(), config.isLocalAuthEnabled());
+    }
 
-        String wanted = StringUtil.trimToNull(providerName);
-        if (wanted == null) return null;
-
-        for (FallbackServer fallback : config.getFallbackServers()) {
-            if (fallback == null) continue;
-            String currentName = StringUtil.trimToNull(fallback.getName());
-            if (currentName != null && currentName.equalsIgnoreCase(wanted)) {
-                return fallback;
-            }
-        }
-        return null;
+    private static FallbackServer findFallbackByName(String providerName) {
+        return providers().fallback(providerName);
     }
 }

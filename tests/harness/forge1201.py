@@ -173,7 +173,29 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
                         "lost profile properties")
             require(block(Response()), "expected play traffic")
             if playing:
-                playing()
+                outgoing = Cipher(algorithms.AES(secret), CFB8(secret)).encryptor()
+
+                def complete(command):
+                    # Protocol 763, encrypted play with compression disabled by prepare().
+                    sock.sendall(outgoing.update(field(b"\x09\x01" + field(command.encode()))))
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline:
+                        packet = BytesIO(block(Response()))
+                        if varint(packet) == 0x0f:
+                            break
+                    else:
+                        raise AssertionError("no suggestions response for " + command)
+                    require(varint(packet) == 1, "unexpected suggestion transaction")
+                    start, length = varint(packet), varint(packet)
+                    choices = set()
+                    for _ in range(varint(packet)):
+                        option = block(packet).decode()
+                        if packet.read(1) == b"\x01":
+                            block(packet)
+                        choices.add(command[:start] + option + command[start + length:])
+                    return choices
+
+                playing(complete)
         require(not issuer.joins, "provider did not receive the matching join")
         expected = [] if local_join else (["first"] if route == "first" else ["first", "second"])
         if expected_paths is None:
@@ -283,7 +305,7 @@ def replay(root, args, issuer):
     with running(root, args.java, 4) as (process, log):
         require(not review.exists() and len(json.loads(names.read_text())) == 2, "incomplete review import")
         join(port, issuer, "WaOther", ALPHA, "first", "different provider")
-        def check_restored_player():
+        def check_restored_player(_complete):
             wait(lambda: "WaAlpha joined the game" in read(log), "reviewed player", process)
             reply = commands(process, log, "execute as @a[team=restored] if score @s kept matches 37 run say wa-restored")
             require("wa-restored" in reply, "team or score did not survive the reviewed restore")
@@ -374,7 +396,19 @@ def replay_commands(root, args, issuer):
                     for row in json.loads(read(root / "banned-players.json"))), "lost qualified ban reason")
         issuer.profiles.clear()
         issuer.queries.clear()
-        print("Verified stale cache, omitted cache entry and unknown name against UUIDs on disk", flush=True)
+
+        def saved_targets(complete):
+            wait(lambda: "WaAlpha joined the game" in read(log), "operator before restart", process)
+            for command in ("deop", "whitelist remove", "pardon"):
+                require(complete(f"/{command} WaN") == {f"/{command} WaNew@second"},
+                        "pre-join suggestion must include its provider for " + command)
+            require(complete("/pardon WaAlpha@") == {"/pardon WaAlpha@second"}, "lost original ban name")
+            require(complete("/pardon WaA") == {"/pardon WaAlpha_2"}, "lost assigned ban name")
+            require(not issuer.queries, "saved-list suggestions contacted a provider")
+
+        join(port, issuer, "WaAlpha", ALPHA, "first", playing=saved_targets)
+        wait(lambda: "WaAlpha left the game" in read(log), "operator release", process)
+        print("Verified saved-list suggestions, stale cache, omitted cache entry and unknown name", flush=True)
 
     cache.unlink(missing_ok=True)
     with running(root, args.java, 2) as (process, log):
@@ -410,11 +444,29 @@ def replay_commands(root, args, issuer):
             reply = run("team list " + team)
             require(re.search(r"\b" + name + r"\b", reply), "wrong team after restart: " + reply[-400:])
 
-        def online():
+        def online(complete):
             wait(lambda: "WaAlpha joined the game" in read(log), "online target", process)
+            require(not complete("/op WaNew@"), "non-operator received op targets")
+            require(complete("/msg WaAlpha@") == {"/msg WaAlpha@first"}, "wrong live issuer")
             reply = run("op @a[team=first]", "execute if score @a[limit=1] points matches 13 run say wa-live-ok")
             check("ops", ALPHA)
             require("wa-live-ok" in reply, "online score or team mismatch")
+            for partial, expected in (
+                    ("/op WaNew@", {"first", "second"}), ("/whitelist add WaNew@s", {"second"}),
+                    ("/ban WaNew@F", {"first"}), ("/deop WaAlpha@", {"first"}),
+                    ("/whitelist remove WaAlpha@", {"first"}), ("/execute as WaAlpha@f", {"first"})):
+                suggestions = complete(partial)
+                require(suggestions == {partial.split("@")[0] + "@" + label for label in expected},
+                        f"wrong completions for {partial}: {suggestions}")
+            require("/deop WaAlpha" in complete("/deop Wa"), "lost assigned name completion")
+            reply = run("execute as waalpha@FIRST if score @s points matches 13 run say wa-qualified-ok",
+                        "execute as WaAlpha@second run say wa-wrong-issuer",
+                        "execute as WaAlpha@unknown run say wa-unknown-issuer",
+                        "experience add WaAlpha@first 3 points", "experience query WaAlpha points")
+            require("wa-qualified-ok" in reply and "wa-wrong-issuer" not in reply and "wa-unknown-issuer" not in reply
+                    and "3 experience points" in reply, "wrong live command target: " + reply[-600:])
+            require(not issuer.queries, "completion or online commands contacted a provider")
+            print("Verified live qualified targets and command completions over the play connection", flush=True)
             run("deop waalpha")
             check("ops")
             wait(lambda: "wa-ticks-ok" in run("execute if score WaAlpha elapsed matches 1.. run say wa-ticks-ok"),

@@ -199,7 +199,7 @@ def client_config(game, args, port, providers):
         seed_providers(defaults, providers)
     (game / "options.txt").write_text("version:3465\nguiScale:2\nrenderDistance:3\nsimulationDistance:5\n"
                                       "maxFps:30\nenableVsync:false\nskipMultiplayerWarning:true\n"
-                                      "onboardAccessibility:false\nlang:en_us\n")
+                                      "onboardAccessibility:false\ntutorialStep:none\nlang:en_us\n")
 
     (game / "servers.dat").write_bytes(server_list(port, old_launcher=getattr(args, "api_hosts", False) and not getattr(args, "import_profile", False)))
 
@@ -1652,13 +1652,24 @@ def collide(first, second, server):
     for ui, _, _ in clients:
         ui.shot("chat")
 
+    # Completing the original name must address the other provider, even though our own
+    # assigned name is the literal username. Exercise the client parser as well as the server.
+    first.x("key", "t")
+    first.x("type", "--delay", "50", "/msg WaAlpha@s")
+    time.sleep(0.7)
+    first.shot("qualified-completion")
+    first.x("key", "Tab")
+    first.x("type", "--delay", "50", " wa-qualified-message")
+    first.x("key", "Return")
+    wait(lambda: "wa-qualified-message" in read(second.client_log), "provider-qualified /msg", second.runner, 8)
+
     # Exercise vanilla's automatic XP criterion and team selectors with both original names online.
     def console(*lines):
         return commands(server, first.log, *lines)
 
     # The xp criterion tracks totalExperience. Vanilla's "set points" only changes level progress.
     console("team add primary", "team add suffix", "team join primary WaAlpha", "team join suffix WaAlpha_2",
-            "scoreboard objectives add WaXP xp", "experience add WaAlpha 3 points", "experience add WaAlpha_2 5 points",
+            "scoreboard objectives add WaXP xp", "experience add WaAlpha@First 3 points", "experience add WaAlpha@Second 5 points",
             "op WaAlpha_2")
     ops = first.log.parent / "ops.json"
     require([(row["uuid"], row["name"]) for row in json.loads(ops.read_text())] == [(str(BETA), "WaAlpha_2")],

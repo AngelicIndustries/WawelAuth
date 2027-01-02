@@ -20,6 +20,32 @@ public class ProviderLookupTest {
     }
 
     @Test
+    public void commandLabelsAndLookupsAgreeBeforeAnyoneHasJoined() {
+        var first = provider("First");
+        var collision = provider("FIRST");
+        var disabled = provider("Disabled");
+        disabled.setEnabled(false);
+        var configured = java.util.Arrays.asList(first, collision, disabled, provider("Second"), provider("Two words"));
+        var names = new QualifiedName.Providers(configured, true);
+        Assert.assertEquals(java.util.Arrays.asList("local", "Second"), names.labels());
+        Assert.assertEquals("local", names.issuer("SELF"));
+        Assert.assertTrue(names.ambiguous("first"));
+        Assert.assertNull(names.fallback("First"));
+        Assert.assertNull(names.issuer("Disabled"));
+        Assert.assertEquals("Second", names.label(names.issuer("sEcOnD")));
+        var external = new QualifiedName.Providers(configured, false);
+        Assert.assertNull(external.issuer("LocalAuth"));
+        Assert.assertEquals(java.util.Collections.singletonList("Second"), external.labels());
+    }
+
+    private static FallbackServer provider(String name) {
+        var server = new FallbackServer();
+        server.setName(name);
+        server.setSessionServerUrl("https://example.org/" + name);
+        return server;
+    }
+
+    @Test
     public void sessionOnlyMicrosoftConfigUsesTheBulkNameService() {
         var provider = new FallbackServer();
         provider.setSessionServerUrl("https://sessionserver.mojang.com/");

@@ -168,13 +168,10 @@ public final class ProviderAwareCommandResolver {
             return;
         }
 
-        for (String providerKey : knownProviderKeys()) {
+        for (String providerKey : FallbackWhitelistLookup.providers()
+            .labels()) {
             addMatching(candidates, prefix, username + "@" + providerKey);
         }
-    }
-
-    private static List<String> knownProviderKeys() {
-        return ProviderAwareUserListManager.knownProviderKeys();
     }
 
     private static String commandTarget(GameProfile profile) {
