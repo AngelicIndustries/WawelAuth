@@ -290,7 +290,7 @@ ip addr add 192.0.2.1/32 dev lo
 ip route add 224.0.0.0/4 dev lo src 192.0.2.1
 ```
 
-For a private e4mc replay, add `--e4mc JAR NATIVE` to `--lan` in the same namespace. Supply the Forge 5.5.4 or 6.2.3 e4mc release and `libnetty_quiche_linux_x86_64_74.so` from e4mc’s native distribution. This requires Python 3.11+, `aioquic` and `xclip`. The fixture checks both files, supplies a local broker and QUIC relay, and installs e4mc only on the host. Add `--e4mc-control` to omit WA from both clients and compare direct and relayed disconnects.
+For a private e4mc replay, add `--e4mc JAR NATIVE` to `--lan` in the same namespace. Supply e4mc 5.5.4 or 6.2.3 for the host loader and `libnetty_quiche_linux_x86_64_74.so` from its native distribution. On Fabric, also pass `--fabric-api "$FABRIC_API"`. This requires Python 3.11+, `aioquic` and `xclip`. The fixture checks both files, supplies a local broker and QUIC relay, and installs e4mc only on the host. Add `--e4mc-control` to omit WA from both clients and compare direct and relayed disconnects.
 
 Pass `--dedicated-account` for the full Local Auth replay. It uses the manager to enroll a synthetic account, sign in with a fresh authenticator code and a recovery code, turn off two-step verification, and upload a skin and cape. It checks the manager preview, F5 and Tab. This replay needs xclip and native image dialogs. It uses McHarness’s private display for clipboard operations and skips screenshots during two-step verification.
 
@@ -320,9 +320,9 @@ A successful join confirms the game profile. Chat signing also requires a valid 
 | Secure profiles required | Passed | Server returned the missing profile key error. The player stayed connected. |
 | Secure profiles optional | Passed | Delivered with the selected name. Both logs marked messages `Not Secure`. |
 
-These cases use synthetic accounts on Forge 47.4.29. They do not test signed Microsoft messages or a second player's chat filters.
+These cases use synthetic accounts on Forge 47.4.29 and Fabric Loader 0.20.1. They do not test signed Microsoft messages or a second player's chat filters.
 
-To repeat the compatibility checks, supply a local copy of [No Chat Reports 2.2.6 for Forge 1.20.1](https://modrinth.com/mod/no-chat-reports/version/nxKNBgJb) to the graphical replay. Run with `--chat required` and `--chat optional`. For each mode, test every combination of `--ncr-client "$NCR_JAR"` and `--ncr-server "$NCR_JAR"`, including neither. The runner copies the jar only into the requested temporary game directories. It checks the marked and ordinary pings, picker hint, selected sender and server response after each switch.
+To repeat the compatibility checks, use No Chat Reports 2.2.6 for [Forge](https://modrinth.com/mod/no-chat-reports/version/nxKNBgJb) or [Fabric](https://modrinth.com/mod/no-chat-reports/version/Qg7Ovjuy) with the matching graphical replay. The Fabric runs used `--fabric-api "$FABRIC_API"`. Run with `--chat required` and `--chat optional`. For each mode, test every combination of `--ncr-client "$NCR_JAR"` and `--ncr-server "$NCR_JAR"`, including neither. The runner copies the jar only into the requested temporary game directories. It checks the marked and ordinary pings, picker hint, selected sender and server response after each switch.
 
 The stock NCR server announced both flags even with `enforce-secure-profile=false`. In these fixtures, chat and `/me` reached the sender with the selected name under both settings. Client-only NCR displayed its own refusal message on a plain server requiring secure profiles. With optional profiles, that server logged the chat as unsigned even though the NCR client omitted the log prefix.
 

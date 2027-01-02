@@ -23,7 +23,7 @@ abstract class E4mcStartup {
     }
 
     // Match the bind callback by signature. The compiler numbers it differently in e4mc 5 and 6.
-    @Inject(method = "name=/^lambda\\$start\\$.*/ desc=/^\\(Llink.*BrokerResponse;Lio.*Future;\\)V$/",
+    @Inject(method = "*(Llink/e4mc/QuiclimeSession$BrokerResponse;Lio/netty/util/concurrent/Future;)V",
         at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD, shift = At.Shift.AFTER,
             target = "Llink/e4mc/QuiclimeSession;datagramChannel:Lio/netty/channel/socket/DatagramChannel;"),
         cancellable = true, require = 0)

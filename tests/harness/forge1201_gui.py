@@ -206,7 +206,7 @@ def launch_args(args, game):
     if getattr(args, "fixture_trust", None):
         options.append("-Djavax.net.ssl.trustStore=" + str(args.fixture_trust))
     return [str(args.java), "-XX:ActiveProcessorCount=4", "-Xmx1700m", "-Duser.home=" + str(game.parent),
-            *options, "-cp", ":".join(classpath.values()), main, *game_args,
+            "-Djava.io.tmpdir=" + str(game.parent), *options, "-cp", ":".join(classpath.values()), main, *game_args,
             "--version", version_name, "--gameDir", str(game), "--assetsDir", str(args.fjord / "assets"),
             "--assetIndex", "5", "--username", username, "--uuid", uuid,
             "--accessToken", token, "--userType", "mojang" if importing else "legacy", "--width", "960", "--height", "540"]
@@ -221,10 +221,10 @@ def seed_providers(defaults, providers):
 def client_config(game, args, port, providers):
     for folder in ("mods", "config/wawelauth"):
         (game / folder).mkdir(parents=True)
+    if getattr(args, "fabric_client", False) and args.fabric_api:
+        shutil.copyfile(args.fabric_api, game / "mods/fabric-api.jar")
     if not getattr(args, "e4mc_control", False):
         shutil.copyfile(getattr(args, "client_wa", None) or args.wa, game / "mods/wawelauth.jar")
-        if getattr(args, "fabric_client", False) and args.fabric_api:
-            shutil.copyfile(args.fabric_api, game / "mods/fabric-api.jar")
         for jar in getattr(args, "pack_jars", ()):
             shutil.copyfile(jar, game / "mods" / jar.name)
     if providers:
@@ -307,15 +307,19 @@ def client(root, args, port, providers, label, server, log):
     require(runner.returncode == 0, "McHarness failed")
 
 
+def require_ncr(log, side):
+    require("nochatreports" in read(log).lower(), side + " did not load No Chat Reports")
+
+
 class Window:
     def __init__(self, args, instance, game, env, runner, server, log, label):
         client_log = game / "logs/latest.log"
         wait(lambda: "textures/atlas/mob_effects.png-atlas" in read(client_log), "client resources", runner, 90)
-        if getattr(args, "fabric_client", False):
+        if getattr(args, "fabric_client", False) and not getattr(args, "e4mc_control", False):
             require(re.search(r"Reloading ResourceManager: .*\bwawelauth\b", read(client_log)),
                     "Fabric did not load WA textures and translations")
         if args.ncr_client:
-            require("NoChatReports" in read(client_log), "client did not load No Chat Reports")
+            require_ncr(client_log, "client")
         display, auth = (read(instance / name).strip() for name in ("display", "auth"))
         require(re.fullmatch(r":[1-9]\d{2,}", display) and Path(auth).is_file()
                 and Path(auth).parent.name.startswith("xvfb-run."), "missing private Xvfb display")
@@ -1921,7 +1925,7 @@ def replay(root, issuer, args):
         shutil.copyfile(args.ncr_server, root / "mods/nochatreports.jar")
     with running(root, args.java, 1) as (server, log):
         if args.ncr_server:
-            require("NoChatReports" in read(log), "server did not load No Chat Reports")
+            require_ncr(log, "server")
         response = check_status(port, servers, fabric=args.fabric)
         require(response.get("preventsChatReports", False) is bool(args.ncr_server),
                 "unexpected server reporting announcement")
@@ -1988,7 +1992,7 @@ def main():
                         help="exercise chat, /me and /list with secure profiles required or optional")
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
-                            help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
+                            help="No Chat Reports 1.20.1 jar for the isolated " + side)
     parser.add_argument("--import-profile", action="store_true", help="import a synthetic launcher profile and rejoin after restart")
     parser.add_argument("--api-hosts", action="store_true", help="switch between a custom authlib environment and WA")
     parser.add_argument("--proxies", action="store_true", help="check provider and game proxy forms against loopback")
@@ -2016,9 +2020,7 @@ def main():
                         help="use a client jar for the other loader (Fabric client on Forge or Forge client on Fabric)")
     args = arguments(parser, allow_fabric=True)
     args.fabric_client = not args.fabric if args.client_wa else args.fabric
-    if args.fabric_client and args.ncr_client:
-        parser.error("--ncr-client currently expects the Forge client")
-    if args.fabric and (args.ncr_server or args.plugin_forms):
+    if args.fabric and args.plugin_forms:
         parser.error("This scenario requires a Forge server")
     if args.client_wa and (args.lan or args.worlds or args.live_plugin):
         parser.error("This replay uses only a client jar. Select its loader directly.")
@@ -2026,6 +2028,8 @@ def main():
         args.api_hosts = True
     if args.e4mc_control and not args.e4mc:
         parser.error("--e4mc-control needs --e4mc")
+    if args.e4mc and args.fabric_client and not args.fabric_api:
+        parser.error("Fabric e4mc needs --fabric-api")
     if args.e4mc and not args.lan:
         parser.error("--e4mc needs --lan")
     forms = (args.lan, args.worlds, args.dedicated_account, args.dedicated_local, args.textures, args.manager, args.settings, args.proxies, args.hosted, args.local_auth, args.plugin_forms, bool(args.live_plugin))

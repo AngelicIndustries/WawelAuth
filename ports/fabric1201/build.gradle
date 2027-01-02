@@ -62,6 +62,34 @@ tasks.register('checkBundledApi') {
 }
 tasks.check { dependsOn 'checkBundledApi' }
 
+// Loom can discard selectors it cannot parse, even for optional, non-remapped mixins.
+tasks.register('checkMixinSelectors') {
+    group = 'verification'
+    inputs.file(packaged)
+    doLast {
+        new java.util.zip.ZipFile(packaged.get().asFile).withCloseable { zip ->
+            zip.entries().each { entry ->
+                if (!entry.name.startsWith('industries/angelic/wawelauth/') ||
+                    !entry.name.contains('/mixin/') || !entry.name.endsWith('.class')) return
+                def node = new org.objectweb.asm.tree.ClassNode()
+                zip.getInputStream(entry).withCloseable { stream ->
+                    new org.objectweb.asm.ClassReader(stream).accept(node, org.objectweb.asm.ClassReader.SKIP_CODE)
+                }
+                node.methods.each { method ->
+                    method.visibleAnnotations?.each { annotation ->
+                        if (!annotation.desc.startsWith('Lorg/spongepowered/asm/mixin/injection/')) return
+                        def index = annotation.values?.indexOf('method')
+                        if (index != null && index >= 0) {
+                            assert annotation.values[index + 1] : "Empty mixin selector in ${node.name}.${method.name}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+tasks.check { dependsOn 'checkMixinSelectors' }
+
 ext.remappedDistribution = tasks.named('remapJar')
 apply from: '../minecraft1201/curseforge.gradle'
 tasks.curseForgeJar {

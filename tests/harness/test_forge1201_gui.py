@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock
 
 from forge1201 import BETA, HOST, fixture
-from forge1201_gui import LoginFixture, Window, launch_args, local_providers, server_list
+from forge1201_gui import LoginFixture, Window, client_config, launch_args, local_providers, server_list
 
 
 class LauncherFixtureTest(unittest.TestCase):
@@ -119,6 +119,14 @@ class FabricLaunchTest(unittest.TestCase):
         self.assertIn(str(self.loader), cp)
         self.assertFalse(any(path.endswith("server.jar") for path in cp))
         self.assertIn("net.fabricmc.loader.impl.launch.knot.KnotClient", argv)
+
+    def test_stock_e4mc_control_loads_fabric_api_without_wa(self):
+        self.args.fabric_api = self.root / "api.jar"
+        self.args.fabric_api.write_bytes(b"api")
+        self.args.e4mc_control = True
+        game = self.root / "game"
+        client_config(game, self.args, 25565, [])
+        self.assertEqual(list((game / "mods").iterdir()), [game / "mods/fabric-api.jar"])
 
     def test_multiple_loader_versions_are_ambiguous(self):
         self.add("net/fabricmc/fabric-loader/other/loader.jar")

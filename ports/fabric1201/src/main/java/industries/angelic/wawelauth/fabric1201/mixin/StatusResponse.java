@@ -1,7 +1,6 @@
 package industries.angelic.wawelauth.fabric1201.mixin;
 
 import industries.angelic.wawelauth.fabric1201.MarkedStatus;
-import com.mojang.serialization.JsonOps;
 import industries.angelic.wawelauth.mc1201.ServerRuntime;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.status.ClientboundStatusResponsePacket;
@@ -24,10 +23,14 @@ abstract class StatusResponse implements MarkedStatus {
         var directory = ServerRuntime.directory();
         if (directory == null) return;
         var status = ((ClientboundStatusResponsePacket) (Object) this).status();
-        var json = ServerStatus.CODEC.encodeStart(JsonOps.INSTANCE, status).result();
-        if (json.isPresent()) {
-            output.writeUtf(directory.status(json.get().toString()));
-            ci.cancel();
+        // Mods such as No Chat Reports add fields in the buffer writer, after the codec runs.
+        var encoded = new FriendlyByteBuf(output.alloc().buffer());
+        try {
+            encoded.writeJsonWithCodec(ServerStatus.CODEC, status);
+            output.writeUtf(directory.status(encoded.readUtf()));
+        } finally {
+            encoded.release();
         }
+        ci.cancel();
     }
 }

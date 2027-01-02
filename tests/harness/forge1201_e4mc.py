@@ -1,4 +1,4 @@
-"""Private Quiclime fixture for the two-client Forge LAN replay."""
+"""Private Quiclime fixture for the two-client Forge and Fabric LAN replay."""
 import asyncio
 from contextlib import contextmanager
 from hashlib import sha256
@@ -18,21 +18,25 @@ from forge1201 import check_status, field
 from https_fixture import loopback_certificate
 
 
-JARS = {
+FORGE = {
     "3313a4087661a2678dcf0c26f45bb5a44aed45ad7a36b86878f60bbe1defa6b3": "6.2.3",
     "e7201d52d3b0a25d3f3ae8e864259ed130bba1deccfce4332251981b0d7c1b7a": "5.5.4",
+}
+FABRIC = {
+    "27a889a01c44d54cd05a2cec942b0e76f2fd05988060c1107f55bcdcf42818b5": "6.2.3",
+    "9f9e5f59c6d5a660bea84fcac37553cac91fc034172abbed40393efe3d589a1a": "5.5.4",
 }
 NATIVE = "libnetty_quiche_linux_x86_64_74.so"
 
 
 class Relay:
-    def __init__(self, files, issuer):
+    def __init__(self, files, issuer, fabric):
         self.url = f"http://{HOST}:{issuer.server_port}/broker"
         self.pending = Event()
         self.release = Event()
         self.jar, self.native = map(Path, files)
-        self.version = JARS.get(sha256(self.jar.read_bytes()).hexdigest())
-        require(self.version, "expected the Forge e4mc 5.5.4 or 6.2.3 release")
+        self.version = (FABRIC if fabric else FORGE).get(sha256(self.jar.read_bytes()).hexdigest())
+        require(self.version, "expected e4mc 5.5.4 or 6.2.3 for the selected loader")
         require(sha256(self.native.read_bytes()).hexdigest() ==
                 "96139aaf56d7193be493fbedec55013a215b7a5fd551cf2a624ff2440406f702", "unexpected e4mc native")
         self.assigned = self.closed = 0
@@ -108,8 +112,7 @@ class Relay:
                     guest.quit()
         finally:
             host.shot("last")
-            host.x("key", "Escape")
-            host.click(480, 400)
+            host.leave_game()
             time.sleep(2)
             host.click(580, 410)
 
@@ -159,7 +162,8 @@ class Relay:
 
     def check(self, host, index, provider):
         wait(lambda: self.assigned == index, "e4mc relay assignment", host.runner, 15)
-        check_status(self.tcp, [dict(provider, sessionServerUrl=provider["apiRoot"] + "/sessionserver")])
+        check_status(self.tcp, [dict(provider, sessionServerUrl=provider["apiRoot"] + "/sessionserver")],
+                     fabric=host.args.fabric_client)
 
     def copy(self, host, index):
         host.click(605, 166)
@@ -170,7 +174,7 @@ class Relay:
 
 @contextmanager
 def relay(root, args, issuer):
-    fixture = issuer.relay = Relay(args.e4mc, issuer)
+    fixture = issuer.relay = Relay(args.e4mc, issuer, args.fabric_client)
     args.fixture_trust, provision = loopback_certificate(root)
     provision(SimpleNamespace(db=root / "db/test"))
     config = QuicConfiguration(is_client=False, alpn_protocols=["quiclime"])
