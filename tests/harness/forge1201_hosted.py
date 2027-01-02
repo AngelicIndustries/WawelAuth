@@ -351,7 +351,7 @@ def dedicated_factors(ui):
         ui.click(360, 430)
         time.sleep(.7)
 
-    def copied(x, offset):
+    def panel_click(x, offset):
         # Only inspect the popup's left border. QR dimensions depend on the fixture URL.
         strip = subprocess.check_output(["import", "-window", ui.window, "-crop", "1x540+230+0",
                                          "-depth", "8", "rgb:-"], env=ui.env, timeout=6)
@@ -360,6 +360,9 @@ def dedicated_factors(ui):
         require(end > 0 and end % 3 == 0, "missing factor panel border")
         y = end // 3 + 2 - offset
         ui.click(x, y)
+
+    def copied(x, offset):
+        panel_click(x, offset)
         try:
             return subprocess.check_output(["xclip", "-selection", "clipboard", "-o"], env=ui.env,
                                            stderr=subprocess.DEVNULL, timeout=4).decode().strip()
@@ -406,14 +409,38 @@ def dedicated_factors(ui):
     wait(lambda: remaining() == 7, "one recovery code consumed", ui.server, 8)
     print("Verified recovery sign-in", flush=True)
     factors()
+    ui.shot("factor-management")
+    panel_click(480, 138)  # Replace authenticator after a recovery login.
     enter(PASSWORD)
-    enter(codes[1])
+    time.sleep(1)
+    replacement = copied(600, 90)
+    require(len(replacement) == 32 and replacement != key, "expected a different authenticator")
+    enter(TOTP(base64.b32decode(replacement), 6, SHA1(), 30).generate(int(time.time())).decode())
+    state("EXPIRED")
+    replaced = copied(360, 38).splitlines()
+    require(len(set(replaced)) == 8 and not set(replaced).intersection(codes), "replacement failed")
+    ui.click(600, 452)
+    signin(replaced[0])
+    factors()
+    panel_click(480, 90)  # Regenerate the recovery set.
+    enter(PASSWORD)
+    enter(replaced[1])
+    state("EXPIRED")
+    renewed = copied(360, 38).splitlines()
+    require(len(set(renewed)) == 8 and not set(renewed).intersection(replaced), "regeneration failed")
+    ui.click(600, 452)
+    print("Verified authenticator replacement and code regeneration", flush=True)
+    signin(renewed[0])
+    factors()
+    panel_click(600, 38)
+    enter(PASSWORD)
+    enter(renewed[1])
     state("EXPIRED")
     ui.x("key", "Escape")
     signin()
     for path in (ui.client_log, ui.log):
         log = read(path)
-        require(all(value not in log for value in [PASSWORD, key, *codes]), "private test input reached the log")
+        require(all(value not in log for value in [PASSWORD, key, replacement, *codes, *replaced, *renewed]), "private test input reached the log")
     print("Verified two-step removal and password sign-in on the original UUID", flush=True)
 
 

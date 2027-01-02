@@ -997,6 +997,22 @@ public class ServerConfig implements ProviderAdvertisement {
      */
     public static class Admin {
 
+        public enum FactorReset {
+            DISABLED,
+            CONSOLE_ONLY,
+            CONSOLE_AND_PANEL
+        }
+
+        private FactorReset factorReset = FactorReset.CONSOLE_ONLY;
+
+        public FactorReset getFactorReset() {
+            return factorReset == null ? FactorReset.DISABLED : factorReset;
+        }
+
+        public void setFactorReset(FactorReset policy) {
+            factorReset = policy;
+        }
+
         /**
          * Enables /admin UI and /api/wawelauth/admin/* endpoints.
          */

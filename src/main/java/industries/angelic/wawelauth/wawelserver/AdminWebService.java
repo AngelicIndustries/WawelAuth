@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
@@ -87,6 +88,7 @@ public class AdminWebService {
 
     private final ServerConfig serverConfig;
     private final UserDAO userDAO;
+    private final LocalAdmin admin;
     private final ProfileDAO profileDAO;
     private final TokenDAO tokenDAO;
     private final InviteDAO inviteDAO;
@@ -109,10 +111,12 @@ public class AdminWebService {
     private final byte[] mcmodcnPng;
 
     public AdminWebService(AdminHost host, ServerConfig serverConfig, UserDAO userDAO, ProfileDAO profileDAO,
-        TokenDAO tokenDAO, InviteDAO inviteDAO, RequestRateLimiter rateLimiter, TextureFileStore textureFileStore) {
+        TokenDAO tokenDAO, InviteDAO inviteDAO, RequestRateLimiter rateLimiter, TextureFileStore textureFileStore,
+        LocalAdmin admin) {
         this.host = host;
         this.serverConfig = serverConfig;
         this.userDAO = userDAO;
+        this.admin = admin;
         this.profileDAO = profileDAO;
         this.tokenDAO = tokenDAO;
         this.inviteDAO = inviteDAO;
@@ -169,6 +173,7 @@ public class AdminWebService {
         router.get("/api/wawelauth/admin/stats", this::stats);
         router.get("/api/wawelauth/admin/users", this::users);
         router.post("/api/wawelauth/admin/users/{uuid}/delete", this::deleteUser);
+        router.post("/api/wawelauth/admin/users/{uuid}/reset-factor", this::resetFactor);
         router.post("/api/wawelauth/admin/users/{uuid}/reset-password", this::resetUserPassword);
         router.post("/api/wawelauth/admin/users/{uuid}/reset-textures", this::resetUserTextures);
         router.post("/api/wawelauth/admin/profiles/{uuid}/set-uuid", this::setProfileUuid);
@@ -427,6 +432,7 @@ public class AdminWebService {
         Collections.sort(allUsers, Comparator.comparing(WawelUser::getUsername, String.CASE_INSENSITIVE_ORDER));
 
         List<Map<String, Object>> result = new ArrayList<>();
+        Set<UUID> enrolled = admin.enrolledUsers();
         for (WawelUser user : allUsers) {
             List<WawelProfile> profiles = profileDAO.findByOwner(user.getUuid());
             Collections.sort(profiles, Comparator.comparing(WawelProfile::getName, String.CASE_INSENSITIVE_ORDER));
@@ -441,6 +447,8 @@ public class AdminWebService {
             entry.put("username", user.getUsername());
             entry.put("admin", user.isAdmin());
             entry.put("locked", user.isLocked());
+            entry.put("twoFactorEnabled", enrolled.contains(user.getUuid()));
+            entry.put("canResetFactor", admin.panelResetAllowed() && enrolled.contains(user.getUuid()));
             entry.put("createdAt", user.getCreatedAt());
             entry.put("profiles", profileJson);
             result.add(entry);
@@ -449,6 +457,14 @@ public class AdminWebService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("users", result);
         return out;
+    }
+
+    private Object resetFactor(RequestContext ctx) {
+        AdminSession session = requireSession(ctx);
+        WawelUser user = requireUserByPathParam(ctx, "uuid");
+        String prompt = admin.resetFactor(session.reset, user.getUuid(), ctx.optJsonString("confirmation"));
+        return prompt == null ? Collections.singletonMap("reset", true)
+            : Collections.singletonMap("confirmation", prompt);
     }
 
     private Object deleteUser(RequestContext ctx) {
@@ -2226,6 +2242,7 @@ public class AdminWebService {
 
     private static final class AdminSession {
 
+        final FactorService.Reset reset = new FactorService.Reset(true);
         volatile long expiresAt;
 
         AdminSession(long expiresAt) {

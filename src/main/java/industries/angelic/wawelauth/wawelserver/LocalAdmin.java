@@ -2,6 +2,7 @@ package industries.angelic.wawelauth.wawelserver;
 
 import java.security.SecureRandom;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -18,6 +19,7 @@ import industries.angelic.wawelauth.wawelcore.data.WawelProfile;
 import industries.angelic.wawelauth.wawelcore.data.WawelUser;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
 import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
+import industries.angelic.wawelauth.wawelnet.NetException;
 
 /** Operations for one running host. The game adapter enforces operator access before dispatch. */
 public final class LocalAdmin {
@@ -32,6 +34,8 @@ public final class LocalAdmin {
     }
 
     private final LocalAuthService local;
+    private final FactorService.Reset consoleReset = new FactorService.Reset(false);
+    private AdminHost host;
     private final SqliteDatabase database;
     private final ServerConfig config;
     private final AtomicBoolean rotatingFactorKey = new AtomicBoolean();
@@ -42,6 +46,56 @@ public final class LocalAdmin {
         this.local = local;
         this.database = database;
         this.config = config;
+    }
+
+    void attach(AdminHost host) {
+        this.host = host;
+    }
+
+    Set<UUID> enrolledUsers() {
+        return local.factorStore.enrolledUsers();
+    }
+
+    boolean panelResetAllowed() {
+        return local.factors.canReset(true);
+    }
+
+    String resetFactor(FactorService.Reset request, UUID subject, String confirmation) {
+        String prompt = local.factors.reset(request, subject, confirmation);
+        if (prompt != null) return prompt;
+        WawelCore.LOG.warn(
+            "Reset 2FA and revoked sessions for local account {} via {}",
+            subject,
+            request.panel ? "admin panel" : "dedicated console");
+        LinkedHashSet<UUID> ids = new LinkedHashSet<>();
+        for (WawelProfile profile : local.profileDAO.findByOwner(subject)) ids.add(profile.getUuid());
+        if (!ids.isEmpty() && host != null) {
+            Runnable disconnect = () -> host
+                .kick(ids, new LinkedHashSet<>(), "Your two-step verification was reset. Sign in and set it up again.");
+            if (host.onServerThread()) disconnect.run();
+            else host.schedule(disconnect);
+        }
+        return null;
+    }
+
+    private void resetFactor(Reply reply, String[] args) {
+        WawelUser user = local.userDAO.findByUsername(args[2]);
+        if (user == null) {
+            reply.error("Local account not found.");
+            return;
+        }
+        try {
+            String prompt = resetFactor(consoleReset, user.getUuid(), args.length == 4 ? args[3] : null);
+            if (prompt == null) reply.success("Reset 2FA for " + user.getUsername() + ". Ask them to set it up again.");
+            else reply.success(
+                "Verify ownership independently. This removes 2FA and signs out all sessions. "
+                    + "Confirm within 60 seconds with wawelauth factors reset "
+                    + user.getUsername()
+                    + " "
+                    + prompt);
+        } catch (NetException ex) {
+            reply.error(ex.getErrorMessage());
+        }
     }
 
     public List<WawelInvite> invites() {
@@ -73,7 +127,9 @@ public final class LocalAdmin {
                 reply.success("Factor key rotation started. Check the server log for completion.");
             } else if (args.length == 2 && "status".equalsIgnoreCase(args[1])) {
                 reply.success("Factor key path: " + factorKeyName());
-            } else reply.error("Usage: /wawelauth factors <status|rotate>");
+            } else if ((args.length == 3 || args.length == 4) && "reset".equalsIgnoreCase(args[1])) {
+                resetFactor(reply, args);
+            } else reply.error("Usage: /wawelauth factors <status|rotate|reset <username> [confirmation]>");
         } else reply.error("Unknown command.");
     }
 

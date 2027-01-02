@@ -18,17 +18,21 @@ public final class FactorFlow {
 
     public enum Stage {
 
-        CHECK(""),
-        OFF("off"),
-        ON("on"),
-        VERIFY("scan"),
-        RECOVERY("recovery"),
-        REMOVED("removed");
+        CHECK("", null),
+        OFF("off", "enable"),
+        MANAGE("remaining", null),
+        REPLACE("replace_info", "continue"),
+        REGENERATE("regenerate_info", "regenerate_short"),
+        ON("on", "disable"),
+        VERIFY("scan", "confirm"),
+        RECOVERY("recovery", null),
+        REMOVED("removed", null);
 
-        public final String explanation;
+        public final String explanation, action;
 
-        Stage(String explanation) {
+        Stage(String explanation, String action) {
             this.explanation = explanation;
+            this.action = action;
         }
     }
 
@@ -52,7 +56,19 @@ public final class FactorFlow {
     /** Start the status request when the form first attaches to its screen. */
     public void open() {
         if (closed || stage != Stage.CHECK || busy() || !error.isEmpty()) return;
-        run(service::enabled, enabled -> stage = enabled ? Stage.ON : Stage.OFF);
+        run(service::enabled, enabled -> {
+            if (!enabled) stage = Stage.OFF;
+            else stage = service.remaining() < 0 ? Stage.ON : Stage.MANAGE;
+        });
+    }
+
+    public int remaining() {
+        return service.remaining();
+    }
+
+    public void choose(Stage action) {
+        if (closed || busy() || stage != Stage.MANAGE) return;
+        if (action == Stage.REPLACE || action == Stage.REGENERATE || action == Stage.ON) stage = action;
     }
 
     public String issuer() {
@@ -76,11 +92,13 @@ public final class FactorFlow {
     }
 
     public boolean usesPassword() {
-        return stage == Stage.OFF || stage == Stage.ON;
+        return stage == Stage.OFF || stage == Stage.ON || stage == Stage.REPLACE || stage == Stage.REGENERATE;
     }
 
     public boolean usesCode() {
-        return stage == Stage.ON || stage == Stage.VERIFY;
+        return stage == Stage.ON || stage == Stage.VERIFY
+            || stage == Stage.REGENERATE
+            || stage == Stage.REPLACE && !service.recentRecovery();
     }
 
     public boolean canSubmit(String password, String code) {
@@ -95,12 +113,16 @@ public final class FactorFlow {
         if (!canSubmit(password, code)) return;
         if (stage == Stage.OFF) run(() -> service.enroll(password), this::setup);
         else if (stage == Stage.ON) run(() -> service.disable(password, code), ignored -> stage = Stage.REMOVED);
-        else run(() -> service.confirm(code), codes -> {
-            qr = null;
-            key = null;
-            recovery = codes;
-            stage = Stage.RECOVERY;
-        });
+        else if (stage == Stage.REPLACE) run(() -> service.replace(password, usesCode() ? code : null), this::setup);
+        else if (stage == Stage.REGENERATE) run(() -> service.regenerate(password, code), this::showCodes);
+        else run(() -> service.confirm(code), this::showCodes);
+    }
+
+    private void showCodes(String[] codes) {
+        qr = null;
+        key = null;
+        recovery = codes;
+        stage = Stage.RECOVERY;
     }
 
     private <T> void run(Supplier<CompletableFuture<T>> request, Consumer<T> success) {
@@ -145,10 +167,13 @@ public final class FactorFlow {
     /** Height below the explanatory text, excluding the optional QR and the footer. */
     public int fieldHeight() {
         switch (stage) {
-            case OFF:
-                return STEP;
-            case ON:
+            case MANAGE:
                 return 2 * STEP;
+            case REGENERATE:
+            case REPLACE:
+            case OFF:
+            case ON:
+                return usesCode() ? 2 * STEP : STEP;
             case VERIFY:
                 return FORM_GAP + LINE_HEIGHT + STEP;
             case RECOVERY:

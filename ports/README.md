@@ -63,6 +63,8 @@ Put the certificate chain and matching unencrypted private key in `config/wawela
 
 For invite-only registration, run `wawelauth invite create 1` in the dedicated console. Operators can also list, delete and purge invites. Use `wawelauth names preview` for the assigned and renamed player counts. Certificate reload and factor key maintenance are console-only.
 
+For a local player who lost both the authenticator and all recovery codes, verify ownership independently first. Run `wawelauth factors reset <username>` in the dedicated console and follow the confirmation prompt within 60 seconds. The reset signs out the account, removes its authenticator and recovery codes, and leaves the password and profiles intact. Ask the owner to set up verification again. Set `admin.factorReset` in `server.json` to `CONSOLE_ONLY` (default), `DISABLED`, or `CONSOLE_AND_PANEL` to also allow authenticated resets in **Users**. Restart after changing the policy.
+
 Back up `config/wawelauth/data/` privately with the world. It contains the account database, signing keys and textures. Local Auth skin and cape changes update connected WA clients through the optional `wawelauth:textures` channel. Other clients receive new profile properties on their next join.
 
 Set `admin.enabled` to true in `server.json` and supply `WAWELAUTH_ADMIN_TOKEN` in the server environment to use the HTTPS panel at `/admin`. Granting whitelist or operator status through the panel pins the UUID to the selected provider. The player gets a server name on first admission. Changing a local profile UUID does not move world saves or grants. The modern panel refuses a destination UUID that already has a world assignment or permission binding.
@@ -120,7 +122,9 @@ An assigned name applies only while connected to that server. The picker keeps t
 
 The manager checks the selected provider’s metadata. **Register** appears when registration is available. After registration, sign in with the prefilled username. **Credentials** offers the operations enabled by that provider, including password changes and account deletion. Deleting the account on the provider requires a separate confirmation.
 
-For a WA provider that supports two-step verification over HTTPS, open **Credentials → Two-step verification**. Scan the QR code or enter the key in your authenticator. Verify a code, save the single-use recovery codes and sign in again. Enabling or disabling two-step verification expires the session.
+For a WA provider that supports two-step verification over HTTPS, open **Credentials -> Two-step verification**. Scan the QR code or enter the key in your authenticator. Verify a code, save the single-use recovery codes and sign in again. Enabling or disabling two-step verification expires all sessions.
+
+Lost your authenticator? Sign in with one recovery code. Within five minutes, open **Two-step verification -> Replace authenticator** and enter your password. The old device works until you verify the new one. If you still have the device, **Get new recovery codes** requires the password and a fresh code. Both actions sign out all sessions and issue eight new codes.
 
 ### Launcher environment
 
@@ -292,7 +296,7 @@ ip route add 224.0.0.0/4 dev lo src 192.0.2.1
 
 For a private e4mc replay, add `--e4mc JAR NATIVE` to `--lan` in the same namespace. Supply e4mc 5.5.4 or 6.2.3 for the host loader and `libnetty_quiche_linux_x86_64_74.so` from its native distribution. On Fabric, also pass `--fabric-api "$FABRIC_API"`. This requires Python 3.11+, `aioquic` and `xclip`. The fixture checks both files, supplies a local broker and QUIC relay, and installs e4mc only on the host. Add `--e4mc-control` to omit WA from both clients and compare direct and relayed disconnects.
 
-Pass `--dedicated-account` for the full Local Auth replay. It uses the manager to enroll a synthetic account, sign in with a fresh authenticator code and a recovery code, turn off two-step verification, and upload a skin and cape. It checks the manager preview, F5 and Tab. This replay needs xclip and native image dialogs. It uses McHarness’s private display for clipboard operations and skips screenshots during two-step verification.
+Pass `--dedicated-account` for the full Local Auth replay. It uses the manager to enroll a synthetic account, sign in with a fresh authenticator code and a recovery code, replace the authenticator, regenerate codes, turn off two-step verification, and upload a skin and cape. It checks the manager preview, F5 and Tab. This replay needs xclip and native image dialogs. It uses the private McHarness display for clipboard operations and skips screenshots of passwords, setup keys and recovery codes.
 
 Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 

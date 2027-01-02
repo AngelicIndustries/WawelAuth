@@ -2,6 +2,7 @@
 import base64
 import http.client
 import json
+import re
 from pathlib import Path
 import secrets
 import socket
@@ -49,13 +50,35 @@ def enroll(request, user, issuer):
         require(signed["selectedProfile"] == profile["selectedProfile"], "profile changed after enrollment")
         session["accessToken"] = signed["accessToken"]
         require(factor("status", **session)["enabled"], "lost enrollment after restart")
-        factor("disable", **session, currentPassword=user["password"], code=recovery[0])
+        require(factor("status", **session)["remaining"] == 8, "wrong initial code count")
+
+        def recover(proof):
+            challenge = request(login, credentials)["challenge"]
+            session["accessToken"] = factor("complete", clientToken="fixture", challenge=challenge,
+                                            code=proof)["accessToken"]
+
+        recover(recovery[0])
+        status = factor("status", **session)
+        require(status["remaining"] == 7 and status["recentRecovery"], "recovery login not recognized")
+        replacement = factor("replace", **session, currentPassword=user["password"])
+        new_device = TOTP(base64.b32decode(replacement["secret"]), 6, SHA1(), 30)
+        replaced = factor("confirm", **session, challenge=replacement["challenge"],
+                          code=new_device.generate(int(time.time())).decode())["recoveryCodes"]
+        request("/authserver/validate", session, 403)
+        recover(replaced[0])
+        renewed = factor("regenerate", **session, currentPassword=user["password"],
+                         code=replaced[1])["recoveryCodes"]
+        require(len(set(recovery + replaced + renewed)) == 24, "recovery sets were reused")
+        request("/authserver/validate", session, 403)
+        recover(renewed[0])
+        factor("disable", **session, currentPassword=user["password"], code=renewed[1])
         request("/authserver/validate", session, 403)
         require(request(login, user)["selectedProfile"] == profile["selectedProfile"], "profile changed after removal")
 
         for log in root.glob("*.log"):
             text = read(log)
-            require(all(value not in text for value in [setup["secret"], user["password"], *recovery]),
+            require(all(value not in text for value in [setup["secret"], replacement["secret"], user["password"],
+                                                            *recovery, *replaced, *renewed]),
                     "private fixture material reached the server log")
 
     return finish
@@ -104,8 +127,15 @@ def scenario(server, external_https):
             server.console("wawelauth factors status")
             wait(lambda: "Factor key path: " + rotated.name in read(server.log), "active key after restart", server.process)
         finish(server.root)
+        enroll(request, user, issuer)
+        server.console("wawelauth factors reset TestFixture")
+        prompt = wait(lambda: re.search(r"wawelauth factors reset TestFixture ([0-9a-f]{8})", read(server.log)),
+                      "console reset confirmation", server.process)
+        server.console("wawelauth factors reset TestFixture " + prompt.group(1))
+        wait(lambda: "Reset 2FA for TestFixture" in read(server.log), "console reset", server.process)
+        require(request("/authserver/authenticate", user).get("accessToken"), "password changed after reset")
 
-    print("Verified HTTPS enrollment, restart, second step, profile continuity, recovery and removal")
+    print("Verified HTTPS enrollment, restart, profile continuity, recovery, device replacement, new codes, removal and console reset")
 
 
 def replay(args):

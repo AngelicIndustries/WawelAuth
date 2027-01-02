@@ -52,7 +52,10 @@ public final class FactorPopup extends FormPopup {
         heading = host.wrap(title, w);
         clippedSubject = host.wrap(subject, w)
             .size() > 1;
-        explanation = stage == Stage.CHECK ? Collections.emptyList() : host.wrap(tr(KEY + stage.explanation), w);
+        if (stage == Stage.CHECK) explanation = Collections.emptyList();
+        else if (stage == Stage.MANAGE) explanation = host.wrap(tr(KEY + stage.explanation, flow.remaining()), w);
+        else if (stage == Stage.REPLACE && !flow.usesCode()) explanation = host.wrap(tr(KEY + "recovered"), w);
+        else explanation = host.wrap(tr(KEY + stage.explanation), w);
         String status = flow.busy() ? tr(KEY + "wait") : flow.error();
         feedback = status.isEmpty() ? Collections.emptyList() : host.wrap(status, w);
         int header = heading.size() * LINE + LINE + 2;
@@ -69,6 +72,13 @@ public final class FactorPopup extends FormPopup {
 
         int y = bottom - CONTROL_HEIGHT;
         canSubmit = ready();
+        if (stage == Stage.MANAGE) {
+            actionAt(contentY, 0, 1, KEY + "replace", Style.PRIMARY, () -> choose(Stage.REPLACE));
+            actionAt(contentY + STEP, 0, 1, KEY + "regenerate", Style.NORMAL, () -> choose(Stage.REGENERATE));
+            actionAt(y, 0, 2, COMMON + "close", Style.NORMAL, this::close);
+            actionAt(y, 1, 2, KEY + "disable", Style.DANGER, () -> choose(Stage.ON));
+            return;
+        }
         if (stage == Stage.RECOVERY) {
             copyButton(y, 0, "copy_codes");
             actionAt(y, 1, 2, KEY + "save", Style.PRIMARY, this::acknowledge);
@@ -78,20 +88,25 @@ public final class FactorPopup extends FormPopup {
         actionAt(y, 0, input ? 2 : 1, COMMON + "close", Style.NORMAL, flow.canClose() ? this::close : null);
         if (!input) return;
         if (flow.usesPassword()) placeAt(password, contentY, inner);
-        if (stage == Stage.ON) placeAt(proof, contentY + STEP, inner);
+        if (flow.usesPassword() && flow.usesCode()) placeAt(proof, contentY + STEP, inner);
         if (stage == Stage.VERIFY) {
             int row = keyY() + LINE + FORM_GAP;
             placeAt(verification, row, (inner - FORM_GAP) / 2);
             copyButton(row, 1, "copy_key");
         }
-        String action = stage == Stage.ON ? "disable" : stage == Stage.VERIFY ? "confirm" : "enable";
         actionAt(
             y,
             1,
             2,
-            KEY + action,
+            KEY + stage.action,
             stage == Stage.ON ? Style.DANGER : Style.PRIMARY,
             canSubmit ? this::submit : null);
+    }
+
+    private void choose(Stage action) {
+        flow.choose(action);
+        focus(password);
+        update();
     }
 
     private int keyY() {
@@ -128,8 +143,9 @@ public final class FactorPopup extends FormPopup {
     public void submit() {
         if (!editing()) return;
         if (!ready()) {
-            if (flow.stage() == Stage.ON && !password.value()
-                .isEmpty()) {
+            if (flow.usesPassword() && flow.usesCode()
+                && !password.value()
+                    .isEmpty()) {
                 focus(proof);
                 update();
             }

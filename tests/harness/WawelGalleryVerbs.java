@@ -367,7 +367,10 @@ public final class WawelGalleryVerbs extends GalleryFixture implements Verbs {
             overlay = make(GUI + "FactorScreen", row, service, (Runnable) () -> {});
             if (sharedForm(overlay)) {
                 Object flow = get(overlay, "flow");
-                set(flow, "stage", constant(GUI + "FactorFlow$Stage", step.substring(6)));
+                boolean recovered = step.equals("factorRECOVERED");
+                set(service, "remaining", 7);
+                set(service, "recentRecovery", recovered);
+                set(flow, "stage", constant(GUI + "FactorFlow$Stage", recovered ? "REPLACE" : step.substring(6)));
                 if (step.equals("factorVERIFY")) sampleKey(flow, flow);
                 if (step.equals("factorRECOVERY")) set(flow, "recovery", sampleCodes());
             } else {

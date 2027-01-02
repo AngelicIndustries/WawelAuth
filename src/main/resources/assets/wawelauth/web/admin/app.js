@@ -959,7 +959,10 @@
             const profiles = renderUserProfiles(user.profiles || []);
             const flags = [
                 user.admin ? `<span class="chip admin">admin</span>` : "",
-                user.locked ? `<span class="chip locked">locked</span>` : ""
+                user.locked ? `<span class="chip locked">locked</span>` : "",
+                typeof user.twoFactorEnabled === "boolean"
+                    ? `<span class="chip${user.twoFactorEnabled ? " enrolled" : ""}">2FA ${user.twoFactorEnabled ? "on" : "off"}</span>`
+                    : ""
             ].join("");
             const uuid = String(user.uuid || "");
             const username = String(user.username || "");
@@ -976,6 +979,9 @@
                                 uuid,
                                 username
                             })}
+                            ${user.canResetFactor ? `<button type="button" class="icon-btn danger factor-reset"
+                                data-action="user-reset-factor" data-uuid="${escapeAttr(uuid)}" data-username="${escapeAttr(username)}"
+                                title="Reset 2FA" aria-label="Reset 2FA">2FA</button>` : ""}
                             ${renderIconButton("user-reset-textures", "Reset skin and cape", "image", {
                                 uuid,
                                 username
@@ -1238,6 +1244,24 @@
                         true
                     );
                     showBanner(`Password reset for ${username}.`, "ok");
+                } else if (action === "user-reset-factor") {
+                    const path = `/api/wawelauth/admin/users/${encodeURIComponent(uuid)}/reset-factor`;
+                    const pending = await requestJson(path, { method: "POST", body: "{}" }, true);
+                    const name = window.prompt(
+                        `Reset 2FA for ${username}? Verify ownership independently first.\n\n` +
+                        "This signs out all sessions and removes the authenticator and recovery codes. " +
+                        "The password stays the same. The player must set up 2FA again.\n\n" +
+                        "Type the account name within 60 seconds to confirm.", "");
+                    if (name == null) return;
+                    if (name !== username) {
+                        showBanner("Account name did not match. No changes made.", "warn");
+                        return;
+                    }
+                    const result = await requestJson(path, {
+                        method: "POST", body: JSON.stringify({ confirmation: pending.confirmation })
+                    }, true);
+                    if (!result.reset) throw new Error("Reset was not confirmed.");
+                    showBanner(`Reset 2FA for ${username}. Ask them to set it up again.`, "ok");
                 } else if (action === "user-reset-textures") {
                     if (!window.confirm(`Reset skin and cape for ${username}?`)) {
                         return;

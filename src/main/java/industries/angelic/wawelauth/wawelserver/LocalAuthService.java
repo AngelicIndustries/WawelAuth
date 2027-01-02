@@ -57,8 +57,17 @@ public final class LocalAuthService {
     private final LocalAdmin admin;
 
     public void registerAdmin(ServerConfig config, AdminHost host) {
-        new AdminWebService(host, config, userDAO, profileDAO, tokenDAO, inviteDAO, rateLimiter, textureFileStore)
-            .registerRoutes(router);
+        admin.attach(host);
+        new AdminWebService(
+            host,
+            config,
+            userDAO,
+            profileDAO,
+            tokenDAO,
+            inviteDAO,
+            rateLimiter,
+            textureFileStore,
+            admin).registerRoutes(router);
     }
 
     public AdminHost.Profile localProfile(String name) {
@@ -79,6 +88,7 @@ public final class LocalAuthService {
     private final ProfileService profileService;
     private final SessionService sessionService;
     final FactorStore factorStore;
+    final FactorService factors;
     final TextureFileStore textureFileStore;
     final RequestRateLimiter rateLimiter;
 
@@ -107,6 +117,7 @@ public final class LocalAuthService {
         profileService = new ProfileService(signer, config);
         rateLimiter = new RequestRateLimiter();
         factorStore = new FactorStore(database, stateDir.toPath());
+        factors = new FactorService(database, factorStore, config, userDAO, tokenDAO, java.time.Clock.systemUTC());
         AuthService authService = new AuthService(
             userDAO,
             tokenDAO,
@@ -114,7 +125,7 @@ public final class LocalAuthService {
             inviteDAO,
             profileService,
             rateLimiter,
-            new FactorService(database, factorStore, config, userDAO, tokenDAO, java.time.Clock.systemUTC()),
+            factors,
             config);
         FallbackProxyService fallbackProxyService = new FallbackProxyService(config, debug);
         sessionService = new SessionService(

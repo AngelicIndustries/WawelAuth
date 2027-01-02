@@ -194,15 +194,19 @@ public class AuthService {
             case "cancel":
                 return factors.cancel(ctx);
             case "status":
-                return factors.transaction(() -> factors.status(session(ctx)));
+                return factors.transaction(() -> factors.status(ctx, session(ctx)));
             case "confirm":
                 return factors.transaction(() -> factors.confirm(ctx, session(ctx)));
             case "enroll":
+            case "replace":
+            case "regenerate":
             case "disable":
                 WawelUser verified = provePassword(ctx);
                 return factors.transaction(() -> {
                     WawelUser user = recheck(ctx, verified);
-                    if ("enroll".equals(action)) return factors.enroll(ctx, user);
+                    if ("enroll".equals(action) || "replace".equals(action))
+                        return factors.setup(ctx, user, "replace".equals(action));
+                    if ("regenerate".equals(action)) return factors.regenerate(ctx, user.getUuid());
                     factors.disable(ctx, user.getUuid());
                     return null;
                 });
@@ -285,7 +289,7 @@ public class AuthService {
         return factors.login(ctx, user, clientToken, requestUser, this::issue);
     }
 
-    private Object issue(WawelUser user, String clientToken, boolean requestUser) {
+    private Map<String, Object> issue(WawelUser user, String clientToken, boolean requestUser) {
         // Yggdrasil semantics: authenticating again with the same clientToken for
         // the same user should invalidate previously issued access tokens.
         List<WawelToken> existingTokens = tokenDAO.findByUser(user.getUuid());

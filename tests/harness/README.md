@@ -177,7 +177,8 @@ Run `python3 -Bu tests/harness/factors.py "$@" --dependencies "$DEPS"` with
 the folder containing GTNHLib, ModularUI2 and UniMixins. This dedicated test
 uses a synthetic WA account, trusts only the temporary HTTPS certificate and
 checks enrollment, session revocation, a restart, sign-in with an external
-authenticator, profile continuity and removal with a recovery code. It can
+authenticator, profile continuity, device replacement, recovery code regeneration,
+removal and a confirmed console reset. It can
 take an extra 30 seconds for a fresh code. It also supports Crucible below.
 
 Add `--external-https` to use a temporary CA, intermediate and wildcard

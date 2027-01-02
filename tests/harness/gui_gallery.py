@@ -72,6 +72,10 @@ SHARED = {
         ("factor_off", "Set up verification", "factorOFF"),
         ("factor_verify", "Scan and confirm", "factorVERIFY"),
         ("factor_recovery", "Save recovery codes", "factorRECOVERY"),
+        ("factor_manage", "Manage verification", "factorMANAGE"),
+        ("factor_replace", "Replace authenticator", "factorREPLACE"),
+        ("factor_recovered", "Replace after recovery", "factorRECOVERED"),
+        ("factor_regenerate", "Replace recovery codes", "factorREGENERATE"),
         ("factor_on", "Disable verification", "factorON"),
         ("factor_removed", "Verification disabled", "factorREMOVED"),
     ],
@@ -141,7 +145,7 @@ STANDALONE = {
     "StandaloneTextureScreen": "drop cape preview reset remove_cape",
 }
 COMMON = {
-    "FactorScreen": "factor_off factor_verify factor_recovery factor_on factor_removed",
+    "FactorScreen": "factor_off factor_verify factor_recovery factor_manage factor_replace factor_recovered factor_regenerate factor_on factor_removed",
     "PluginLoginScreen": "authme_login authme_register authme_code authme_reconnect "
                          "limboauth_login limboauth_register limboauth_code limboauth_reconnect",
     "PluginToolsScreen": "authme_logout limboauth_logout limbo_menu limbo_enable limbo_key limbo_codes limbo_disable limbo_done",

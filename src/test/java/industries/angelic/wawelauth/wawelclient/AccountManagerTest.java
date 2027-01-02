@@ -520,6 +520,43 @@ public class AccountManagerTest {
     }
 
     @Test
+    public void recoveryLoginOffersPasswordOnlyReplacementOnSharedPopup() throws Exception {
+        http.remaining = 0;
+        http.recentRecovery = true;
+        FactorFlow flow = factorForm(true);
+        FakeFormHost host = new FakeFormHost();
+        FactorPopup popup = new FactorPopup(host, "Fixture", flow, () -> host.events.add("back"));
+        host.bind(popup);
+        advance(popup);
+        Assert.assertEquals(Stage.MANAGE, flow.stage());
+        Assert.assertEquals(0, flow.remaining());
+        Assert.assertEquals(4, popup.controls.size());
+        popup.controls.get(0).press.run();
+        Assert.assertEquals(Stage.REPLACE, flow.stage());
+        Assert.assertEquals(1, popup.fields.size());
+        host.focused.set("example");
+        popup.submit();
+        advance(popup);
+        Assert.assertEquals(Stage.VERIFY, flow.stage());
+        Assert.assertTrue(http.urls.contains(AUTH + "/factor/replace"));
+        popup.close();
+    }
+
+    @Test
+    public void newCodesRequireBothFieldsAndExplicitSave() throws Exception {
+        http.remaining = 3;
+        FactorFlow flow = factorForm(true);
+        advance(flow, Stage.MANAGE);
+        flow.choose(Stage.REGENERATE);
+        Assert.assertFalse(flow.canSubmit("example", ""));
+        flow.submit("example", "123456");
+        advance(flow, Stage.RECOVERY);
+        Assert.assertFalse(flow.canClose());
+        Assert.assertEquals(8, flow.codeCount());
+        flow.close();
+    }
+
+    @Test
     public void factorPopupPreservesSetupOnResizeAndRequiresExplicitSave() throws Exception {
         FakeFormHost host = new FakeFormHost();
         FactorFlow flow = factorForm(false);
@@ -979,7 +1016,8 @@ public class AccountManagerTest {
         private final List<String> urls = new ArrayList<>();
         private JsonObject actions;
         private int probes;
-        private boolean factors, factorEnabled;
+        private boolean factors, factorEnabled, recentRecovery;
+        private int remaining = -1;
         private String client;
         private int validationStatus = 403;
         private int refreshStatus = 200;
@@ -1042,9 +1080,20 @@ public class AccountManagerTest {
             if (url.endsWith("/factor/status")) {
                 JsonObject status = new JsonObject();
                 status.addProperty("enabled", factorEnabled);
+                if (remaining >= 0) {
+                    status.addProperty("remaining", remaining);
+                    status.addProperty("recentRecovery", recentRecovery);
+                }
                 return status;
             }
-            if (url.endsWith("/factor/enroll")) {
+            if (url.endsWith("/factor/regenerate")) {
+                Assert.assertTrue(body.has("currentPassword") && body.has("code"));
+                JsonObject result = new JsonObject();
+                result.add("recoveryCodes", recoveryCodes());
+                return result;
+            }
+            if (url.endsWith("/factor/enroll") || url.endsWith("/factor/replace")) {
+                if (url.endsWith("/factor/replace")) Assert.assertFalse(body.has("code"));
                 JsonObject result = challenge();
                 result.addProperty("username", "Fixture");
                 result.addProperty("secret", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567");

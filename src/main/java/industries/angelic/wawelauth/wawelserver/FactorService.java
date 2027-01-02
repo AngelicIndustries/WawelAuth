@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -14,6 +15,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
+import industries.angelic.wawelauth.wawelcore.config.ServerConfig.Admin.FactorReset;
 import industries.angelic.wawelauth.wawelcore.data.WawelUser;
 import industries.angelic.wawelauth.wawelcore.storage.TokenDAO;
 import industries.angelic.wawelauth.wawelcore.storage.UserDAO;
@@ -26,7 +28,7 @@ final class FactorService {
 
     interface Issuer {
 
-        Object issue(WawelUser user, String clientToken, boolean requestUser);
+        Map<String, Object> issue(WawelUser user, String clientToken, boolean requestUser);
     }
 
     private static final class Attempt {
@@ -53,11 +55,17 @@ final class FactorService {
         .maximumSize(2048)
         .expireAfterWrite(5, TimeUnit.MINUTES)
         .build();
+    // Only a recent recovery proof on this exact session can replace a lost device without another code.
+    private final Cache<UUID, Attempt> recoveries = CacheBuilder.newBuilder()
+        .maximumSize(2048)
+        .expireAfterWrite(5, TimeUnit.MINUTES)
+        .build();
     private final SqliteDatabase db;
     private final FactorStore store;
     private final TokenDAO tokens;
     private final UserDAO users;
     private final Clock clock;
+    private final ServerConfig config;
     private final String issuer;
     private final RequestRateLimiter limits = new RequestRateLimiter();
 
@@ -68,6 +76,7 @@ final class FactorService {
         this.tokens = tokens;
         this.users = users;
         this.clock = clock;
+        this.config = config;
         issuer = issuer(config);
     }
 
@@ -156,8 +165,11 @@ final class FactorService {
             attempts.invalidate(ctx.requireJsonString("challenge"));
             WawelUser user = current(attempt.subject, attempt.passwordHash);
             if (!attempt.generation.equals(store.generation(attempt.subject))) throw expired();
-            verify(ctx, attempt.subject, attempt.generation);
-            return issue.issue(user, attempt.client, attempt.requestUser);
+            boolean recovered = consume(ctx, attempt.subject, attempt.generation);
+            if (recovered) revoke(attempt.subject);
+            Map<String, Object> response = issue.issue(user, attempt.client, attempt.requestUser);
+            if (recovered) rememberRecovery(user, (String) response.get("accessToken"), attempt.generation);
+            return response;
         });
     }
 
@@ -173,17 +185,59 @@ final class FactorService {
         });
     }
 
-    Object status(WawelUser user) {
-        return Collections.singletonMap("enabled", store.generation(user.getUuid()) != null);
+    private void rememberRecovery(WawelUser user, String token, String generation) {
+        recoveries.put(user.getUuid(), new Attempt(user, token, generation, clock.millis() + 300000, false, null));
     }
 
-    Object enroll(RequestContext ctx, WawelUser user) {
+    private boolean recentRecovery(RequestContext ctx, WawelUser user, String generation) {
+        Attempt recovery = recoveries.getIfPresent(user.getUuid());
+        return recovery != null && recovery.expires > clock.millis()
+            && recovery.client.equals(ctx.requireJsonString("accessToken"))
+            && recovery.generation.equals(generation)
+            && recovery.passwordHash.equals(user.getPasswordHash());
+    }
+
+    Object status(RequestContext ctx, WawelUser user) {
+        String generation = store.generation(user.getUuid());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("enabled", generation != null);
+        if (generation != null) {
+            result.put("remaining", store.remaining(user.getUuid()));
+            result.put("recentRecovery", recentRecovery(ctx, user, generation));
+        }
+        return result;
+    }
+
+    Object regenerate(RequestContext ctx, UUID subject) {
+        String generation = store.generation(subject);
+        if (generation == null) throw expired();
+        consume(ctx, subject, generation);
+        revoke(subject);
+        return Collections.singletonMap("recoveryCodes", store.regenerate(subject));
+    }
+
+    Object setup(RequestContext ctx, WawelUser user, boolean replace) {
         secure(ctx);
-        if (store.generation(user.getUuid()) != null) throw NetException.forbidden("Already enrolled.");
-        limits.check(true, "setup:" + user.getUuid(), 5, 300, "Too many setup attempts.");
+        UUID subject = user.getUuid();
+        String generation = store.generation(subject);
+        if (replace && generation == null) throw expired();
+        if (!replace && generation != null) throw NetException.forbidden("Already enrolled.");
+        limits.check(true, "setup:" + subject, 5, 300, "Too many setup attempts.");
+        if (replace && !recentRecovery(ctx, user, generation)) {
+            if (ctx.optJsonString("code") == null)
+                throw NetException.forbidden("Reopen two-step settings and enter a fresh code.");
+            if (consume(ctx, subject, generation))
+                rememberRecovery(user, ctx.requireJsonString("accessToken"), generation);
+        }
         byte[] secret = FactorStore.random(20);
         Map<String, Object> result = begin(
-            new Attempt(user, ctx.requireJsonString("accessToken"), null, clock.millis() + 300000, false, secret));
+            new Attempt(
+                user,
+                ctx.requireJsonString("accessToken"),
+                generation,
+                clock.millis() + 300000,
+                false,
+                secret));
         result.put("secret", FactorStore.setupKey(secret));
         result.put("username", user.getUsername());
         return result;
@@ -196,8 +250,10 @@ final class FactorService {
             .equals(attempt.subject)
             || !user.getPasswordHash()
                 .equals(attempt.passwordHash)
-            || store.generation(attempt.subject) != null) throw expired();
+            || !Objects.equals(attempt.generation, store.generation(attempt.subject))) throw expired();
         limit(ctx, attempt.subject);
+        // The transaction restores the old authenticator and codes if verification or installation fails.
+        if (attempt.generation != null) store.disable(attempt.subject);
         Object result = Collections.singletonMap(
             "recoveryCodes",
             store.enable(attempt.subject, attempt.setup, ctx.requireJsonString("code"), clock.millis()));
@@ -209,30 +265,75 @@ final class FactorService {
     void disable(RequestContext ctx, UUID subject) {
         String generation = store.generation(subject);
         if (generation == null) throw expired();
-        verify(ctx, subject, generation);
+        consume(ctx, subject, generation);
         store.disable(subject);
         revoke(subject);
     }
 
     void requireProof(RequestContext ctx, UUID subject) {
         String generation = store.generation(subject);
-        if (generation != null) verify(ctx, subject, generation);
+        if (generation != null && consume(ctx, subject, generation)) revoke(subject);
     }
 
     void checkTransport(RequestContext ctx, UUID subject) {
         if (store.generation(subject) != null) secure(ctx);
     }
 
-    private void verify(RequestContext ctx, UUID subject, String generation) {
+    private boolean consume(RequestContext ctx, UUID subject, String generation) {
         secure(ctx);
         limit(ctx, subject);
         String code = ctx.optJsonString("code");
         if (code == null) throw NetException.forbidden("Enter an authenticator or recovery code.");
-        if (store.consume(subject, generation, code, clock.millis())) revoke(subject);
+        return store.consume(subject, generation, code, clock.millis());
+    }
+
+    /** One pending confirmation per authenticated admin session, plus one for the dedicated console. */
+    static final class Reset {
+
+        final boolean panel;
+        private UUID subject;
+        private String generation, confirmation;
+        private long expires;
+
+        Reset(boolean panel) {
+            this.panel = panel;
+        }
+    }
+
+    boolean canReset(boolean panel) {
+        FactorReset policy = config.getAdmin()
+            .getFactorReset();
+        return policy == FactorReset.CONSOLE_AND_PANEL || (!panel && policy == FactorReset.CONSOLE_ONLY);
+    }
+
+    String reset(Reset pending, UUID subject, String confirmation) {
+        return (String) transaction(() -> {
+            if (!canReset(pending.panel)) throw NetException.forbidden("2FA reset is disabled here.");
+            String generation = store.generation(subject);
+            if (generation == null) throw NetException.forbidden("Two-step verification is already off.");
+            if (confirmation == null) {
+                pending.subject = subject;
+                pending.generation = generation;
+                pending.confirmation = UUID.randomUUID()
+                    .toString()
+                    .substring(0, 8);
+                pending.expires = clock.millis() + 60000;
+                return pending.confirmation;
+            }
+            if (!confirmation.equals(pending.confirmation) || clock.millis() >= pending.expires
+                || !subject.equals(pending.subject)
+                || !generation.equals(pending.generation))
+                throw NetException.forbidden("Invalid or expired confirmation. Request a new 2FA reset.");
+            pending.confirmation = null;
+            store.disable(subject);
+            revoke(subject);
+            return null;
+        });
     }
 
     void revoke(UUID subject) {
         tokens.deleteByUser(subject);
+        recoveries.invalidate(subject);
         attempts.asMap()
             .entrySet()
             .removeIf(entry -> entry.getValue().subject.equals(subject));

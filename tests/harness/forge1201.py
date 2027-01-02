@@ -660,19 +660,34 @@ def replay_local(root, args, issuer):
     def access(add):
         headers = {"Content-Type": "application/json"}
 
-        def panel(path, data=None):
+        def panel(path, data=None, expected=200):
             with closing(http.client.HTTPSConnection(HOST, port, context=context, timeout=10)) as conn:
                 conn.request("POST" if data is not None else "GET", "/api/wawelauth/admin/" + path,
                              json.dumps(data) if data is not None else None, headers=headers)
                 response = conn.getresponse()
                 raw = response.read()
-                require(response.status == (204 if path == "logout" else 200), f"{path} returned {response.status}")
+                require(response.status == (204 if path == "logout" else expected), f"{path} returned {response.status}")
                 return json.loads(raw) if raw else None
 
         require(public("/admin") and public("/admin/logo-dragon-outline.png").startswith(b"\x89PNG"),
                 "missing administration assets")
         headers["X-WawelAuth-Admin-Session"] = panel("login", {"token": settings["admin"]["token"]})["sessionToken"]
         try:
+            users = {u["username"]: u for u in panel("users")["users"]}
+            require(users["WaEnrolled"]["twoFactorEnabled"] is True, "missing enrollment on admin panel")
+            target = users["WaReset"]
+            require(target["canResetFactor"] == (not add), "unexpected reset permission")
+            endpoint = "users/" + target["uuid"] + "/reset-factor"
+            if add:
+                panel(endpoint, {}, 403)
+            else:
+                pending = panel(endpoint, {})
+                require("confirmation" in pending, "reset missing explicit confirmation")
+                require(panel(endpoint, pending).get("reset"), "reset failed")
+                current = {u["username"]: u for u in panel("users")["users"]}["WaReset"]
+                require(not current["twoFactorEnabled"] and current["uuid"] == target["uuid"], "wrong reset result")
+                require(request("/authserver/authenticate", reset_user).get("accessToken"), "password changed")
+                require(users["WaLocal"]["twoFactorEnabled"] is False, "unenrolled player marked enrolled")
             for group in ("whitelist", "ops"):
                 if add:
                     panel(group + "/add", dict(username="WaEnrolled", provider="local"))
@@ -724,6 +739,13 @@ def replay_local(root, args, issuer):
         enrolled = dict(username="WaEnrolled", password=secrets.token_urlsafe())
         command("register WaEnrolled " + enrolled["password"], "Registered user 'WaEnrolled'")
         finish = enroll(request, enrolled, origin + "/accounts")
+        reset_user = dict(username="WaReset", password=secrets.token_urlsafe())
+        command("register WaReset " + reset_user["password"], "Registered user 'WaReset'")
+        enroll(request, reset_user, origin + "/accounts")
+        prompt = command("factors reset WaReset", "Confirm within 60 seconds")
+        confirmation = re.search(r"wawelauth factors reset WaReset ([0-9a-f]{8})", prompt).group(1)
+        command("factors reset WaReset " + confirmation, "Reset 2FA for WaReset")
+        enroll(request, reset_user, origin + "/accounts")
         command("factors rotate", "Rotated factor key")
         access(True)
         command("names preview", "WA names: 0 assigned, 0 renamed")
@@ -753,6 +775,7 @@ def replay_local(root, args, issuer):
     require((root / "world/playerdata" / f"{identity}.dat").is_file(), "missing local player save")
     provider = dict(name="first", sessionServerUrl=f"http://{HOST}:{issuer.server_port}/first")
     fallback.write_text(json.dumps({"fallbackServers": [provider]}))
+    settings["admin"]["factorReset"] = "CONSOLE_AND_PANEL"
     settings.update(enablePublicPage=True, enablePublicInfoApi=True, publicPagePath="/welcome")
     (config / "server.json").write_text(json.dumps(settings))
     with running(root, args.java, 2) as (process, log):

@@ -35,6 +35,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
+import industries.angelic.wawelauth.wawelcore.config.ServerConfig.Admin.FactorReset;
 import industries.angelic.wawelauth.wawelcore.crypto.PasswordHasher;
 import industries.angelic.wawelauth.wawelcore.data.WawelUser;
 import industries.angelic.wawelauth.wawelcore.storage.sqlite.SqliteDatabase;
@@ -78,7 +79,7 @@ public class FactorServiceTest {
     private AuthService auth;
     private FactorService factors;
     private Path state;
-    private String secret, access, recovery;
+    private String secret, access, recovery, spare;
 
     @Before
     public void setup() throws Exception {
@@ -183,7 +184,7 @@ public class FactorServiceTest {
             .getAsString();
     }
 
-    private void enable() throws Exception {
+    private JsonObject enable() throws Exception {
         String ticket = setupTicket();
         assertNotNull(tokens.findByAccessToken(access));
         assertFalse(
@@ -203,10 +204,14 @@ public class FactorServiceTest {
             8,
             response.getAsJsonArray("recoveryCodes")
                 .size());
+        spare = response.getAsJsonArray("recoveryCodes")
+            .get(1)
+            .getAsString();
         recovery = response.getAsJsonArray("recoveryCodes")
             .get(0)
             .getAsString();
         assertNull(tokens.findByAccessToken(access));
+        return response;
     }
 
     private String pending() {
@@ -359,6 +364,162 @@ public class FactorServiceTest {
         call(auth::manageFactor, true, "disable", "accessToken", token, "currentPassword", "example", "code", code());
         assertNull(tokens.findByAccessToken(token));
         assertTrue(login().has("accessToken"));
+    }
+
+    private JsonObject status(String token) {
+        return call(auth::manageFactor, true, "status", "accessToken", token);
+    }
+
+    private String replace(String token) {
+        JsonObject setup = call(
+            auth::manageFactor,
+            true,
+            "replace",
+            "accessToken",
+            token,
+            "currentPassword",
+            "example");
+        secret = setup.get("secret")
+            .getAsString();
+        return setup.get("challenge")
+            .getAsString();
+    }
+
+    private JsonObject confirm(String token, String setup, String code) {
+        return call(auth::manageFactor, true, "confirm", "accessToken", token, "challenge", setup, "code", code);
+    }
+
+    @Test
+    public void lastCodeCanReplaceDeviceAndFailedConfirmationPreservesIt() throws Exception {
+        var codes = enable().getAsJsonArray("recoveryCodes");
+        for (int i = 1; i < codes.size(); i++) {
+            String session = complete(
+                pending(),
+                codes.get(i)
+                    .getAsString());
+            assertEquals(
+                8 - i,
+                status(session).get("remaining")
+                    .getAsInt());
+        }
+        restart();
+        FactorStore store = new FactorStore(db, state);
+        String original = store.generation(user);
+        String token = complete(pending(), recovery);
+        assertEquals(
+            0,
+            status(token).get("remaining")
+                .getAsInt());
+        assertTrue(
+            status(token).get("recentRecovery")
+                .getAsBoolean());
+        assertThrows(
+            NetException.class,
+            () -> call(auth::manageFactor, true, "replace", "accessToken", token, "currentPassword", "wrong"));
+        assertThrows(
+            NetException.class,
+            () -> call(auth::manageFactor, true, "disable", "accessToken", token, "currentPassword", "example"));
+        String cancelled = replace(token);
+        call(auth::manageFactor, true, "cancel", "challenge", cancelled, "accessToken", token);
+        assertThrows(NetException.class, () -> confirm(token, cancelled, code()));
+        String ticket = replace(token);
+        assertThrows(NetException.class, () -> confirm(token, ticket, "bad"));
+        assertEquals(original, store.generation(user));
+        assertEquals(
+            8,
+            confirm(token, ticket, code()).getAsJsonArray("recoveryCodes")
+                .size());
+        assertFalse(original.equals(store.generation(user)));
+        assertNull(tokens.findByAccessToken(token));
+        now = now.plusSeconds(30);
+        assertNotNull(complete(pending(), code()));
+    }
+
+    @Test
+    public void recoveryIsBoundToSessionAndShortLived() throws Exception {
+        enable();
+        String token = complete(pending(), recovery);
+        now = now.plusSeconds(30);
+        String second = complete(pending(), code());
+        assertFalse(
+            status(second).get("recentRecovery")
+                .getAsBoolean());
+        assertThrows(NetException.class, () -> replace(second));
+        assertThrows(NetException.class, () -> replace(token));
+        String recovered = complete(pending(), spare);
+        now = now.plusSeconds(300);
+        assertFalse(
+            status(recovered).get("recentRecovery")
+                .getAsBoolean());
+        assertThrows(NetException.class, () -> replace(recovered));
+    }
+
+    @Test
+    public void regenerationRequiresNewProofAndReplacesEveryCode() throws Exception {
+        enable();
+        String token = complete(pending(), recovery);
+        assertThrows(
+            NetException.class,
+            () -> call(auth::manageFactor, true, "regenerate", "accessToken", token, "currentPassword", "example"));
+        now = now.plusSeconds(30);
+        JsonObject result = call(
+            auth::manageFactor,
+            true,
+            "regenerate",
+            "accessToken",
+            token,
+            "currentPassword",
+            "example",
+            "code",
+            code());
+        assertNull(tokens.findByAccessToken(token));
+        assertThrows(NetException.class, () -> complete(pending(), spare));
+        String next = complete(
+            pending(),
+            result.getAsJsonArray("recoveryCodes")
+                .get(0)
+                .getAsString());
+        assertEquals(
+            7,
+            status(next).get("remaining")
+                .getAsInt());
+    }
+
+    @Test
+    public void resetRequiresSameChannelSessionPolicyAndEnrollment() throws Exception {
+        enable();
+        FactorService.Reset console = new FactorService.Reset(false);
+        FactorService.Reset panel = new FactorService.Reset(true);
+        assertThrows(NetException.class, () -> factors.reset(panel, user, null));
+        String first = factors.reset(console, user, null);
+        config.getAdmin()
+            .setFactorReset(FactorReset.DISABLED);
+        assertThrows(NetException.class, () -> factors.reset(console, user, first));
+        config.getAdmin()
+            .setFactorReset(FactorReset.CONSOLE_AND_PANEL);
+        now = now.plusSeconds(60);
+        assertThrows(NetException.class, () -> factors.reset(console, user, first));
+        String second = factors.reset(console, user, null);
+        String prompt = factors.reset(panel, user, null);
+        assertThrows(NetException.class, () -> factors.reset(new FactorService.Reset(true), user, prompt));
+        assertThrows(NetException.class, () -> factors.reset(panel, UUID.randomUUID(), prompt));
+        String token = complete(pending(), recovery);
+        String setup = replace(token);
+        confirm(token, setup, code());
+        assertThrows(NetException.class, () -> factors.reset(console, user, second));
+        assertThrows(NetException.class, () -> factors.reset(panel, user, prompt));
+        now = now.plusSeconds(30);
+        String current = complete(pending(), code());
+        String challenge = pending();
+        assertNull(factors.reset(panel, user, factors.reset(panel, user, null)));
+        assertEquals(0, new FactorStore(db, state).remaining(user));
+        assertNull(tokens.findByAccessToken(current));
+        assertThrows(NetException.class, () -> complete(challenge, code()));
+        assertTrue(login().has("accessToken"));
+        assertEquals(
+            user,
+            users.findByUsername("Fixture")
+                .getUuid());
     }
 
     @Test

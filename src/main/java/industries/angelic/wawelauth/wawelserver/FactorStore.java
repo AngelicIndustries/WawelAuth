@@ -16,8 +16,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -58,6 +60,11 @@ final class FactorStore {
     static String setupKey(byte[] secret) {
         return BaseEncoding.base32()
             .encode(secret);
+    }
+
+    Set<UUID> enrolledUsers() {
+        return new HashSet<>(
+            db.queryList("SELECT user_uuid FROM user_factors", ps -> {}, rs -> UUID.fromString(rs.getString(1))));
     }
 
     String generation(UUID user) {
@@ -130,8 +137,7 @@ final class FactorStore {
     /** Publish the key reference and all re-encrypted rows in one commit. Keep the previous file for backups. */
     void rotateKey() {
         db.runInTransaction(() -> {
-            List<UUID> users = db
-                .queryList("SELECT user_uuid FROM user_factors", ps -> {}, rs -> UUID.fromString(rs.getString(1)));
+            Set<UUID> users = enrolledUsers();
             if (users.isEmpty()) throw new IllegalStateException("No enrolled accounts");
             byte[] replacement = random(32);
             try {
@@ -235,6 +241,18 @@ final class FactorStore {
                 ps.setBytes(3, encrypted);
                 ps.setLong(4, step);
             });
+        return regenerate(user);
+    }
+
+    int remaining(UUID user) {
+        return db.queryOne(
+            "SELECT COUNT(*) FROM factor_recovery WHERE user_uuid=?",
+            ps -> ps.setString(1, user.toString()),
+            rs -> rs.getInt(1));
+    }
+
+    List<String> regenerate(UUID user) {
+        db.executeUpdate("DELETE FROM factor_recovery WHERE user_uuid=?", ps -> ps.setString(1, user.toString()));
         List<String> codes = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             String recovery = Base64.getUrlEncoder()

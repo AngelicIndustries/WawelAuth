@@ -116,7 +116,7 @@ public class CommandWawelAuth extends CommandBase {
             return getListOfStringsMatchingLastWord(args, "reload");
         }
         if (args.length == 2 && "factors".equalsIgnoreCase(args[0])) {
-            return getListOfStringsMatchingLastWord(args, "status", "rotate");
+            return getListOfStringsMatchingLastWord(args, "status", "rotate", "reset");
         }
         if (args.length == 2 && "names".equalsIgnoreCase(args[0])) {
             return getListOfStringsMatchingLastWord(args, "preview");

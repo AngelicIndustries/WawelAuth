@@ -183,7 +183,10 @@ public final class ForgeGallery extends GalleryFixture {
                     Object service = make(CLIENT + "FactorClient", accounts, local, row, null);
                     Object factor = make(PORT + "FactorScreen", menu, row, service);
                     Object flow = get(factor, "flow");
-                    set(flow, "stage", constant(GUI + "FactorFlow$Stage", step.substring(6)));
+                    boolean recovered = step.equals("factorRECOVERED");
+                    set(service, "remaining", 7);
+                    set(service, "recentRecovery", recovered);
+                    set(flow, "stage", constant(GUI + "FactorFlow$Stage", recovered ? "REPLACE" : step.substring(6)));
                     if (step.equals("factorVERIFY")) sampleKey(flow, flow);
                     if (step.equals("factorRECOVERY")) set(flow, "recovery", sampleCodes());
                     display(factor);

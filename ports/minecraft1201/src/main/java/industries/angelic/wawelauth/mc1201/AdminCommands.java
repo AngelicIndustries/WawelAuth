@@ -41,6 +41,10 @@ final class AdminCommands implements LocalAdmin.Reply {
             .then(literal("reload").executes(c -> run(c.getSource(), "https", "reload"))));
         root.then(literal("factors").requires(AdminCommands::console)
             .then(literal("status").executes(c -> run(c.getSource(), "factors", "status")))
+            .then(literal("reset").then(argument("username", word())
+                .executes(c -> run(c.getSource(), "factors", "reset", getString(c, "username")))
+                .then(argument("confirmation", word()).executes(c -> run(c.getSource(), "factors", "reset",
+                    getString(c, "username"), getString(c, "confirmation"))))))
             .then(literal("rotate").executes(c -> run(c.getSource(), "factors", "rotate"))));
         root.then(literal("names").then(literal("preview").executes(c -> run(c.getSource(), "names", "preview"))));
         root.then(literal("test").executes(c -> {

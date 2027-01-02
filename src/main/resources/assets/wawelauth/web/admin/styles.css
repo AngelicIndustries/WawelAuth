@@ -756,6 +756,7 @@ button.small {
     font-weight: 700;
 }
 
+.chip.enrolled,
 .chip.admin {
     border-color: rgba(61, 220, 151, 0.55);
     color: #8ff2c2;
@@ -806,7 +807,7 @@ button.small {
 }
 
 .users-table th:nth-child(5) {
-    width: 9rem;
+    width: 11rem;
 }
 
 .users-table th:nth-child(5),
@@ -887,6 +888,11 @@ button.copy-chip.profile-uuid-code {
 .user-action-panel {
     display: flex;
     align-items: center;
+}
+
+.user-actions .factor-reset {
+    font-size: 0.7rem;
+    font-weight: 600;
 }
 
 .user-actions {

@@ -24,6 +24,8 @@ public final class FactorClient {
     private final YggdrasilHttpClient http;
     private String session;
     private String ticket;
+    private int remaining = -1;
+    private boolean recentRecovery;
 
     FactorClient(AccountManager accounts, ClientProvider provider, ClientAccount account, YggdrasilHttpClient http) {
         this.accounts = accounts;
@@ -97,9 +99,23 @@ public final class FactorClient {
     }
 
     public CompletableFuture<Boolean> enabled() {
-        return accounts.schedule(
-            () -> request("status", null, null).get("enabled")
-                .getAsBoolean());
+        return accounts.schedule(() -> {
+            JsonObject status = request("status", null, null);
+            remaining = status.has("remaining") ? status.get("remaining")
+                .getAsInt() : -1;
+            recentRecovery = status.has("recentRecovery") && status.get("recentRecovery")
+                .getAsBoolean();
+            return status.get("enabled")
+                .getAsBoolean();
+        });
+    }
+
+    public int remaining() {
+        return remaining;
+    }
+
+    public boolean recentRecovery() {
+        return recentRecovery;
     }
 
     public static final class Setup {
@@ -113,8 +129,16 @@ public final class FactorClient {
     }
 
     public CompletableFuture<Setup> enroll(String password) {
+        return setup("enroll", password, null);
+    }
+
+    public CompletableFuture<Setup> replace(String password, String code) {
+        return setup("replace", password, code);
+    }
+
+    private CompletableFuture<Setup> setup(String action, String password, String code) {
         return accounts.schedule(() -> {
-            JsonObject response = request("enroll", password, null);
+            JsonObject response = request(action, password, code);
             ticket = ticket(provider, response);
             String key = response.get("secret")
                 .getAsString();
@@ -127,8 +151,16 @@ public final class FactorClient {
     }
 
     public CompletableFuture<String[]> confirm(String code) {
+        return issueCodes("confirm", null, code);
+    }
+
+    public CompletableFuture<String[]> regenerate(String password, String code) {
+        return issueCodes("regenerate", password, code);
+    }
+
+    private CompletableFuture<String[]> issueCodes(String action, String password, String code) {
         return accounts.schedule(() -> {
-            JsonObject response = request("confirm", null, code);
+            JsonObject response = request(action, password, code);
             ticket = null;
             accounts.expireFactorSession(id, session);
             return recoveryCodes(response.get("recoveryCodes"));
