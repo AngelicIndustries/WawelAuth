@@ -2,7 +2,6 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import com.mojang.logging.LogUtils;
 import industries.angelic.wawelauth.client.gui.LauncherImportPrompt;
-import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
 import industries.angelic.wawelauth.wawelclient.LauncherImportProfile;
 import industries.angelic.wawelauth.wawelclient.LauncherProvider;
@@ -19,7 +18,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-/** Optional subscriber. The launcher supplies only the public profile; WA owns its own provider sign-in. */
+/** Optional subscriber. Minecraft keeps the session and WA stores a reference to its profile. */
 @Mod.EventBusSubscriber(modid = "wawelauth", value = Dist.CLIENT)
 public final class LauncherImport {
     private static boolean checked;
@@ -48,11 +47,10 @@ public final class LauncherImport {
         var destination = profile.destination(store);
         if (destination == null) return;
         var existing = profile.existing(store);
-        if (existing != null && existing.getStatus() != AccountStatus.EXPIRED) {
-            long id = existing.getId();
-            follow(store, profile, destination, id);
-            // Keep renewal in the same per-account path as a manual refresh.
-            if (existing.ownsSession()) store.manager.refreshAccount(id);
+        if (existing != null) {
+            if (existing.launcherOnly() || existing.getStatus() != AccountStatus.EXPIRED) {
+                follow(parent, store, profile, destination, false);
+            }
             return;
         }
         if (profile.suppressed(store.dataDir)) return;
@@ -66,24 +64,25 @@ public final class LauncherImport {
                     LogUtils.getLogger().warn("Cannot save launcher profile preference ({})", failure.getClass().getSimpleName());
                 }
             } else if (choice == 1) {
-                ClientAccounts.openLogin(parent, destination, profile.getUsername(), id -> {
-                    if (follow(store, profile, destination, id)) {
-                        PopupScreen.returnTo(parent);
-                        LauncherImportPrompt.imported(profile, store.registry.getProvider(profile.getProviderName()), id);
-                    } else {
-                        Minecraft.getInstance().setScreen(new AlertScreen(() -> Minecraft.getInstance().setScreen(parent),
-                            Component.literal("Wawel Auth"), Component.translatable("wawelauth.gui.launcher_import.mismatch")));
-                    }
-                });
+                follow(parent, store, profile, destination, true);
             }
         }));
     }
 
-    private static boolean follow(AccountStore store, LauncherImportProfile profile, TrustedProvider destination, long id) {
-        if (store != ClientAccounts.store()) return false;
-        AccountSelection selection = profile.selection(store, destination, id);
-        if (selection == null) return false;
-        ClientAccounts.follow(selection);
-        return true;
+    private static void follow(Screen parent, AccountStore store, LauncherImportProfile profile,
+                               TrustedProvider destination, boolean notify) {
+        if (store != ClientAccounts.store()) return;
+        try {
+            var selected = profile.accept(store, destination);
+            if (selected != null) {
+                ClientAccounts.follow(selected);
+                if (notify) LauncherImportPrompt.imported(profile, store.registry.getProvider(profile.getProviderName()), selected.id);
+                return;
+            }
+        } catch (RuntimeException failure) {
+            LogUtils.getLogger().warn("Cannot save launcher profile ({})", failure.getClass().getSimpleName());
+        }
+        Minecraft.getInstance().setScreen(new AlertScreen(() -> Minecraft.getInstance().setScreen(parent),
+            Component.literal("Wawel Auth"), Component.translatable("wawelauth.gui.launcher_import.mismatch")));
     }
 }

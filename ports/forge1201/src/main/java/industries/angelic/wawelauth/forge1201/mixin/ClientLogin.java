@@ -34,14 +34,14 @@ abstract class ClientLogin {
     private void wawelauth$attach(Connection connection, Minecraft mc, ServerData server, Screen parent,
                                   boolean newWorld, Duration loadDuration, Consumer<Component> update, CallbackInfo ci) {
         wawelauth$connection = connection;
-        wawelauth$account = ClientAccounts.attach((ClientAccounts.AccountConnection) connection, server);
+        wawelauth$account = ClientAccounts.attach((ClientAccounts.AccountConnection) connection, server, mc.getUser());
         WorldAccounts.attach(mc, connection);
         wawelauth$identity = wawelauth$account == null ? mc.getUser() : wawelauth$account.identity();
     }
 
     @Inject(method = {"authenticateServer", "m_104531_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$authenticate(String hash, CallbackInfoReturnable<Component> ci) {
-        if (wawelauth$account == null) return;
+        if (wawelauth$account == null || wawelauth$account.nativeSession()) return;
         if (wawelauth$account.offline()) {
             ci.setReturnValue(Component.translatable("wawelauth.gui.server_picker.online_required"));
             return;
@@ -52,6 +52,14 @@ abstract class ClientLogin {
             ci.setReturnValue(null);
         } catch (java.io.IOException | RuntimeException failure) {
             ci.setReturnValue(Component.literal("Provider sign-in failed. Sign in again in Wawel Auth."));
+        }
+    }
+
+    // Observe every exit. Vanilla returns null on success and a distinct component for each failure.
+    @Inject(method = {"authenticateServer", "m_104531_"}, at = @At("RETURN"), require = 1)
+    private void wawelauth$nativeResult(String hash, CallbackInfoReturnable<Component> ci) {
+        if (wawelauth$account != null && wawelauth$account.nativeSession()) {
+            wawelauth$joined = ci.getReturnValue() == null;
         }
     }
 

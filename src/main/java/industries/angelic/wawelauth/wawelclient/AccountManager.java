@@ -727,7 +727,7 @@ public class AccountManager {
             List<ClientAccount> accounts = accountDAO.listAll();
             // Seed status cache before validation so render code has data immediately
             for (ClientAccount account : accounts) {
-                statusCache.put(account.getId(), account.getStatus());
+                statusCache.putIfAbsent(account.getId(), account.getStatus());
             }
             ClientPlatform.debug("Validating " + accounts.size() + " accounts on startup");
             for (ClientAccount account : accounts) {
@@ -1151,6 +1151,11 @@ public class AccountManager {
             }
             ClientProvider provider = selectedProvider != null ? selectedProvider
                 : providerDAO.findByName(current.getProviderName());
+            // A profile reference is never a provider credential. Its active state belongs to this process.
+            if (current.launcherOnly()) {
+                current.setStatus(statusCache.getOrDefault(id, AccountStatus.UNVERIFIED));
+                return current;
+            }
             validateLocked(current, provider);
             updateAccount(current);
             return current;
@@ -1161,6 +1166,9 @@ public class AccountManager {
 
     private ClientAccount requireVerifiedAccount(long id, ClientProvider provider) throws IOException {
         ClientAccount current = validateOrRefresh(id, provider);
+        if (current.launcherOnly()) {
+            throw new IllegalArgumentException("Sign in through Manage Accounts to use provider tools.");
+        }
         if (current.getStatus() == AccountStatus.EXPIRED) {
             throw new IllegalArgumentException("Account token expired. Please re-authenticate first.");
         }

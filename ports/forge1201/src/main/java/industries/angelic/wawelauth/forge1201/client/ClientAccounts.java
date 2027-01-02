@@ -42,7 +42,7 @@ public final class ClientAccounts {
     }
 
     private static volatile AccountStore store;
-    private static AccountSelection defaultProfile;
+    private static volatile AccountSelection defaultProfile;
 
     static void follow(AccountSelection profile) {
         defaultProfile = profile;
@@ -95,7 +95,12 @@ public final class ClientAccounts {
         var binding = ((ServerBinding.Entry) server).wawelauth$getBinding();
         if (binding == null) return AccountPicker.UNBOUND;
         if (binding.isLauncher(server.ip)) return AccountPicker.LAUNCHER;
-        return binding.resolve(store, server) == null ? AccountPicker.UNBOUND : binding.id();
+        var choice = binding.resolve(store, server);
+        return choice != null && available(choice) ? binding.id() : AccountPicker.UNBOUND;
+    }
+
+    static boolean available(AccountSelection choice) {
+        return !choice.launcherOnly || matchesLauncher(choice, defaultProfile, Minecraft.getInstance().getUser());
     }
 
     static AccountSelection selected(ServerData server) {
@@ -121,20 +126,33 @@ public final class ClientAccounts {
         return true;
     }
 
-    public static ClientAccount attach(AccountConnection connection, ServerData server) {
+    public static ClientAccount attach(AccountConnection connection, ServerData server, User launcher) {
         var choice = selected(server);
         if (server != null && choice == null) {
             var binding = ((ServerBinding.Entry) server).wawelauth$getBinding();
             if (binding != null && !binding.isLauncher(server.ip)) throw new IllegalStateException("Account no longer available");
         }
-        var account = choice == null ? null : new ClientAccount(choice);
-        connection.wawelauth$bind(account);
+        boolean nativeSession = choice != null && choice.launcherOnly;
+        if (nativeSession && !matchesLauncher(choice, defaultProfile, launcher)) {
+            throw new IllegalStateException("Launcher profile no longer available");
+        }
+        var account = choice == null ? null : new ClientAccount(choice, launcher, nativeSession);
+        // A matching import leaves login and the playing user with Minecraft.
+        connection.wawelauth$bind(nativeSession ? null : account);
         return account;
     }
 
     public static AccountConnection playing(Minecraft minecraft) {
         var listener = minecraft.getConnection();
         return listener == null ? null : (AccountConnection) listener.getConnection();
+    }
+
+    static boolean matchesLauncher(AccountSelection choice, AccountSelection imported, User launcher) {
+        return imported != null && launcher != null && launcher.getType() != User.Type.LEGACY
+            && choice.id == imported.id && choice.profile.equals(imported.profile)
+            && choice.profile.equals(launcher.getProfileId()) && choice.name.equals(launcher.getName())
+            && choice.providerName().equals(imported.providerName()) && choice.auth().equals(imported.auth())
+            && choice.issuer().equals(imported.issuer());
     }
 
     static AccountLogins logins(TrustedProvider provider) {

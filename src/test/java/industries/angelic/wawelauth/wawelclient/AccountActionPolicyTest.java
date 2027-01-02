@@ -11,7 +11,8 @@ import com.google.gson.JsonParser;
 
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
-import industries.angelic.wawelauth.wawelcore.config.ClientConfig;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
+import industries.angelic.wawelauth.wawelcore.config.ClientRestrictions;
 import industries.angelic.wawelauth.wawelcore.config.RegistrationPolicy;
 import industries.angelic.wawelauth.wawelcore.config.ServerConfig;
 import industries.angelic.wawelauth.wawelcore.data.AccountActions;
@@ -121,11 +122,10 @@ public class AccountActionPolicyTest {
     @Test
     public void textureRestrictionsAreIndependentAndLocalFilesAreExempt() {
         ClientProvider provider = provider();
-        String[] skin = ClientConfig.disableSkinUpload;
-        String[] reset = ClientConfig.disableTextureReset;
+        ClientRestrictions previous = ClientPlatform.restrictions();
+        String[] blocked = { "example.org" };
         try {
-            ClientConfig.disableSkinUpload = new String[] { "example.org" };
-            ClientConfig.invalidatePatternCache();
+            ClientPlatform.configure(() -> new ClientRestrictions(blocked, null, null, null));
             Assert.assertSame(TextureUploadSupport.NONE, AccountActionPolicy.uploads(provider, null));
             Assert.assertSame(
                 TextureUploadSupport.CAPE_ONLY,
@@ -133,8 +133,7 @@ public class AccountActionPolicyTest {
             Assert.assertSame(
                 TextureUploadSupport.SKIN_ONLY,
                 AccountActionPolicy.resets(provider, TextureUploadSupport.SKIN_ONLY));
-            ClientConfig.disableTextureReset = new String[] { "example.org" };
-            ClientConfig.invalidatePatternCache();
+            ClientPlatform.configure(() -> new ClientRestrictions(blocked, null, blocked, null));
             Assert
                 .assertSame(TextureUploadSupport.NONE, AccountActionPolicy.resets(provider, TextureUploadSupport.ALL));
             Assert.assertSame(
@@ -145,9 +144,7 @@ public class AccountActionPolicyTest {
                 .assertSame(TextureUploadSupport.ALL, AccountActionPolicy.uploads(provider, TextureUploadSupport.ALL));
             Assert.assertSame(TextureUploadSupport.ALL, AccountActionPolicy.resets(provider, TextureUploadSupport.ALL));
         } finally {
-            ClientConfig.disableSkinUpload = skin;
-            ClientConfig.disableTextureReset = reset;
-            ClientConfig.invalidatePatternCache();
+            ClientPlatform.configure(() -> previous);
         }
     }
 

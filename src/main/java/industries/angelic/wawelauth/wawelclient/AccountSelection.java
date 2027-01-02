@@ -20,8 +20,14 @@ public final class AccountSelection {
     public final UUID profile;
     public final String name;
     private final TrustedProvider provider;
+    public final boolean launcherOnly;
 
     public AccountSelection(long id, UUID profile, String name, TrustedProvider provider) {
+        this(id, profile, name, provider, false);
+    }
+
+    private AccountSelection(long id, UUID profile, String name, TrustedProvider provider, boolean launcherOnly) {
+        this.launcherOnly = launcherOnly;
         this.id = id;
         this.profile = profile;
         this.name = name;
@@ -33,6 +39,7 @@ public final class AccountSelection {
         profile = offline.getProfileUuid();
         name = offline.getProfileName();
         provider = null;
+        launcherOnly = false;
     }
 
     public boolean offline() {
@@ -64,7 +71,12 @@ public final class AccountSelection {
         TrustedProvider provider = TrustedProvider
             .from(store.registry.applyRuntimeOverrides(store.registry.getProvider(row.getProviderName())));
         return provider == null ? null
-            : new AccountSelection(row.getId(), row.getProfileUuid(), row.getProfileName(), provider);
+            : new AccountSelection(
+                row.getId(),
+                row.getProfileUuid(),
+                row.getProfileName(),
+                provider,
+                row.launcherOnly());
     }
 
     public static AccountSelection resolve(AccountStore store, long id) {

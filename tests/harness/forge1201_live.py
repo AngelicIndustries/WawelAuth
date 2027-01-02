@@ -119,6 +119,33 @@ def launch_stamp(game):
         return None
 
 
+class ImportRestart:
+    """Check a saved Microsoft row in a fresh test instance, before and after a game restart."""
+    def __init__(self):
+        self.first = None
+        self.start = 0
+
+    def check(self, log, owners, client, stamp, saved):
+        if not stamp or b"wawelAccountId" not in saved or b"wawelLauncher" in saved:
+            return False
+        if self.first and stamp == self.first[0]:
+            self.start = len(log)
+            return False
+        message = "wa-after" if self.first else "wa-before"
+        match = re.search(r"\]: <([A-Za-z0-9_]{1,16})> " + message + "$", log[self.start:], re.MULTILINE)
+        if not match or f"[CHAT] <{match[1]}> {message}" not in client:
+            return False
+        identity = next((p["id"] for p in owners if p["name"] == match[1] and p["issuer"] == MICROSOFT), None)
+        if not identity or identity.encode() not in saved:
+            return False
+        if not self.first:
+            self.first = (stamp, identity)
+            self.start = len(log)
+            print("Verified signed Microsoft chat and saved account. Restart and join directly.", flush=True)
+            return False
+        return identity == self.first[1] and "wa-before" not in client
+
+
 class RestartCheck:
     def __init__(self):
         self.launch = None
@@ -200,6 +227,7 @@ def main():
     parser.add_argument("--game", type=Path, required=True, help="fresh .minecraft directory unless reusing a test instance")
     parser.add_argument("--reuse-port", type=int, help="reuse the existing test instance and saved loopback port")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--import-restart", action="store_true", help="verify a saved Microsoft account and signed chat across restart")
     mode.add_argument("--assigned", help="reserve this launcher name in the disposable world before login")
     mode.add_argument("--restart", action="store_true", help="verify both browser profiles before and after a restart")
     mode.add_argument("--oauth", action="store_true", help="test Ely.by and LittleSkin with manual browser approval")
@@ -214,6 +242,9 @@ def main():
         return browser_joins(args)
     with fixture(LoginFixture) as (root, issuer):
         providers, servers = local_providers(issuer)
+        imported = ImportRestart() if args.import_restart else None
+        if imported:
+            servers.clear()
         servers.append({"name": "Microsoft", "sessionServerUrl": MICROSOFT})
         # The client reaches the test server on loopback and Microsoft via its public address.
         # Use vanilla's default for this fresh local world. The protocol replay tests IP forwarding.
@@ -231,6 +262,15 @@ def main():
             while time.monotonic() < deadline:
                 require(server.poll() is None, "server stopped early")
                 text = read(log)
+                if imported:
+                    saved = args.game / "servers.dat"
+                    if owners.is_file() and saved.is_file() and imported.check(
+                            text, json.loads(owners.read_text()), read(args.game / "logs/latest.log"),
+                            launch_stamp(args.game), saved.read_bytes()):
+                        print("PASS: saved Microsoft profile and signed chat across restart", flush=True)
+                        return
+                    time.sleep(1)
+                    continue
                 if "wa-after" in text and verify(text, json.loads(owners.read_text()),
                                                   read(args.game / "logs/latest.log"), args.assigned):
                     print("PASS: signed launcher chat before and after provider switching", flush=True)

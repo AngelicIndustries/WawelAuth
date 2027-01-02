@@ -9,8 +9,16 @@ import net.minecraft.client.User;
 public final class ClientAccount {
     final AccountSelection selection;
     private final User identity;
+    private final boolean nativeChat;
+    private final boolean nativeSession;
 
-    ClientAccount(AccountSelection selection) {
+    ClientAccount(AccountSelection selection, User launcher) {
+        this(selection, launcher, false);
+    }
+
+    ClientAccount(AccountSelection selection, User launcher, boolean nativeSession) {
+        this.nativeSession = nativeSession;
+        nativeChat = ChatPolicy.nativeProfile(selection, launcher);
         this.selection = selection;
         identity = new User(selection.name, selection.profile.toString(), "", Optional.empty(),
             Optional.empty(), selection.offline() ? User.Type.LEGACY : User.Type.MOJANG);
@@ -18,6 +26,14 @@ public final class ClientAccount {
 
     public User identity() {
         return identity;
+    }
+
+    public boolean nativeSession() {
+        return nativeSession;
+    }
+
+    public boolean nativeChat() {
+        return nativeChat;
     }
 
     public boolean offline() {

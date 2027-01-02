@@ -17,6 +17,8 @@ The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-so
 
 Define each dialog once in the [shared GUI sources](manager-sources.txt). The account picker, LAN Access and Manage LAN use `PopupView` for layout, drawing and actions. Each target supplies the available game modes, how permission changes apply, and any extra dialogs. Keep native input, font rendering, loader events, mixin targets and Minecraft types in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
+The [shared test list](test-sources.txt) is relative to the root WA test package. Modern `check` flags a shared class whose matching `ClassNameTest.java` was left out. Add integration suites with other names explicitly.
+
 ## Forge 1.20.1 server prototype
 
 Use a fresh dedicated server with `online-mode=true`. With no provider config or managed world, login follows Minecraft's normal path. To accept external accounts, create `config/wawelauth/fallback-servers.json` before starting the server.
@@ -63,7 +65,9 @@ The first admitted player keeps the name. Another player with that name gets `_2
 
 Install the same remapped jar on the client. In **Multiplayer**, hover over the castle to see the accepted providers. Hold Shift for details. Click the castle to change the server account. Shift-click the castle to review Local Auth, or Shift-click the face to clear the saved account. Select a row to save the choice and return to Multiplayer. To add an account, open **Manage Accounts**, sign in and return to the picker. Click the icon beside an account or press Shift+Enter to manage it.
 
-Both versions show Launcher and all saved accounts, including offline profiles. Choose an offline profile only on a server that uses vanilla offline identities. WA checks the returned name and UUID and refuses an online sign-in request for that choice.
+The server picker shows saved WA accounts only. **Import** on the title screen adds the launcher profile. **Not now** leaves the store unchanged. On 1.20.1 the import saves a reference to the profile. Minecraft handles authentication and chat signing when launched with that profile. To use the account with a different launcher profile or to manage provider credentials, sign in through **Manage Accounts**. An existing WA sign-in stays intact.
+
+Choose an offline profile only on a server that uses vanilla offline identities. WA checks the returned name and UUID and refuses an online sign-in request for that choice.
 
 For AuthMe or LimboAuth, join with your usual Minecraft identity. **Plugin login forms** in the picker defaults to **Automatic**. A recognized server prompt opens the form. Pause to reopen it or use the plugin controls. The server can log commands, so use a unique password. WA saves the preference per server and sends commands only on confirmation.
 
@@ -73,7 +77,7 @@ Both clients use the same OS-wide `wawelauth/accounts.db` by default. Keep this 
 
 Open **Config** in the account manager menu or under **Mods → Wawel Auth**. Debug logging and provider rules apply on Save. Switching the shared account folder takes effect on restart and leaves existing accounts in place. Provider rules accept one case-insensitive regular expression per line, matched against provider names and API URLs.
 
-On the first join, choose an account or sign in. WA remembers your choice in that instance’s `servers.dat` and connects immediately. **Launcher** uses the current launcher session on each join. When a saved account matches its provider and UUID, the two share a row. The edit icon still opens the saved account. Cancel leaves the entry unchanged. Clearing a binding or losing access to a saved identity brings the picker back on the next join. Opening the picker from the castle lets you change the choice without connecting.
+On the first join, choose a saved account. WA remembers it in the instance’s `servers.dat` and connects immediately. Cancel leaves the entry unchanged. Clearing a binding or losing access to a saved identity brings the picker back on the next join. Opening the picker from the castle lets you change the choice without connecting. Older explicit launcher bindings still work.
 
 In **Select World**, click the face at the right of a world to choose a saved account. **Create World** has the same control at the top right. Choose **Launcher** or Shift-click the face to clear the choice. The world keeps the provider, UUID and name in `wawelauth/world.json`. Inventories follow the player UUID. If the account is missing, the world opens with the launcher and keeps the saved choice.
 
@@ -94,7 +98,7 @@ Two configured API roots use browser sign-in. Set the server's `sessionServerUrl
 
 Choose **Open browser**, check the code and approve on the provider site. For LittleSkin, select the character there. Cancel closes the form and discards late results. A rejected session on join gets one validation or renewal attempt through WA. Sign in again if the provider declines.
 
-An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. The Microsoft button in the manager uses WA’s browser flow. Select **Launcher** for the launcher’s signed chat session. The dedicated server still needs a separate provider for hosted accounts. Existing world migration and chat signing for external accounts remain open.
+An assigned name applies only while connected to that server. The picker keeps the provider's name and the launcher stays intact. External accounts cannot use the launcher's chat key. The Microsoft button in the manager uses WA’s browser flow. Select the matching imported Microsoft profile for signed chat. The dedicated server still needs a separate provider for hosted accounts. Existing world migration and chat signing for external accounts remain open.
 
 ### Hosted accounts
 
@@ -104,7 +108,7 @@ For a WA provider that supports two-step verification over HTTPS, open **Credent
 
 ### Launcher environment
 
-On 1.20.1, **Launcher** keeps Minecraft’s authlib environment. For custom endpoints set all four JVM properties together, using the URLs supplied by your provider.
+On 1.20.1, imported launcher profiles keep Minecraft’s authlib environment. For custom endpoints set all four JVM properties together, using the URLs supplied by your provider.
 
 ```text
 -Dminecraft.api.auth.host=<URL>
@@ -129,7 +133,7 @@ The port supports 64×32 and 64×64 PNG skins and their integer multiples up to 
 
 ### Secure chat and No Chat Reports
 
-The picker warns when the server requests secure chat and the selected external account lacks a chat key. Hover the message for details. Switching to the launcher clears the account warning.
+The picker warns when the server requests secure chat and the selected external account lacks a chat key. Hover the message for details. Choosing the active Microsoft profile clears the account warning.
 
 [No Chat Reports](https://modrinth.com/mod/no-chat-reports) is optional. When a server advertises `preventsChatReports`, the picker shows that announcement. If the server also advertises `enforcesSecureChat`, the tooltip explains the possible restriction. These are pre-join hints. WA makes no guarantee about delivery or reporting. It uses the multiplayer screen's normal join path and leaves chat prompts, settings and signing to Minecraft and installed mods.
 
@@ -196,13 +200,15 @@ Pass `--dedicated-account` for the full Local Auth replay. It uses the manager t
 
 Pass `--local-auth` to check picker trust, cancellation, invite registration, binding and policy refresh against a simulated status service and a real HTTPS fixture. Pass `--hosted` to exercise registration, two-step setup, recovery sign-in, disabling two-step verification, password change and confirmed deletion. Both modes need `keytool` on PATH. Only the test client trusts the temporary HTTPS fixture.
 
-Pass `--api-hosts` to launch with four custom authlib URLs, join through Launcher, sign in with a different WA provider and switch back. The replay checks both identities and their textures. It verifies that switching back leaves the launcher profile unsaved, then explicitly saves that profile and checks that the picker still shows it once.
+Pass `--api-hosts` to launch with four custom authlib URLs, use an older explicit launcher binding, join as a different WA account and switch back. The replay checks both identities and their textures. It then saves the launcher profile explicitly and checks that it appears once.
+
+Pass `--import-profile` to import a synthetic profile on the title screen, join, restart, and rejoin directly. A third launch without that identity checks the warning and preserves the saved binding.
 
 Pass `--proxies` separately to test the two proxy editors, a game join and a refused connection with a loopback fixture.
 
 Pass `--manager` to exercise the manager in a disposable instance. This checks both ways in from multiplayer, the signed skin and cape, cape visibility, offline account removal and cancellation, and the full custom provider lifecycle. Browsing must preserve the server selection without joining.
 
-Pass `--accounts` for a separate three-launch replay. It checks direct rejoin after expiry, selecting Launcher explicitly and choosing the existing account in a second game directory. Both directories share a disposable OS data directory.
+Pass `--accounts` for a separate three-launch replay. It checks direct rejoin after expiry, renewal and choosing the existing account in a second game directory. Both directories share a disposable OS data directory.
 
 Pass `--collisions` to launch two clients on separate private displays. Both providers issue `WaAlpha` with distinct UUIDs. The replay checks each player’s view of the other’s skin, cape, tab face and chat name, then reconnects `WaAlpha_2` alone. This mode uses optional secure profiles so both synthetic accounts can send chat.
 
@@ -236,9 +242,13 @@ Use `--restart` to check both identities across launches. Pick each account, joi
 
 Use the dedicated server command above with `tests/harness/forge1201_live.py` and add `--game` pointing to a **new, nonexistent** game directory in a Forge 47.4.29 instance. Start the game from the launcher once the server prints its address. The fixture exposes only loopback listeners and also contacts Microsoft's session server for launcher joins. It uses secure chat and vanilla's default IP forwarding setting.
 
-1. Join the saved server with a Microsoft launcher profile, choose **Launcher** if prompted and send `wa-before`.
+For a restart check, add `--import-restart`. Launch with Microsoft, choose **Import**, check the toast and join with the saved Microsoft profile. Send `wa-before`, quit Minecraft, relaunch with the same profile, join directly and send `wa-after`. The runner checks the saved profile, a new client log and both signed messages.
+
+For an account switch in one game process, omit `--import-restart`.
+
+1. Launch with Microsoft, choose **Import**, join with the saved Microsoft profile and send `wa-before`.
 2. Disconnect. Click the castle, open **Manage Accounts**, choose **Second** and click **Login**. The disposable test identity is `WaBeta` with the fixture password `synthetic`. Return to the picker, select **WaBeta**, join and check for an orange skin and blue cape.
-3. Disconnect, select **Launcher**, join again and send `wa-after`.
+3. Disconnect, select the saved Microsoft profile, join again and send `wa-after`.
 
 The fixture checks the two trusted chat broadcasts, intervening provider join and issuer ownership. It exits on success or after `--minutes` (default 30). It removes the world and its temporary provider settings. The launcher instance remains local.
 

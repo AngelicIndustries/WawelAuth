@@ -197,6 +197,11 @@ public class ClientAccount {
         return StringUtil.trimToNull(refreshToken) != null || StringUtil.trimToNull(clientToken) != null;
     }
 
+    /** A saved launcher profile without a stored session. Only the matching Minecraft process can use it. */
+    public boolean launcherOnly() {
+        return !BuiltinProviders.isOfflineProvider(providerName) && "".equals(accessToken) && !ownsSession();
+    }
+
     /** Removing a saved login may end a session issued to WA, never one borrowed from a launcher. */
     public boolean invalidateOnRemoval() {
         return !BuiltinProviders.isOfflineProvider(providerName) && ownsSession();

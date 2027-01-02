@@ -76,59 +76,31 @@ sourceSets.test.java {
     srcDir '../../src/test/java'
 
     def wa = 'industries/angelic/wawelauth'
-    include "$wa/wawelcore/util/ProfileNameLookupTest.java"
-    include "$wa/wawelserver/AdminWebService*Test.java"
-    include "$wa/wawelnet/ProtocolSwitchHandlerTest.java", "$wa/wawelnet/HttpsContextProviderTest.java"
-    for (def name : ['LocalAuthService', 'FactorService', 'YggdrasilMetadataTextureLimits', 'FallbackProxyServiceCache']) {
-        include "$wa/wawelserver/${name}Test.java"
-    }
-
-    include 'industries/angelic/wawelauth/forge1201/**'
-    include 'industries/angelic/wawelauth/wawelclient/oauth/DeviceAuthorizationTest.java'
-    include 'industries/angelic/wawelauth/client/gui/StandaloneManagerSelectionTest.java'
-    include 'industries/angelic/wawelauth/client/gui/ManagerPanelTest.java'
-    include 'industries/angelic/wawelauth/client/gui/AccountToastTest.java'
-    include 'industries/angelic/wawelauth/client/gui/ConfirmPopupTest.java'
-    include 'industries/angelic/wawelauth/client/gui/ServerDropPopupTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/LauncherImportProfileTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/LocalProviderReferencesTest.java'
-    include 'industries/angelic/wawelauth/client/gui/LanPopupTest.java'
-    include 'industries/angelic/wawelauth/client/gui/StandalonePickerLayoutTest.java'
-    include 'industries/angelic/wawelauth/client/gui/PickerPopupTest.java'
-    include 'industries/angelic/wawelauth/client/gui/FormPopupTest.java'
-    include 'industries/angelic/wawelauth/client/gui/ProviderPopupTest.java'
-    include 'industries/angelic/wawelauth/client/gui/RemoveAccountPopupTest.java'
-    include 'industries/angelic/wawelauth/client/gui/FakeFormHost.java'
-    include 'industries/angelic/wawelauth/client/gui/ProxyEditorTest.java'
-    include 'industries/angelic/wawelauth/client/gui/PluginLoginPopupTest.java'
-    include 'industries/angelic/wawelauth/client/gui/PluginToolsPopupTest.java'
-    include 'industries/angelic/wawelauth/client/gui/ProxyPopupTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/GameplayProxyTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/LocalProviderTrustTest.java'
-    include 'industries/angelic/wawelauth/client/gui/PreviewBackModeTest.java'
-    include 'industries/angelic/wawelauth/client/gui/TextureFileDialogsTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/ServerTooltipTest.java'
-    include 'industries/angelic/wawelauth/client/gui/TextureEditorTest.java'
-    include 'industries/angelic/wawelauth/client/render/animatedcape/AnimatedCapeDecodeTest.java'
-    include 'industries/angelic/wawelauth/client/auth/AccountFormTest.java'
-    include 'industries/angelic/wawelauth/client/auth/PasswordChangeTest.java'
-    include 'industries/angelic/wawelauth/client/auth/Plugin*Test.java'
-    include 'industries/angelic/wawelauth/client/auth/LimboAuth*Test.java'
-    include 'industries/angelic/wawelauth/client/picker/ServerLoginBindingTest.java'
-    include 'industries/angelic/wawelauth/client/picker/AccountPickerTest.java'
-    include 'industries/angelic/wawelauth/client/picker/PickerListTest.java'
-    include 'industries/angelic/wawelauth/client/gui/PluginSessionTest.java'
-    include 'industries/angelic/wawelauth/client/gui/AuthenticatorQrTest.java'
-    include 'industries/angelic/wawelauth/client/auth/ProviderFormTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/AccountStoreTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/WorldChoiceTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/ClientSettingsTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/AccountManagerTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/DefaultProviderSeedingTest.java'
-    include 'industries/angelic/wawelauth/wawelclient/storage/sqlite/ClientStorageTest.java'
-    include 'industries/angelic/wawelauth/wawelcore/session/SessionVerifierTest.java'
-    include 'industries/angelic/wawelauth/wawelcore/util/ProviderEndpointTest.java'
+    include "$wa/forge1201/**"
+    file('../test-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
 }
+
+// A port that compiles a shared class should also run its companion tests.
+def sharedMain = file('../../src/main/java').toPath()
+def sharedTests = file('../../src/test/java').toPath()
+def mainFiles = sourceSets.main.java
+def testFiles = sourceSets.test.java
+tasks.register('checkSharedTests') {
+    group = 'verification'
+    inputs.files(mainFiles, testFiles, fileTree(sharedTests) { include '**/*Test.java' })
+    doLast {
+        def included = testFiles.files
+        def missing = []
+        mainFiles.files.each { source ->
+            if (!source.toPath().startsWith(sharedMain)) return
+            def name = sharedMain.relativize(source.toPath()).toString().replaceFirst(/\.java$/, 'Test.java')
+            def test = sharedTests.resolve(name).toFile()
+            if (test.isFile() && !included.contains(test)) missing.add(name)
+        }
+        if (missing) throw new GradleException("Missing shared suites in ports/test-sources.txt: ${missing.sort()}")
+    }
+}
+tasks.check { dependsOn 'checkSharedTests' }
 
 tasks.processResources {
     def assets = file('../../src/main/resources/assets/wawelauth')

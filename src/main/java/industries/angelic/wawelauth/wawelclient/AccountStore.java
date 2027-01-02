@@ -4,7 +4,6 @@ import java.io.File;
 import java.util.function.Consumer;
 
 import industries.angelic.wawelauth.wawelclient.http.YggdrasilHttpClient;
-import industries.angelic.wawelauth.wawelclient.storage.ClientAccountDAO;
 import industries.angelic.wawelauth.wawelclient.storage.ClientProviderDAO;
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.ClientDatabase;
 import industries.angelic.wawelauth.wawelclient.storage.sqlite.SqliteClientAccountDAO;
@@ -16,7 +15,7 @@ public final class AccountStore implements AutoCloseable {
 
     public final File dataDir;
     final ClientDatabase database;
-    final ClientAccountDAO accounts;
+    final SqliteClientAccountDAO accounts;
     final ClientProviderDAO providers;
     public final YggdrasilHttpClient http;
     public final ProviderRegistry registry;

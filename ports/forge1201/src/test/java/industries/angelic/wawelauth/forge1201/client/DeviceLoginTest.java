@@ -82,7 +82,7 @@ public class DeviceLoginTest {
     @Test
     public void signedInIdentityHasNoLauncherTokenAndKeepsItsIssuer() {
         var id = UUID.randomUUID();
-        var account = new ClientAccount(new AccountSelection(1, id, "Player", provider));
+        var account = new ClientAccount(new AccountSelection(1, id, "Player", provider), null);
         assertEquals("https://account.ely.by/api/authlib-injector/sessionserver", account.issuer());
         assertEquals(id, account.identity().getProfileId());
         assertEquals("", account.identity().getAccessToken());

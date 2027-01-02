@@ -36,6 +36,7 @@ public final class PickerScreen extends AccountPickerScreen {
     private boolean started, localShortcut;
     private int queryId;
     private String storageError;
+    private String inactiveProfile;
     private AccountPicker picker;
 
     PickerScreen(Screen parent, ServerData server, Runnable resume) {
@@ -98,7 +99,7 @@ public final class PickerScreen extends AccountPickerScreen {
                 leavingPicker();
                 minecraft.setScreen(new ManagerScreen(this, selected));
             }, row -> choose(row, false), this::manage);
-        updateFooter(popup, selected != null);
+        updateFooter(popup, selected != null && !ChatPolicy.nativeProfile(selected, minecraft.getUser()));
         if (!server.isLan() && parent instanceof JoinMultiplayerScreen) {
             popup.dialog("wawelauth.gui.server_picker.server_proxy", this::proxy);
             popup.assistance(() -> "wawelauth.gui.server_login." + PluginControls.mode(server).id, this::cyclePlugin);
@@ -117,6 +118,7 @@ public final class PickerScreen extends AccountPickerScreen {
         started = false;
         queryId++;
         storageError = null;
+        inactiveProfile = null;
         bound = null;
     }
 
@@ -159,6 +161,11 @@ public final class PickerScreen extends AccountPickerScreen {
             popup.status(storageError != null ? storageError : "Cannot open WA account store.", DANGER, null);
             return;
         }
+        if (inactiveProfile != null) {
+            String key = "wawelauth.gui.server_picker.launcher_required";
+            popup.status(get(key), DANGER, get(key + ".detail", inactiveProfile));
+            return;
+        }
         if (ClientAccounts.missing(server)) {
             popup.status("Saved account unavailable. Choose again.", WARNING, null);
             return;
@@ -191,9 +198,16 @@ public final class PickerScreen extends AccountPickerScreen {
             reloadChanged();
             return;
         }
+        if (!ClientAccounts.available(account)) {
+            storageError = null;
+            inactiveProfile = account.name;
+            refreshPicker();
+            return;
+        }
         ((ServerBinding.Entry) server).wawelauth$setBinding(ServerBinding.of(server, account));
         if (!server.isLan() && parent instanceof JoinMultiplayerScreen screen) screen.getServers().save();
         storageError = null;
+        inactiveProfile = null;
         if (target == AccountPicker.Target.JOIN) {
             var live = AccountSelection.row(store.manager.getAccount(row.id), null);
             picker.resumeJoin(live, ClientAccounts.bindingId(server), this::reloadChanged, join);

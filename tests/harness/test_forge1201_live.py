@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from forge1201_live import MICROSOFT, RestartCheck, launch_stamp, seed_owner, stage, verified_providers, verify
+from forge1201_live import MICROSOFT, ImportRestart, RestartCheck, launch_stamp, seed_owner, stage, verified_providers, verify
 
 
 class LauncherChatTest(unittest.TestCase):
@@ -17,6 +17,22 @@ class LauncherChatTest(unittest.TestCase):
     @staticmethod
     def log(events):
         return "".join("[Server thread/INFO] [minecraft/MinecraftServer]: " + event + "\n" for event in events)
+
+    def test_import_requires_two_launches_and_the_same_bound_microsoft_profile(self):
+        owners = [dict(self.owners[0], id="test-profile")]
+        before = self.log([self.events[0]])
+        after = before + self.log([self.events[-1]])
+        saved = b"wawelAccountId test-profile"
+        replay = ImportRestart()
+        self.assertFalse(replay.check(before, owners, self.client, 1, saved))
+        self.assertFalse(replay.check(after, owners, self.client, 1, saved))
+        self.assertFalse(replay.check(after, owners, self.client, 2, saved))
+        after += self.log([self.events[-1]])
+        client = "[CHAT] <Launch> wa-after"
+        self.assertFalse(replay.check(after, owners, client, 2, saved + b"wawelLauncher"))
+        self.assertFalse(replay.check(after, owners, client, 2, b"wawelAccountId other"))
+        self.assertFalse(replay.check(after, [dict(owners[0], issuer="other")], client, 2, saved))
+        self.assertTrue(replay.check(after, owners, client, 2, saved))
 
     def test_same_launcher_must_return(self):
         self.assertTrue(verify(self.log(self.events), self.owners, self.client))

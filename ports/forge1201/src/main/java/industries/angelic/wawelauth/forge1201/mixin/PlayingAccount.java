@@ -30,11 +30,13 @@ abstract class PlayingAccount {
 
     @Inject(method = {"getProfileKeyPairManager", "m_231465_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$keys(CallbackInfoReturnable<ProfileKeyPairManager> ci) {
-        // A WA selection never uses the launcher's keys. A server rename alone keeps them.
+        // Leave vanilla in charge for the same Microsoft profile, including server-assigned names.
         var mc = (Minecraft) (Object) this;
         var connection = ClientAccounts.playing(mc);
-        if (connection != null && (connection.wawelauth$account() != null
-            || connection.wawelauth$user() != null && mc.getSingleplayerServer() != null)) {
+        if (connection == null) return;
+        var account = connection.wawelauth$account();
+        if ((account != null && !account.nativeChat())
+            || (connection.wawelauth$user() != null && mc.getSingleplayerServer() != null)) {
             ci.setReturnValue(ProfileKeyPairManager.EMPTY_KEY_MANAGER);
         }
     }

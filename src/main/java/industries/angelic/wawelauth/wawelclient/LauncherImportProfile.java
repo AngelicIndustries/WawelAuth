@@ -8,6 +8,7 @@ import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.storage.ClientAccountDAO;
+import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 
 /** A public profile is an offer to the player, never proof of account ownership. */
 public class LauncherImportProfile {
@@ -52,12 +53,40 @@ public class LauncherImportProfile {
         return TrustedProvider.from(store.registry.applyRuntimeOverrides(provider));
     }
 
-    /** A completed sign-in may be for another browser profile, or its target may have changed. */
-    public AccountSelection selection(AccountStore store, TrustedProvider offered, long id) {
+    private boolean stillOffered(AccountStore store, TrustedProvider offered) {
         TrustedProvider current = destination(store);
-        if (offered == null || !providerName.equals(offered.name())
-            || !offered.sameEndpoints(current)
-            || !Objects.equals(offered.localFingerprint(), current.localFingerprint())) return null;
+        return offered != null && providerName.equals(offered.name())
+            && offered.sameEndpoints(current)
+            && Objects.equals(offered.localFingerprint(), current.localFingerprint());
+    }
+
+    /** Persist the public profile only. Minecraft handles the join for its own live identity. */
+    public AccountSelection accept(AccountStore store, TrustedProvider offered) {
+        if (!stillOffered(store, offered) || !username.matches("[A-Za-z0-9_]{1,16}")) return null;
+        ClientAccount saved = existing(store);
+        if (saved == null) {
+            saved = new ClientAccount();
+            saved.setProviderName(providerName);
+            saved.setProfileUuid(profileUuid);
+            saved.setProfileName(username);
+            saved.setUserUuid(UuidUtil.toUnsigned(profileUuid));
+            saved.setAccessToken("");
+            saved.setCreatedAt(System.currentTimeMillis());
+            saved.setStatus(AccountStatus.UNVERIFIED);
+            saved.setId(store.accounts.create(saved));
+        }
+        long id = saved.getId();
+        if (saved.launcherOnly()) {
+            if (!username.equals(saved.getProfileName()) && !store.accounts.renameLauncherProfile(saved, username)) {
+                return null;
+            }
+            store.manager.cacheStatus(id, AccountStatus.VALID);
+        }
+        return selection(store, offered, id);
+    }
+
+    public AccountSelection selection(AccountStore store, TrustedProvider offered, long id) {
+        if (!stillOffered(store, offered)) return null;
         ClientAccount account = store.manager.getAccount(id);
         if (!matches(account) || account.getStatus() == AccountStatus.EXPIRED) return null;
         AccountSelection selection = AccountSelection.resolve(store, account);

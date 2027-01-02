@@ -166,6 +166,25 @@ public class SqliteClientAccountDAO implements ClientAccountDAO {
         writes.incrementAndGet();
     }
 
+    /** A second client may have signed in since the launcher read this row. */
+    public boolean renameLauncherProfile(ClientAccount saved, String name) {
+        int rows = db.executeUpdate(
+            "UPDATE accounts SET profile_name = ? WHERE id = ? AND provider_name = ? AND profile_uuid = ? "
+                + "AND access_token = '' AND COALESCE(refresh_token, '') = '' AND COALESCE(client_token, '') = ''",
+            ps -> {
+                ps.setString(1, name);
+                ps.setLong(2, saved.getId());
+                ps.setString(3, saved.getProviderName());
+                ps.setString(
+                    4,
+                    saved.getProfileUuid()
+                        .toString());
+            });
+        if (rows == 0) return false;
+        writes.incrementAndGet();
+        return true;
+    }
+
     @Override
     public void delete(long id) {
         db.executeUpdate("DELETE FROM accounts WHERE id = ?", ps -> ps.setLong(1, id));

@@ -61,9 +61,9 @@ public final class ForgeGallery extends GalleryFixture {
         Object profile = make(CLIENT + "LauncherImportProfile", DEMO, PROFILE, "WaDemo");
         int count = ((List<?>) call(accounts, "listAccounts")).size();
         call(subscriber, "inspect", menu, store, profile);
-        press(get(screen(), "popup"), 0);
-        check(screen().getClass().getSimpleName().equals("SignInScreen"), "expected WA sign-in");
-        display(menu);
+        press(get(screen(), "popup"), 1);
+        check(screen() == menu && ((List<?>) call(accounts, "listAccounts")).size() == count,
+            "Not now should dismiss without saving");
         call(subscriber, "inspect", menu, store, profile);
         press(get(screen(), "popup"), 2);
         check(screen() == menu, "dismiss did not return to title");
@@ -160,9 +160,17 @@ public final class ForgeGallery extends GalleryFixture {
             case "serverHint" -> show(menu, make(PORT + "ServerDropScreen", menu));
             case "serverConfirm" -> call(menu, "m_7400_", List.of(Path.of(
                 "wawelauth-server:/add?name=Demo server&address=127.0.0.1:25565")));
-            case "toast" -> call(Class.forName(GUI + "AccountToast"), "show",
-                (Supplier<String>) () -> "Imported account 'WaLocal'", (Supplier<String>) () -> "Wawel Auth",
-                PROFILE, "WaLocal", local, localId);
+            case "toast" -> {
+                Object store = call(Class.forName(PORT + "ClientAccounts"), "store");
+                Object profile = make(CLIENT + "LauncherImportProfile", "Mojang", PROFILE, "WaLocal");
+                int before = ((List<?>) call(accounts, "listAccounts")).size();
+                call(Class.forName(PORT + "LauncherImport"), "inspect", o, store, profile);
+                press(get(screen(), "popup"), 0);
+                check(screen() == o, "Import should return to its parent without a second sign-in");
+                call(Class.forName(PORT + "LauncherImport"), "inspect", o, store, profile);
+                check(screen() == o && ((List<?>) call(accounts, "listAccounts")).size() == before + 1,
+                    "import should save once and recognize the profile on the next launch");
+            }
             case "world" -> show(menu, make(PORT + "WorldPicker", menu, make(CLIENT + "WorldChoice", world), "Demo world"));
             case "lan" -> show(menu, make(PORT + "LanAccessScreen", menu, world));
             case "manageLan" -> manageLan();

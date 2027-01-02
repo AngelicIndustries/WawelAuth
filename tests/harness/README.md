@@ -36,8 +36,8 @@ dialogs also check the dimmed heading behind the popup. Inspect text,
 previews, tooltips and full screens visually. Every scene requires both
 ports. Several legacy settings pages share a modern counterpart. The probes
 also check empty and populated server pickers for extra launcher rows. The
-modern probe opens the import flow with a synthetic profile and checks that
-dismissal writes no account. No live login or account deletion is required.
+modern probe checks that dismissal writes no account and that accepting
+a synthetic profile produces the toast without a second sign-in. No live login or account deletion is required.
 
 ## Historical ModularUI comparison
 

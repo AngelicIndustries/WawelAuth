@@ -162,6 +162,7 @@ def launch_args(args, game):
     username, uuid, token = "WAStartup", "91fb3cbeeb1c4c1aa061d2041439ab9f", "0"
     if getattr(args, "prepare_gallery", None):
         username = "Player"
+    importing = getattr(args, "import_profile", False) and args.api_hosts
     if args.api_hosts or getattr(args, "e4mc_control", False):
         if args.api_hosts or game.parents[1].name.endswith("-guest"):
             username, uuid, token = "WaBeta", BETA.hex, "fixture-second"
@@ -177,7 +178,7 @@ def launch_args(args, game):
             *options, "-cp", ":".join(classpath.values()), forge["mainClass"], *forge["arguments"]["game"],
             "--version", VERSION, "--gameDir", str(game), "--assetsDir", str(args.fjord / "assets"),
             "--assetIndex", "5", "--username", username, "--uuid", uuid,
-            "--accessToken", token, "--userType", "legacy", "--width", "960", "--height", "540"]
+            "--accessToken", token, "--userType", "mojang" if importing else "legacy", "--width", "960", "--height", "540"]
 
 
 def seed_providers(defaults, providers):
@@ -200,7 +201,7 @@ def client_config(game, args, port, providers):
                                       "maxFps:30\nenableVsync:false\nskipMultiplayerWarning:true\n"
                                       "onboardAccessibility:false\nlang:en_us\n")
 
-    (game / "servers.dat").write_bytes(server_list(port, old_launcher=getattr(args, "api_hosts", False)))
+    (game / "servers.dat").write_bytes(server_list(port, old_launcher=getattr(args, "api_hosts", False) and not getattr(args, "import_profile", False)))
 
 
 def server_list(port, *, old_launcher=False):
@@ -224,7 +225,7 @@ def client_files(instance, args, port, providers):
     # McHarness expects this relative directory. The launch command selects Java 17.
     game = instance / "run/client-java25"
     if game.exists():
-        require(args.accounts or args.settings, "unexpected existing game directory")
+        require(args.accounts or args.settings or getattr(args, "import_profile", False), "unexpected existing game directory")
         (game / "logs/latest.log").replace(game / "logs/previous.log")
     else:
         client_config(game, args, port, [] if args.accounts else providers)
@@ -288,6 +289,13 @@ class Window:
         self.log, self.server = log, server
         self.env, self.window = env, window
         self.prefix = label + "-" if args.collisions or args.lan else ""
+        if getattr(args, "import_profile", False) and not (game / "logs/previous.log").exists():
+            self.shot("import-offer")
+            self.popup(164)
+            self.click(276, 338)
+            time.sleep(.8)
+            self.check_color("270x24+680+6", "ffff00", "import toast title")
+            self.shot("import-toast")
         if not args.worlds and not (args.lan and label == "host"):
             self.click(480, 297)
             time.sleep(2)
@@ -1520,6 +1528,56 @@ def drive(ui, args, issuer):
     ui.quit()
 
 
+def imported_profile(root, args, issuer, port, providers, server, log):
+    for number in (1, 2):
+        with client(root, args, port, providers, "first", server, log) as ui:
+            game = ui.client_log.parents[1]
+            try:
+                if number == 1:
+                    ui.join_prompt(1)
+                    ui.shot("import-picker")
+                    ui.pick_row(0)
+                else:
+                    ui.click(480, 100)
+                    ui.join_selected()
+                ui.joined(0, "WaBeta", number, "second")
+                ui.tab(number, ["second"])
+                ui.disconnect("WaBeta", number)
+                saved = (game / "servers.dat").read_bytes()
+                require(b"wawelLauncher" not in saved and b"wawelAccountId" in saved and str(BETA).encode() in saved,
+                        "import must bind the saved profile")
+                require(issuer.signins == 0, "unexpected provider sign-in during import")
+                with closing(sqlite3.connect((game / "config/wawelauth/client/accounts.db").as_uri() + "?mode=ro",
+                                             uri=True)) as db:
+                    require(db.execute("SELECT profile_name FROM accounts").fetchall() == [("WaBeta",)],
+                            "import created duplicate profiles")
+            except Exception:
+                ui.shot("import-last")
+                raise
+            ui.quit()
+    # Same game directory with a different, offline launch. Keep the binding but refuse to use it.
+    offline = argparse.Namespace(**vars(args))
+    offline.api_hosts = False
+    with client(root, offline, port, providers, "first", server, log) as ui:
+        try:
+            ui.click(480, 100)
+            ui.join_selected()
+            ui.picker_ready(1, pending=True, bound=True)
+            ui.pick_row(0)
+            ui.check_color(f"460x18+240+{ui.status_y}", "ff5555", "missing launcher warning")
+            ui.shot("import-inactive")
+            ui.x("mousemove", "--window", ui.window, "430", str(ui.status_y + 5))
+            ui.shot("import-inactive-detail")
+            ui.x("key", "Escape")
+            require((game / "servers.dat").read_bytes() == saved, "inactive profile changed saved binding")
+            require(read(log).count(" joined the game") == 2 and not issuer.signins, "unexpected third login")
+        except Exception:
+            ui.shot("import-last")
+            raise
+        ui.quit()
+    print("Verified import, direct rejoin after restart and inactive launcher handling", flush=True)
+
+
 def launcher_hosts(ui, issuer):
     # Only the second saved entry has a pre-existing Launcher binding. Leave it intact for the return trip.
     for index, (route, count) in enumerate((("second", 1), ("first", 1), ("second", 2))):
@@ -1763,6 +1821,9 @@ def replay(root, issuer, args):
             require(secure is (args.chat == "required" or bool(args.ncr_server)),
                     f"unexpected secure chat announcement {secure!r}")
             print("Verified", args.chat, "secure chat flag", secure, "NCR server", bool(args.ncr_server), flush=True)
+        if args.import_profile:
+            imported_profile(root, args, issuer, port, providers, server, log)
+            return
         if args.accounts:
             shared_accounts(root, args, issuer, port, providers, server, log)
             return
@@ -1818,6 +1879,7 @@ def main():
     for side in ("client", "server"):
         parser.add_argument("--ncr-" + side, type=lambda value: Path(value).resolve(strict=True),
                             help="No Chat Reports Forge 1.20.1 jar for the isolated " + side)
+    parser.add_argument("--import-profile", action="store_true", help="import a synthetic launcher profile and rejoin after restart")
     parser.add_argument("--api-hosts", action="store_true", help="switch between a custom authlib environment and WA")
     parser.add_argument("--proxies", action="store_true", help="check provider and game proxy forms against loopback")
     parser.add_argument("--live-plugin", choices=("authme", "limboauth", "limboauth-veto"), help="real Paper or Velocity plugin runtime")
@@ -1841,6 +1903,8 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     args = arguments(parser)
+    if args.import_profile:
+        args.api_hosts = True
     if args.e4mc_control and not args.e4mc:
         parser.error("--e4mc-control needs --e4mc")
     if args.e4mc and not args.lan:
@@ -1899,7 +1963,7 @@ def main():
                 root, args, endpoint.port, providers, "first", endpoint.process, endpoint.log))
         else:
             replay(root, issuer, args)
-    modes = {"lan": "LAN guest access", "worlds": "singleplayer accounts", "dedicated_account": "native account management", "dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
+    modes = {"import_profile": "launcher profile import", "lan": "LAN guest access", "worlds": "singleplayer accounts", "dedicated_account": "native account management", "dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = args.live_plugin or next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
     print("PASS: Forge 1.20.1", mode, "and cleanup")
