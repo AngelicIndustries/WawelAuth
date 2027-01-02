@@ -1,7 +1,7 @@
 package industries.angelic.wawelauth.forge1201.mixin;
 
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
-import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.mc1201.ServerRuntime;
 import industries.angelic.wawelauth.forge1201.client.E4mcRelay;
 import industries.angelic.wawelauth.forge1201.client.LanControl;
 import industries.angelic.wawelauth.forge1201.client.WorldAccounts;
@@ -49,7 +49,7 @@ abstract class LanPublish implements LanControl.Publication, WorldAccounts.Owner
     private void wawelauth$result(CallbackInfoReturnable<Boolean> ci) {
         if (wawelauth$opening && !ci.getReturnValueZ()) {
             // Vanilla can fail to create the multicast socket after binding the TCP listener.
-            if (publishedPort < 0) WawelForge.closeDirectory();
+            if (publishedPort < 0) ServerRuntime.closeDirectory();
             else ((IntegratedServer) (Object) this).execute(this::wawelauth$stop);
         }
         wawelauth$opening = false;
@@ -82,7 +82,7 @@ abstract class LanPublish implements LanControl.Publication, WorldAccounts.Owner
         publishedGameType = null;
         publishedPort = -1;
         LanControl.setCheats(server, wawelauth$previousCheats);
-        WawelForge.closeDirectory();
+        ServerRuntime.closeDirectory();
         return true;
     }
 }

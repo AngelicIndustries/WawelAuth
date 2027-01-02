@@ -7,8 +7,8 @@ import java.util.List;
 
 import industries.angelic.wawelauth.client.gui.ManageLanPopup;
 import industries.angelic.wawelauth.client.gui.PopupView;
-import industries.angelic.wawelauth.forge1201.LoginDirectory;
-import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.mc1201.LoginDirectory;
+import industries.angelic.wawelauth.mc1201.ServerRuntime;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.server.IntegratedServer;
@@ -30,7 +30,7 @@ public final class ManageLanScreen extends SharedPopupScreen implements ManageLa
         super(KEY + "manage_title");
         this.parent = parent;
         this.server = server;
-        directory = WawelForge.directory();
+        directory = ServerRuntime.directory();
     }
 
     @SubscribeEvent
@@ -38,7 +38,7 @@ public final class ManageLanScreen extends SharedPopupScreen implements ManageLa
         if (!(event.getScreen() instanceof PauseScreen screen) || screen.children().isEmpty()) return;
         var mc = screen.getMinecraft();
         var server = mc.getSingleplayerServer();
-        if (server == null || !server.isPublished() || WawelForge.directory() == null) return;
+        if (server == null || !server.isPublished() || ServerRuntime.directory() == null) return;
         // Forge uses Open to LAN's old slot for Player Reporting once the world is public.
         event.addListener(Button.builder(Component.translatable(KEY + "manage"),
             b -> mc.setScreen(new ManageLanScreen(screen, server)))
@@ -52,7 +52,7 @@ public final class ManageLanScreen extends SharedPopupScreen implements ManageLa
     }
 
     @Override public boolean current() {
-        return WawelForge.directory() == directory && server.isPublished();
+        return ServerRuntime.directory() == directory && server.isPublished();
     }
 
     @Override public String port() { return Integer.toString(server.getPort()); }

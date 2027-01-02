@@ -8,7 +8,7 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
-import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.mc1201.ServerRuntime;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
 import industries.angelic.wawelauth.wawelclient.LauncherProvider;
 import industries.angelic.wawelauth.wawelclient.WorldAccountResolver.Pick;
@@ -97,7 +97,7 @@ public final class WorldAccounts {
             String session = owner == null || BuiltinProviders.isMojangProvider(owner.provider) ? null
                 : ClientAccounts.providers().stream().filter(p -> p.name().equals(owner.provider))
                     .map(p -> p.issuer()).findFirst().orElse(null);
-            WawelForge.openLan(server, session, LanProviders.toFallbacks(accepted), LanProviders.letsOthersIn(world));
+            ServerRuntime.openLan(server, session, LanProviders.toFallbacks(accepted), LanProviders.letsOthersIn(world));
             return true;
         } catch (IOException | RuntimeException e) {
             LogUtils.getLogger().error("Cannot prepare Wawel Auth LAN access", e);

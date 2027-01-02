@@ -6,7 +6,7 @@ import java.util.function.LongConsumer;
 
 import com.mojang.logging.LogUtils;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
-import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.mc1201.ServerRuntime;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountStore;
@@ -65,7 +65,7 @@ public final class ClientAccounts {
     public static boolean remoteNames() {
         var listener = Minecraft.getInstance().getConnection();
         return listener != null && !listener.getConnection().isMemoryConnection()
-            && WawelForge.assignedNames(listener.getConnection());
+            && ServerRuntime.assignedNames(listener.getConnection());
     }
 
     @SubscribeEvent

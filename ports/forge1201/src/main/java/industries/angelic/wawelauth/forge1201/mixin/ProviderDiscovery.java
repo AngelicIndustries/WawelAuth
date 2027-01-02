@@ -1,6 +1,6 @@
 package industries.angelic.wawelauth.forge1201.mixin;
 
-import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.mc1201.ServerRuntime;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.server.network.ServerHandshakePacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
@@ -23,7 +23,7 @@ abstract class ProviderDiscovery {
     @ModifyArg(method = {"handleIntention", "m_7322_"}, index = 2, require = 1, allow = 1,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/server/network/ServerStatusPacketListenerImpl;<init>(Lnet/minecraft/network/protocol/status/ServerStatus;Lnet/minecraft/network/Connection;Ljava/lang/String;)V"))
     private String wawelauth$status(String cached) {
-        var directory = WawelForge.directory();
+        var directory = ServerRuntime.directory();
         return wawelauth$marked && directory != null ? directory.status(cached) : cached;
     }
 }

@@ -3,8 +3,8 @@ package industries.angelic.wawelauth.forge1201.mixin;
 import java.time.Duration;
 import java.util.function.Consumer;
 
-import industries.angelic.wawelauth.forge1201.ServerProfile;
-import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.mc1201.ServerProfile;
+import industries.angelic.wawelauth.mc1201.ServerRuntime;
 import industries.angelic.wawelauth.forge1201.client.ClientAccount;
 import industries.angelic.wawelauth.forge1201.client.ClientAccounts;
 import industries.angelic.wawelauth.forge1201.client.WorldAccounts;
@@ -70,10 +70,10 @@ abstract class ClientLogin {
     // Velocity finishes client login before connecting to Forge. Negotiate on this channel only.
     @Inject(method = {"handleCustomQuery", "m_7254_"}, at = @At("HEAD"), cancellable = true, allow = 1)
     private void wawelauth$names(ClientboundCustomQueryPacket packet, CallbackInfo ci) {
-        if (!WawelForge.NAMES.equals(packet.getIdentifier())) return;
+        if (!ServerRuntime.NAMES.equals(packet.getIdentifier())) return;
         var data = packet.getData();
         boolean supported = data.readableBytes() == 1 && data.readByte() == 1;
-        wawelauth$connection.channel().attr(WawelForge.PROXY_NAMES).set(supported);
+        wawelauth$connection.channel().attr(ServerRuntime.PROXY_NAMES).set(supported);
         var reply = supported ? new FriendlyByteBuf(Unpooled.buffer(1)).writeVarInt(1) : null;
         wawelauth$connection.send(new ServerboundCustomQueryPacket(packet.getTransactionId(), reply));
         ci.cancel();
@@ -89,7 +89,7 @@ abstract class ClientLogin {
         boolean offline = wawelauth$account != null && wawelauth$account.offline();
         if ((wawelauth$account != null && !offline && !wawelauth$joined)
             || (offline && (renamed || ServerProfile.issuer(profile) != null))
-            || !ServerProfile.matches(profile, WawelForge.assignedNames(wawelauth$connection),
+            || !ServerProfile.matches(profile, ServerRuntime.assignedNames(wawelauth$connection),
                 user.getProfileId(), user.getName(), issuer)) {
             wawelauth$connection.disconnect(Component.literal("Server did not confirm the selected Wawel Auth account."));
             ci.cancel();

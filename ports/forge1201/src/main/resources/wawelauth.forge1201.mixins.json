@@ -3,8 +3,7 @@
   "minVersion": "0.8.5",
   "compatibilityLevel": "JAVA_17",
   "package": "industries.angelic.wawelauth.forge1201.mixin",
-  "mixins": ["ProviderVerification", "NameAdmission", "ProviderDiscovery", "QualifiedPlayerName", "QualifiedPlayerSuggestions"],
-  "server": ["GamePort", "ForwardedAddress", "SavedProfile", "CommandProfiles", "QualifiedPlayerTarget", "ScoreboardOwnership"],
+  "mixins": ["ProviderDiscovery"],
   "client": ["ServerAccount", "ServerEntry", "ServerDrop", "ServerRemoval", "JoinRoute", "ClientHello", "ClientLogin", "ChooseAccount", "PlayingAccount", "ProviderSkins", "SkinProcessor", "PlayerAppearance", "ProxyVanillaFilter",
     "WorldCreation", "WorldEntry", "WorldHostData", "LanPublish", "LanListener", "LanBeacon", "E4mcDomain", "E4mcStartup"],
   "injectors": { "defaultRequire": 1 }

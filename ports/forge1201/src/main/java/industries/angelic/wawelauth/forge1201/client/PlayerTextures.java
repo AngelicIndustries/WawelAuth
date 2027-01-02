@@ -21,8 +21,8 @@ import com.mojang.authlib.minecraft.MinecraftProfileTexture.Type;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import industries.angelic.wawelauth.wawelcore.image.GifUtil;
-import industries.angelic.wawelauth.forge1201.ServerProfile;
-import industries.angelic.wawelauth.forge1201.WawelForge;
+import industries.angelic.wawelauth.mc1201.ServerProfile;
+import industries.angelic.wawelauth.mc1201.ServerRuntime;
 import industries.angelic.wawelauth.client.render.animatedcape.CapeAnimation;
 import industries.angelic.wawelauth.wawelcore.image.ApngUtil;
 import net.minecraft.Util;
@@ -67,7 +67,7 @@ public final class PlayerTextures {
         if (player == null) return;
         var profile = player.getProfile();
         String issuer = ServerProfile.issuer(profile);
-        String original = ServerProfile.original(profile, WawelForge.assignedNames(source));
+        String original = ServerProfile.original(profile, ServerRuntime.assignedNames(source));
         if (issuer == null || original == null) return;
         pending.put(id, replacement);
         Util.ioPool().execute(() -> {
@@ -100,7 +100,7 @@ public final class PlayerTextures {
         if (issuer == null) return false;
         var properties = profile.getProperties().get("textures");
         if (properties.size() != 1) return true;
-        String original = ServerProfile.original(profile, WawelForge.assignedNames(connection.getConnection()));
+        String original = ServerProfile.original(profile, ServerRuntime.assignedNames(connection.getConnection()));
         if (original == null) return true;
         var property = properties.iterator().next();
         Util.ioPool().execute(() -> {

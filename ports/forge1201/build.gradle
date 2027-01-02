@@ -16,6 +16,7 @@ minecraft {
             workingDir.convention layout.projectDirectory.dir('run')
             args '--nogui'
             args '-mixin.config=wawelauth.forge1201.mixins.json'
+            args '-mixin.config=wawelauth.mc1201.mixins.json'
         }
     }
 }
@@ -27,138 +28,23 @@ repositories {
     mavenCentral()
 }
 
-configurations { embedded; hostLibraries }
-def versions = new Properties()
-file('../../gradle.properties').withInputStream { versions.load(it) }
 dependencies {
-    embedded('com.google.zxing:core:3.5.3') { transitive = false }
-    embedded("org.xerial:sqlite-jdbc:${versions.sqliteJdbcVersion}") { transitive = false }
-    implementation files(configurations.embedded)
     implementation minecraft.dependency('net.minecraftforge:forge:1.20.1-47.4.29')
-    testImplementation 'junit:junit:4.13.2'
-    // Minecraft supplies the rest of Netty. Keep the HTTP codec on its exact ABI.
-    hostLibraries('io.netty:netty-codec-http:4.1.82.Final') { transitive = false }
-    hostLibraries('com.eatthepath:java-otp:0.4.0') { transitive = false }
-    hostLibraries "org.bouncycastle:bcpkix-jdk15to18:${versions.bouncyCastleVersion}"
-    implementation files(configurations.hostLibraries)
 }
 
-// Keep all platform types out of the shared session and name-allocation code.
-sourceSets.main.java {
-    srcDir '../../src/main/java'
-    include 'industries/angelic/wawelauth/forge1201/**'
-    def wa = 'industries/angelic/wawelauth'
-    include "$wa/client/auth/**", "$wa/client/picker/ManualServerLogin.java"
-    include "$wa/wawelclient/GameplayProxyChannel.java"
-    file('../manager-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
-    file('../account-sources.txt').eachLine { pattern -> include "$wa/wawelclient/$pattern" }
-    file('../host-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
-    include "$wa/wawelnet/BinaryResponse.java", "$wa/wawelnet/HttpsCertificate.java", "$wa/wawelnet/CertificateExpiry.java"
-    include "$wa/wawelserver/TextureFileStore.java", "$wa/wawelserver/ForwardedProfile.java"
-    def core = 'industries/angelic/wawelauth/wawelcore'
-    include "$core/admission/**"
-    include "$core/data/**", "$core/storage/*DAO.java", "$core/storage/memory/**", "$core/storage/sqlite/**"
-
-    for (def name : [
-        'WawelCore', 'crypto/PropertyVerifier', 'util/AddressDiagnostics',
-        'config/JsonConfigIO', 'config/ClientRestrictions', 'config/LocalConfig', 'config/ServerConfig',
-        'crypto/KeyManager', 'crypto/PropertySigner', 'crypto/PasswordHasher', 'util/OwnerOnlyFileIO',
-        'util/NetworkAddress', 'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
-        'identity/ServerNames', 'identity/PlayerReview', 'identity/ScoreboardOwners',
-        'ping/AccountActionMetadata', 'ping/ProviderAdvertisement', 'ping/ProviderStatus', 'ping/WawelPingPayload',
-        'session/ProfileHints', 'session/SessionProfile', 'session/SessionVerifier',
-        'util/Base64Decoding', 'util/HexUtil', 'util/JsonUtil', 'util/ProviderEndpoint', 'util/StringUtil'
-    ]) {
-        include "${core}/${name}.java"
-    }
-}
-
-sourceSets.test.java {
-    srcDir '../../src/test/java'
-
-    def wa = 'industries/angelic/wawelauth'
-    include "$wa/forge1201/**"
-    file('../test-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
-}
-
-// A port that compiles a shared class should also run its companion tests.
-def sharedMain = file('../../src/main/java').toPath()
-def sharedTests = file('../../src/test/java').toPath()
-def mainFiles = sourceSets.main.java
-def testFiles = sourceSets.test.java
-tasks.register('checkSharedTests') {
-    group = 'verification'
-    inputs.files(mainFiles, testFiles, fileTree(sharedTests) { include '**/*Test.java' })
-    doLast {
-        def included = testFiles.files
-        def missing = []
-        mainFiles.files.each { source ->
-            if (!source.toPath().startsWith(sharedMain)) return
-            def name = sharedMain.relativize(source.toPath()).toString().replaceFirst(/\.java$/, 'Test.java')
-            def test = sharedTests.resolve(name).toFile()
-            if (test.isFile() && !included.contains(test)) missing.add(name)
-        }
-        if (missing) throw new GradleException("Missing shared suites in ports/test-sources.txt: ${missing.sort()}")
-    }
-}
-tasks.check { dependsOn 'checkSharedTests' }
+def distribution = tasks.register('distributionJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar)
+apply from: '../minecraft1201/shared.gradle'
+sourceSets.main.java.include 'industries/angelic/wawelauth/forge1201/**'
+sourceSets.test.java.include 'industries/angelic/wawelauth/forge1201/**'
 
 tasks.processResources {
-    def assets = file('../../src/main/resources/assets/wawelauth')
-    from('../../src/main/resources') {
-        include 'assets/wawelauth/default-providers/**'
-        include 'assets/wawelauth/web/public/**', 'assets/wawelauth/web/admin/**'
-        include 'assets/wawelauth/textures/gui/account-action-icons.png', 'assets/wawelauth/textures/gui/gears-sodium.png'
-        include 'assets/wawelauth/textures/player_model_*.png', 'assets/wawelauth/textures/unauthed.png'
-        include 'assets/wawelauth/textures/authed.png', 'assets/wawelauth/textures/outline.png'
-        include 'assets/wawelauth/textures/gui/password_eye.png', 'assets/wawelauth/textures/gui/clipboard-note.png'
-        include 'assets/wawelauth/textures/gui/menu.png', 'assets/wawelauth/textures/gui/brush.png'
-        include 'assets/wawelauth/textures/gui/folder.png', 'assets/wawelauth/textures/gui/save.png'
-        include 'assets/wawelauth/textures/gui/logo_2_outline.png', 'assets/wawelauth/textures/icon_player_*.png'
-    }
-    from(assets) {
-        include 'Logo_Dragon_Outline.png'
-        into 'assets/wawelauth'
-        rename { 'logo_dragon_outline.png' }
-    }
-    // Keep a single translation source for shared screens. Preserve modern-only chat messages.
-    def languages = fileTree(new File(assets, 'lang')) { include '*.lang' }
-    inputs.files(languages)
-    doLast {
-        languages.each { source ->
-            def name = source.name.toLowerCase(Locale.ROOT).replace('.lang', '.json')
-            def target = new File(destinationDir, "assets/wawelauth/lang/$name")
-            def entries = target.exists() ? new groovy.json.JsonSlurper().parse(target) : [:]
-            source.eachLine('UTF-8') { line ->
-                int at = line.indexOf('=')
-                if (at > 0 && (line.startsWith("wawelauth.configgui.") || line.startsWith("wawelauth.config.client") ||
-                    line =~ /^wawelauth\.gui\.(account_manager|account_toast|launcher_import|multiplayer|world_picker|world_row|new_world|lan|lan_providers|server_picker|server_tooltip|common|status|add_provider|login|register|credentials|factor|plugin_login|server_login|limbo|authme|local_auth|cape_creator|drop|file_picker)\./))
-                    entries[line.substring(0, at)] = line.substring(at + 1)
-            }
-            target.parentFile.mkdirs()
-            target.setText(groovy.json.JsonOutput.toJson(entries), 'UTF-8')
-        }
-    }
     inputs.property 'modVersion', project.version
     filesMatching('META-INF/mods.toml') { expand(modVersion: project.version) }
 }
-
 tasks.jar { archiveClassifier = 'thin' }
 
-// Keep private libraries out of other Forge mods' packages and the shared Netty modules.
-def distribution = tasks.register('distributionJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
-    from sourceSets.main.output
-    configurations = [project.configurations.hostLibraries]
-    exclude 'META-INF/versions/**', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class'
-    for (def pkg : ['io.netty.handler.codec.http', 'org.bouncycastle', 'com.eatthepath.otp']) {
-        relocate pkg, "industries.angelic.wawelauth.internal.$pkg"
-    }
-    from({ project.configurations.embedded.collect { zipTree(it) } }) {
-        include 'org/sqlite/**', 'com/google/zxing/**', 'META-INF/maven/org.xerial/sqlite-jdbc/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*'
-    }
-    archiveClassifier = 'unobfuscated'
-    manifest.attributes('MixinConfigs': 'wawelauth.forge1201.mixins.json')
-}
+def mixins = 'wawelauth.mc1201.mixins.json,wawelauth.forge1201.mixins.json'
+distribution.configure { manifest.attributes('MixinConfigs': mixins) }
 renamer.mappings.from minecraft.dependency.toSrgFile
 renamer.classes(distribution) { archiveClassifier = '' }
 tasks.assemble { dependsOn tasks.renameDistributionJar }
@@ -170,7 +56,7 @@ def curseForgeJar = tasks.register('curseForgeJar', Jar) {
     description = 'Build the Forge client and server without the optional launcher import integration.'
     dependsOn remapped
     archiveClassifier = 'curseforge'
-    manifest.attributes('MixinConfigs': 'wawelauth.forge1201.mixins.json')
+    manifest.attributes('MixinConfigs': mixins)
     from({ zipTree(remapped.get().outputs.files.singleFile) }) {
         exclude 'META-INF/MANIFEST.MF', 'industries/angelic/wawelauth/**/LauncherImport*.class'
         filesMatching('assets/wawelauth/lang/*.json') {

@@ -4,7 +4,7 @@ import java.io.File;
 
 import industries.angelic.wawelauth.client.gui.LanAccessPopup;
 import industries.angelic.wawelauth.client.gui.PopupView;
-import industries.angelic.wawelauth.forge1201.LoginDirectory;
+import industries.angelic.wawelauth.mc1201.LoginDirectory;
 import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
