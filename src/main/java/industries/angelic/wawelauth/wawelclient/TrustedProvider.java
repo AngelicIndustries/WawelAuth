@@ -65,6 +65,12 @@ public final class TrustedProvider {
         }
     }
 
+    /** Use the same normalized destination in the legacy forms as in the modern picker. */
+    public static String displayRoot(ClientProvider provider) {
+        TrustedProvider target = from(provider);
+        return target == null ? null : target.apiRoot();
+    }
+
     public static List<TrustedProvider> configured(ProviderRegistry registry) {
         List<TrustedProvider> results = new ArrayList<>();
         for (ClientProvider p : registry.listProviders()) {

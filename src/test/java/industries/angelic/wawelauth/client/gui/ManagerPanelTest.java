@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.junit.Assert;
 import org.junit.Test;
 
+import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
@@ -133,7 +134,7 @@ public class ManagerPanelTest {
     public void narrowPanelKeepsActionsAndPreviewInBounds() {
         ManagerPanel p = panel();
         p.resize(320, 240);
-        for (Control button : p.controls(AccountActions.LEGACY, true, true, PreviewBackMode.CAPE, 15)) {
+        for (Control button : p.controls(AccountActions.LEGACY, true, PreviewBackMode.CAPE, 15)) {
             Assert.assertTrue(button.x >= 0 && button.y >= 0);
             Assert.assertTrue(button.x + button.width <= 320 && button.y + button.height <= 240);
         }
@@ -152,12 +153,35 @@ public class ManagerPanelTest {
     }
 
     @Test
+    public void localProviderShowsItsDestinationAndRefreshNextToFingerprint() {
+        ClientProvider provider = provider("Local", ProviderType.CUSTOM);
+        provider.setApiRoot("https://example.invalid/auth/");
+        provider.setAuthServerUrl("https://example.invalid/auth/authserver");
+        provider.setSessionServerUrl("https://example.invalid/auth/sessionserver");
+        provider.setPublicKeyFingerprint(String.join("", Collections.nCopies(64, "a")));
+        Assert.assertEquals("https://example.invalid/auth", TrustedProvider.displayRoot(provider));
+        ManagerPanel panel = new ManagerPanel(
+            Collections.singletonList(provider),
+            Collections.emptyList(),
+            null,
+            "Local",
+            -1);
+        panel.resize(480, 270);
+        List<Integer> ids = new ArrayList<>();
+        for (Control item : panel.controls(AccountActions.LEGACY, true, PreviewBackMode.CAPE, 0)) ids.add(item.id);
+        Assert.assertTrue(ids.contains(TRUST));
+        Assert.assertEquals(ids.indexOf(TRUST) + 1, ids.indexOf(FINGERPRINT));
+        provider.setApiRoot("https://example.invalid/auth?query=demo");
+        Assert.assertNull(TrustedProvider.displayRoot(provider));
+    }
+
+    @Test
     public void emptyStoreStillOffersProviderCreation() {
         ManagerPanel p = new ManagerPanel(Collections.emptyList(), Collections.emptyList(), null, null, -1);
         p.resize(480, 270);
         p.move(Move.DOWN);
         Assert.assertNull(p.provider());
-        List<Control> controls = p.controls(AccountActions.UNSUPPORTED, false, false, PreviewBackMode.CAPE, 0);
+        List<Control> controls = p.controls(AccountActions.UNSUPPORTED, false, PreviewBackMode.CAPE, 0);
         Assert.assertEquals(3, controls.size());
         Assert.assertEquals(MENU, controls.get(2).id);
         Assert.assertEquals(ADD, controls.get(0).id);
@@ -170,7 +194,7 @@ public class ManagerPanelTest {
         for (int width : new int[] { 320, 480, 640 }) {
             p.resize(width, 270);
             for (PreviewBackMode mode : PreviewBackMode.values()) {
-                List<Control> items = p.controls(AccountActions.LEGACY, true, true, mode, 15);
+                List<Control> items = p.controls(AccountActions.LEGACY, true, mode, 15);
                 int toggles = 0, textures = 0;
                 for (Control item : items) {
                     if (item.id >= SET_SKIN && item.id <= REMOVE_CAPE) textures++;

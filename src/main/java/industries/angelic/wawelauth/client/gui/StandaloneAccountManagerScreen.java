@@ -124,7 +124,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
         buttonList.clear();
         visibleActions = actions.current(selection.provider);
         textureActions = allowedTextures();
-        for (Control item : panel.controls(visibleActions, true, true, playerPreview.mode(), textureActions))
+        for (Control item : panel.controls(visibleActions, true, playerPreview.mode(), textureActions))
             buttonList.add(new Entry(item));
     }
 
@@ -423,7 +423,7 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
         }
         mc.displayGuiScreen(
             new VanillaRegistrationScreen(
-                selection.providerName(),
+                effectiveProvider(),
                 actions.current(selection.provider),
                 client.getAccountManager()::register,
                 current,
@@ -431,6 +431,11 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
                     if (username != null && current.getAsBoolean()) login(username, false);
                     else reopen(selection.accountId());
                 }));
+    }
+
+    private ClientProvider effectiveProvider() {
+        return client.getProviderRegistry()
+            .applyRuntimeOverrides(selection.provider);
     }
 
     private void login(String registered, boolean reauth) {
@@ -446,8 +451,10 @@ final class StandaloneAccountManagerScreen extends ScrollableScreen {
             reopen(valid ? id : selection.accountId());
         };
         mc.displayGuiScreen(
-            reauth ? VanillaLoginScreen.prefilled(name, selection.account.getProfileName(), logins, current, result)
-                : new VanillaLoginScreen(name, registered, logins, current, result));
+            reauth
+                ? VanillaLoginScreen
+                    .prefilled(effectiveProvider(), selection.account.getProfileName(), logins, current, result)
+                : new VanillaLoginScreen(effectiveProvider(), registered, logins, current, result));
     }
 
     private final class RemoveConfirmation extends LegacyFormScreen {

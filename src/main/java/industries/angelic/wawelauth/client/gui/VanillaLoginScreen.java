@@ -5,27 +5,29 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import industries.angelic.wawelauth.client.auth.LoginFlow;
+import industries.angelic.wawelauth.wawelclient.TrustedProvider;
+import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
 final class VanillaLoginScreen extends LegacyFormScreen {
 
     private final Supplier<LoginPopup> create;
 
-    VanillaLoginScreen(String provider, String registered, LoginFlow.Service service, BooleanSupplier current,
+    VanillaLoginScreen(ClientProvider provider, String registered, LoginFlow.Service service, BooleanSupplier current,
         Consumer<Long> result) {
         this(provider, registered, registered != null, service, current, result);
     }
 
-    static VanillaLoginScreen prefilled(String provider, String username, LoginFlow.Service service,
+    static VanillaLoginScreen prefilled(ClientProvider provider, String username, LoginFlow.Service service,
         BooleanSupplier current, Consumer<Long> result) {
         return new VanillaLoginScreen(provider, username, false, service, current, result);
     }
 
-    private VanillaLoginScreen(String provider, String initial, boolean registered, LoginFlow.Service service,
+    private VanillaLoginScreen(ClientProvider provider, String initial, boolean registered, LoginFlow.Service service,
         BooleanSupplier current, Consumer<Long> result) {
         create = () -> new LoginPopup(
             this,
-            provider,
-            null,
+            provider.getName(),
+            TrustedProvider.displayRoot(provider),
             initial,
             registered,
             service,

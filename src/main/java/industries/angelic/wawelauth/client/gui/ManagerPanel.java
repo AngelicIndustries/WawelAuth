@@ -273,8 +273,7 @@ public final class ManagerPanel {
         return previewBottom - ACTION - 3;
     }
 
-    public List<Control> controls(AccountActions actions, boolean loginAvailable, boolean refreshTrust,
-        PreviewBackMode mode, int textures) {
+    public List<Control> controls(AccountActions actions, boolean loginAvailable, PreviewBackMode mode, int textures) {
         List<Control> out = new ArrayList<>();
         out.add(
             new Control(
@@ -360,10 +359,8 @@ public final class ManagerPanel {
         y = bottom - ACTION;
         int step = Math.min(20, (right - detailsX - 52 - ACTION) / 6);
         if (StandaloneManagerSelection.local(provider()) && LocalAuthProviderResolver.isLocalAuthProvider(provider())) {
-            if (refreshTrust) {
-                out.add(new Control(TRUST, x, y, "wawelauth.gui.local_auth.trust_refresh", AccountActionIcon.TRUST));
-                x += step;
-            }
+            out.add(new Control(TRUST, x, y, "wawelauth.gui.local_auth.trust_refresh", AccountActionIcon.TRUST));
+            x += step;
             out.add(new Control(FINGERPRINT, x, y, COMMON + "fingerprint", AccountActionIcon.FINGERPRINT));
             x += step;
         }

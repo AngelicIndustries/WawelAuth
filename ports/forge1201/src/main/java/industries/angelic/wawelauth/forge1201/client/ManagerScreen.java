@@ -153,7 +153,7 @@ public final class ManagerScreen extends Screen {
         var oauth = ProviderOAuthClients.resolve(panel.providerName());
         loginAvailable = panel.offline() || destination != null && (oauth == null || oauth.matchesRoot(destination.apiRoot()));
         visibleActions = accountActions();
-        for (var control : panel.controls(visibleActions, loginAvailable, false, preview.mode, textureActions))
+        for (var control : panel.controls(visibleActions, loginAvailable, preview.mode, textureActions))
             addRenderableWidget(new Entry(control));
     }
 
@@ -258,6 +258,7 @@ public final class ManagerScreen extends Screen {
         if (panel.select(id)) rebuild();
         else if (id == DONE) onClose();
         else if (id == MENU) menu();
+        else if (id == TRUST) reopen(panel.providerName(), panel.accountId());
         else if (id == TOGGLE_CAPE) {
             preview.cycle();
             rebuild();

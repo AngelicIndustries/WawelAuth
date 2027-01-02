@@ -142,7 +142,7 @@ public final class AccountNavigator {
         }
         mc.displayGuiScreen(
             new VanillaRegistrationScreen(
-                provider.getName(),
+                provider,
                 target.localActions,
                 WawelClient.instance()
                     .getAccountManager()::register,
@@ -162,7 +162,7 @@ public final class AccountNavigator {
         Runnable close = () -> mc.displayGuiScreen(parent);
         String name = provider.getName();
         mc.displayGuiScreen(
-            new VanillaLoginScreen(name, registered, logins, () -> target.matchesLocalProvider(provider), id -> {
+            new VanillaLoginScreen(provider, registered, logins, () -> target.matchesLocalProvider(provider), id -> {
                 ClientAccount account = id == null ? null : logins.resolve(name, id);
                 if (account == null || !target.matchesLocalProvider(provider)) {
                     mc.displayGuiScreen(new VanillaAccountPickerScreen(parent, target.refresh(), null));
