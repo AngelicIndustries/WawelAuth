@@ -191,7 +191,7 @@ def client_config(game, args, port, providers):
     for folder in ("mods", "config/wawelauth"):
         (game / folder).mkdir(parents=True)
     if not getattr(args, "e4mc_control", False):
-        shutil.copyfile(args.wa, game / "mods/wawelauth.jar")
+        shutil.copyfile(getattr(args, "client_wa", None) or args.wa, game / "mods/wawelauth.jar")
         for jar in getattr(args, "pack_jars", ()):
             shutil.copyfile(jar, game / "mods" / jar.name)
     if providers:
@@ -507,13 +507,19 @@ class Window:
             return sum(text in line and "[Server thread/" in line for line in log.splitlines())
         return log.count(text)
 
+    def wait_for_play(self, count):
+        # FML describes a Fabric peer as vanilla even when both ends have WA.
+        peer = "vanilla" if getattr(self.args, "fabric_api", None) else "modded"
+        message = f"Connected to a {peer} server"
+        wait(lambda: read(self.client_log).count(message) == count, "client play", self.runner)
+
     def joined(self, index, name, count, route):
         try:
             wait(lambda: self.server_events(name + " joined the game") == count, name + " join", self.server, 20)
         except TimeoutError:
             self.shot("join-timeout")
             raise
-        wait(lambda: read(self.client_log).count("Connected to a modded server") == index + 1, name + " play", self.runner)
+        self.wait_for_play(index + 1)
         # FML can finish while mods still block the first frame. Wait for the survival HUD before F5.
         if getattr(self.args, "pack_jars", ()):
             self.check_color("162x18+298+460", "ff1313", "health bar", timeout=30)
@@ -1860,7 +1866,7 @@ def replay(root, issuer, args):
     with running(root, args.java, 1) as (server, log):
         if args.ncr_server:
             require("NoChatReports" in read(log), "server did not load No Chat Reports")
-        response = check_status(port, servers)
+        response = check_status(port, servers, fabric=bool(args.fabric_api))
         require(response.get("preventsChatReports", False) is bool(args.ncr_server),
                 "unexpected server reporting announcement")
         if args.chat:
@@ -1950,7 +1956,13 @@ def main():
     parser.add_argument("--browser-prompts", action="store_true",
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
-    args = arguments(parser)
+    parser.add_argument("--client-wa", type=lambda s: Path(s).resolve(strict=True),
+                        help="use the Forge WA jar on the client when testing a Fabric server")
+    args = arguments(parser, allow_fabric=True)
+    if bool(args.fabric_api) != bool(args.client_wa):
+        parser.error("To test a Fabric server, supply both --fabric-api and --client-wa")
+    if args.fabric_api and (args.ncr_server or args.plugin_forms or args.live_plugin or args.lan):
+        parser.error("This scenario requires a Forge server")
     if args.import_profile:
         args.api_hosts = True
     if args.e4mc_control and not args.e4mc:

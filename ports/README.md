@@ -6,22 +6,27 @@ Run each build from the checkout root. The wrapper is shared. Each project owns 
 | --- | --- | --- |
 | Minecraft 1.7.10, GTNH build | `./gradlew build` | `build/libs/` |
 | Minecraft 1.20.1, Forge 47.4.29, Java 17 | `./gradlew -p ports/forge1201 build` | `ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar` |
+| Minecraft 1.20.1, Fabric dedicated server, Java 17 | `./gradlew -p ports/fabric1201 build` | `ports/fabric1201/build/libs/wawelauth-fabric-1.20.1-0.1.0-dev.jar` |
 
-The modern build needs a JDK 17 toolchain. Use the remapped jar in the table for a real server. The jars ending in `-thin.jar` and `-unobfuscated.jar` are build intermediates. Each `clean` affects only its own project.
+Run Gradle on JDK 25 with a JDK 17 toolchain for the modern targets. Use the remapped jar in the table for a real server. The jars ending in `-thin.jar` and `-unobfuscated.jar` are build intermediates. Each `clean` affects only its own project.
 
 ## Sharing code
 
-The [Forge build](forge1201/build.gradle) selects portable Java files and tests directly from the root source trees. Both projects use the same account store, provider registry, account picker, login and registration forms, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
+The [shared 1.20.1 build](minecraft1201/shared.gradle) selects portable Java files and tests directly from the root source trees. The Forge clients use the same account store, provider registry, account picker, login and registration forms, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
 
-The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-sources.txt) without Minecraft or Forge. Both dedicated servers use the same service and HTTPS implementation. Forge 1.20.1 packages its matching Netty HTTP codec, Java OTP and Bouncy Castle in private packages.
+The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-sources.txt) without Minecraft or Forge. All dedicated servers use the same service and HTTPS implementation. Each 1.20.1 build packages its matching Netty HTTP codec, Java OTP and Bouncy Castle in private packages.
 
-Define each dialog once in the [shared GUI sources](manager-sources.txt). The account picker, LAN Access and Manage LAN use `PopupView` for layout, drawing and actions. Each target supplies the available game modes, how permission changes apply, and any extra dialogs. Keep native input, font rendering, loader events, mixin targets and Minecraft types in the target project. A change to shared code should pass both builds. When a second modern target needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
+Define each dialog once in the [shared GUI sources](manager-sources.txt). The account picker, LAN Access and Manage LAN use `PopupView` for layout, drawing and actions. Each target supplies the available game modes, how permission changes apply, and any extra dialogs. Keep native input, font rendering, loader events, mixin targets and Minecraft types in the target project. A change to shared code should pass each affected build. When another modern Minecraft version needs the same adapters, compare the actual differences before introducing Stonecutter for version-specific edits. Keep the GTNH build independent.
 
 The [shared test list](test-sources.txt) is relative to the root WA test package. Modern `check` flags a shared class whose matching `ClassNameTest.java` was left out. Add integration suites with other names explicitly.
 
-## Forge 1.20.1 server prototype
+Both 1.20.1 loaders compile [the same server code and tests](minecraft1201/src). Keep provider verification, name admission, Local Auth, commands, scoreboard ownership and Velocity in that directory. The loader projects supply `ServerPlatform` and the hooks for their respective network and startup APIs.
 
-For a private Velocity backend, follow the [proxy setup](../tools/proxy/README.md#forge-1201-backend).
+## Minecraft 1.20.1 dedicated servers
+
+Choose the jar matching the server loader. The Fabric port currently runs on dedicated servers only. Install Fabric API alongside it. The tested versions are Fabric Loader 0.20.1 and Fabric API 0.92.13+1.20.1. The Forge client remains a separate build.
+
+For a private Velocity backend, follow the [proxy setup](../tools/proxy/README.md#minecraft-1201-backend).
 The following direct server settings are for standalone installations.
 
 Use a fresh dedicated server with `online-mode=true`. With no provider config or managed world, login follows Minecraft's normal path. To accept external accounts, create `config/wawelauth/fallback-servers.json` before starting the server.
@@ -159,6 +164,15 @@ python3 -B tests/harness/forge1201.py \
   --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
 ```
 
+For Fabric, use the same runner with these arguments. The server installation must contain `fabric-server-launch.jar`, `server.jar` and `libraries/`.
+
+```sh
+python3 -B tests/harness/forge1201.py \
+  --runtime "$FABRIC_SERVER" --eula "$FABRIC_SERVER/eula.txt" \
+  --java "$JAVA17_HOME/bin/java" --fabric-api "$FABRIC_API" \
+  --wa ports/fabric1201/build/libs/wawelauth-fabric-1.20.1-0.1.0-dev.jar
+```
+
 The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. It tests rejected reviews, a rename with saved scores, trigger state and team membership, and a further restart. Add `--local-auth` to register and join over same-port HTTPS, then restart with a second issuer and check both logins.
 
 Pass `--commands` to verify the UUIDs written by moderation commands with a stale cache and after a restart with no cache. It also checks pre-join grants, cancellation, issuer conflicts, offline removals, selectors, command suggestions before and after op, team and score persistence, and vanilla cache behavior with WA inactive. The `--local-auth` replay covers local aliases.
@@ -166,7 +180,7 @@ Pass `--commands` to verify the UUIDs written by moderation commands with a stal
 ### Velocity replay
 
 Build the [Velocity plugin](../tools/proxy/README.md) and supply the directory
-containing the pinned Velocity jar. Two disposable Forge backends share
+containing the pinned Velocity jar. Two disposable 1.20.1 backends share
 one proxy. The replay checks discovery, whitelist refusal, same-name
 accounts, a server switch and the resulting UUID saves.
 
@@ -177,6 +191,9 @@ python3 -B tests/harness/velocity1201.py \
   --proxies "$PROXY_DIR" --velocity-plugin "$VELOCITY_PLUGIN" \
   --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
 ```
+
+For Fabric backends, substitute the Fabric runtime and WA jar and supply
+`--fabric-api "$FABRIC_API"` as above. Use the protocol client for this replay.
 
 Add `--fjord "$FJORD" --mcharness "$MCHARNESS"` to check the packaged client,
 skin, cape and Tab face before and after the switch. Add `--shots` with
@@ -189,7 +206,7 @@ namespaces. It needs `unshare`, `nsenter`, `ip` and `wg`. Both backends must
 accept the proxy address, refuse a second source and exchange traffic over
 their own WireGuard link. All dependencies must be available locally.
 
-Use `--migrate` without the graphical options to [rehearse a cutover](../tools/proxy/README.md#forge-1201-snapshots).
+Use `--migrate` without the graphical options to [rehearse a cutover](../tools/proxy/README.md#minecraft-1201-snapshots).
 It creates two direct-login worlds with the same UUID, distinct inventories,
 scores and privileges, then runs the planner and stages a trial directory.
 The replay checks transfers and a reserved scoreboard name before returning
@@ -235,6 +252,8 @@ python3 -B tests/harness/forge1201_gui.py \
   --fjord "$HOME/.local/share/FjordLauncher" --mcharness ../McHarness \
   --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
 ```
+
+To join a Fabric server with two Forge clients, use the Fabric server arguments above, keep the Forge client distribution and add `--client-wa "$FORGE_WA" --collisions`. This tests same-name admission, chat, appearances and reconnects across loaders. Use `--dedicated-local` in place of `--collisions` for same-port HTTPS registration, live skin and cape changes, the public roster and avatar.
 
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
 

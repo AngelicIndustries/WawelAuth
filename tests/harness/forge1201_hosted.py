@@ -434,7 +434,7 @@ def dedicated_replay(ui, refresh, account=None):
         ui.tab(0, ["first"])
     else:
         wait(lambda: NAME + " joined the game" in read(ui.log), "native local join", ui.server, 25)
-        wait(lambda: "Connected to a modded server" in read(ui.client_log), "native local play", ui.runner)
+        ui.wait_for_play(1)
         time.sleep(2)
         ui.shot("dedicated-play")
     refresh()
