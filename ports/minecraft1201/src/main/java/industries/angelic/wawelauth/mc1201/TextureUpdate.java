@@ -7,14 +7,18 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 
 /** Optional play channel. Keep the existing player, tab entry and chat session intact. */
-record TextureUpdate(UUID id, String value, String signature) {
+public record TextureUpdate(UUID id, String value, String signature) {
     void encode(FriendlyByteBuf buf) {
         buf.writeUUID(id);
         buf.writeUtf(value, 16384);
         buf.writeUtf(signature, 2048);
     }
 
-    Property property() {
+    public static TextureUpdate decode(FriendlyByteBuf buf) {
+        return new TextureUpdate(buf.readUUID(), buf.readUtf(16384), buf.readUtf(2048));
+    }
+
+    public Property property() {
         return new Property("textures", value, signature);
     }
 

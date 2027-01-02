@@ -2,8 +2,10 @@ package industries.angelic.wawelauth.mc1201;
 
 import java.nio.file.Path;
 
+import industries.angelic.wawelauth.mc1201.client.ClientAccounts;
 import io.netty.channel.Channel;
-import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
@@ -16,10 +18,10 @@ import net.minecraft.network.Connection;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 
-public final class ServerPlatform implements DedicatedServerModInitializer {
-    private static final ResourceLocation TEXTURES = new ResourceLocation("wawelauth", "textures");
+public final class ServerPlatform implements ModInitializer {
+    public static final ResourceLocation TEXTURES = new ResourceLocation("wawelauth", "textures");
 
-    @Override public void onInitializeServer() {
+    @Override public void onInitialize() {
         CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) ->
             ServerRuntime.register(dispatcher, selection));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> ServerRuntime.stopped());
@@ -41,7 +43,9 @@ public final class ServerPlatform implements DedicatedServerModInitializer {
 
     static Path configDir() { return FabricLoader.getInstance().getConfigDir(); }
     static Channel channel(Connection connection) { return connection.channel; }
-    public static boolean remoteNames() { return false; }
+    public static boolean remoteNames() {
+        return FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT && ClientAccounts.remoteNames();
+    }
     static boolean assignedNames(Connection connection) { return false; }
 
     static void send(ServerPlayer viewer, TextureUpdate update) {

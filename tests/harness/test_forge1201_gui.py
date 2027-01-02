@@ -1,9 +1,11 @@
 """Picker fixture checks without starting Minecraft or touching a launcher profile."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from forge1201_gui import HOST, Window, server_list
+from forge1201_gui import HOST, Window, launch_args, server_list
 
 
 class PickerTest(unittest.TestCase):
@@ -12,6 +14,14 @@ class PickerTest(unittest.TestCase):
         self.ui.args = SimpleNamespace(chat=None, ncr_server=None)
         self.ui.popup = Mock()
         self.ui.click = Mock()
+
+    def test_pause_menu_uses_the_loader_specific_disconnect_row(self):
+        self.ui.x = Mock()
+        for fabric, y in ((True, 364), (False, 400)):
+            with self.subTest(fabric=fabric):
+                self.ui.args.fabric_client = fabric
+                self.ui.leave_game()
+                self.ui.click.assert_called_with(480, y)
 
     def test_empty_join_reserves_space_but_has_no_selectable_row(self):
         self.ui.picker_ready(0, pending=True)
@@ -45,3 +55,42 @@ class PickerTest(unittest.TestCase):
         self.assertEqual(upgrade.count(b"wawelLauncher\1"), 1)
         self.assertEqual(upgrade.count(f"{HOST}:25565".encode()), 3)
         self.assertNotIn(b"wawelAccountId", upgrade)
+
+
+class FabricLaunchTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.args = SimpleNamespace(fabric_client=True, client=self.root / "installer", fjord=self.root / "fjord",
+                                    java="java", api_hosts=False)
+        for spec in ("net.minecraft/1.20.1", "org.lwjgl3/3.3.1"):
+            target = self.args.fjord / "meta" / (spec + ".json")
+            target.parent.mkdir(parents=True)
+            target.write_text('{"libraries":[]}')
+        self.minecraft = self.args.fjord / "libraries/com/mojang/minecraft/1.20.1/minecraft-1.20.1-client.jar"
+        self.minecraft.parent.mkdir(parents=True)
+        self.minecraft.touch()
+        self.libs = self.args.client / "libraries"
+        self.loader = self.add("net/fabricmc/fabric-loader/0.20.1/loader.jar")
+        self.add("net/fabricmc/intermediary/1.20.1/intermediary.jar")
+
+    def add(self, name):
+        path = self.libs / name
+        path.parent.mkdir(parents=True)
+        path.touch()
+        return path
+
+    def test_installer_provides_libraries_but_never_the_server_jar(self):
+        self.add("net/minecraft/server/1.20.1/server.jar")
+        argv = launch_args(self.args, self.root / "game")
+        cp = argv[argv.index("-cp") + 1].split(":")
+        self.assertIn(str(self.minecraft), cp)
+        self.assertIn(str(self.loader), cp)
+        self.assertFalse(any(path.endswith("server.jar") for path in cp))
+        self.assertIn("net.fabricmc.loader.impl.launch.knot.KnotClient", argv)
+
+    def test_multiple_loader_versions_are_ambiguous(self):
+        self.add("net/fabricmc/fabric-loader/other/loader.jar")
+        with self.assertRaisesRegex(RuntimeError, "one version"):
+            launch_args(self.args, self.root / "game")

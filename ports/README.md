@@ -6,13 +6,13 @@ Run each build from the checkout root. The wrapper is shared. Each project owns 
 | --- | --- | --- |
 | Minecraft 1.7.10, GTNH build | `./gradlew build` | `build/libs/` |
 | Minecraft 1.20.1, Forge 47.4.29, Java 17 | `./gradlew -p ports/forge1201 build` | `ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar` |
-| Minecraft 1.20.1, Fabric dedicated server, Java 17 | `./gradlew -p ports/fabric1201 build` | `ports/fabric1201/build/libs/wawelauth-fabric-1.20.1-0.1.0-dev.jar` |
+| Minecraft 1.20.1, Fabric Loader 0.20.1, Java 17 | `./gradlew -p ports/fabric1201 build` | `ports/fabric1201/build/libs/wawelauth-fabric-1.20.1-0.1.0-dev.jar` |
 
-Run Gradle on JDK 25 with a JDK 17 toolchain for the modern targets. Use the remapped jar in the table for a real server. The jars ending in `-thin.jar` and `-unobfuscated.jar` are build intermediates. Each `clean` affects only its own project.
+Run Gradle on JDK 25 with a JDK 17 toolchain for the modern targets. Use the remapped jar in the table for a client or a dedicated server. The jars ending in `-thin.jar` and `-unobfuscated.jar` are build intermediates. Each `clean` affects only its own project. Both modern builds also produce a `-curseforge.jar` variant that omits the launcher import prompt and integration.
 
 ## Sharing code
 
-The [shared 1.20.1 build](minecraft1201/shared.gradle) selects portable Java files and tests directly from the root source trees. The Forge clients use the same account store, provider registry, account picker, login and registration forms, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
+The [shared 1.20.1 build](minecraft1201/shared.gradle) selects portable Java files and tests directly from the root source trees. The clients use the same account store, provider registry, account picker, login and registration forms, [manager and texture editors](manager-sources.txt), login services, session verification and name allocation. The root `compilePortableAccounts` check builds [the account sources](account-sources.txt) without Minecraft or Forge on the classpath. The modern jar contains the selected classes. There is no separate core mod to install.
 
 The root `compilePortableLocalAuth` check builds the [Local Auth routes](host-sources.txt) without Minecraft or Forge. All dedicated servers use the same service and HTTPS implementation. Each 1.20.1 build packages its matching Netty HTTP codec, Java OTP and Bouncy Castle in private packages.
 
@@ -24,7 +24,7 @@ Both 1.20.1 loaders compile [the same screens, client mixins, server code and te
 
 ## Minecraft 1.20.1 dedicated servers
 
-Choose the jar matching the server loader. The Fabric port currently runs on dedicated servers only. On Fabric Loader, put just the remapped WA jar in `mods/`. It bundles the base, command v2, lifecycle events v1 and networking v1 modules from Fabric API 0.92.13+1.20.1. If the pack already includes Fabric API, leave it installed. Both configurations were tested with Loader 0.20.1. The Forge client remains a separate build.
+Choose the jar matching the loader. On Fabric, put just the remapped WA jar in `mods/` on each client or server. It bundles eight modules from Fabric API 0.92.13+1.20.1. Leave the full API installed if the pack already uses it. Both configurations were tested with Loader 0.20.1.
 
 For a private Velocity backend, follow the [proxy setup](../tools/proxy/README.md#minecraft-1201-backend).
 The following direct server settings are for standalone installations.
@@ -245,7 +245,7 @@ default reconnect prompt, without a client reset mod.
 
 ### Graphical replay
 
-The graphical runner also needs an installed Forge 47.4.29 client distribution, Fjord with public 1.20.1 libraries and assets, McHarness, Xvfb, xdotool and ImageMagick on Linux. It creates its own game directory. It reads no launcher accounts or instance settings.
+The graphical runner needs Fjord with public 1.20.1 libraries and assets, McHarness, Xvfb, xdotool and ImageMagick on Linux. It creates its own game directory. It reads no launcher accounts or instance settings.
 
 ```sh
 python3 -B tests/harness/forge1201_gui.py \
@@ -254,6 +254,8 @@ python3 -B tests/harness/forge1201_gui.py \
   --fjord "$HOME/.local/share/FjordLauncher" --mcharness ../McHarness \
   --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
 ```
+
+For Fabric on both ends, use the Fabric server arguments above, including `--fabric`, and pass `--client "$FABRIC_SERVER"`. The runner uses the installer libraries from that directory and the vanilla client jar from Fjord. Use a clean installer directory with one version of each library. Add `--fabric-api "$FABRIC_API"` to load the full API on both sides. Pass `--manager` to check the account manager, previews and nested dialogs.
 
 To join a Fabric server with two Forge clients, use the Fabric server arguments above, keep the Forge client distribution and add `--client-wa "$FORGE_WA" --collisions`. This tests same-name admission, chat, appearances and reconnects across loaders. Use `--dedicated-local` in place of `--collisions` for same-port HTTPS registration, live skin and cape changes, the public roster and avatar.
 
@@ -276,7 +278,7 @@ See `tests/harness/{authme_totp,limboauth,proxy_fixture,forge1201_live_plugins}.
 
 Use `--live-plugin limboauth-veto` with the same Velocity jars and a full JDK 25 to test a refusal after two-step verification. This variant compiles McHarness’s `probe/server/LimboVeto.java`. The first login must end on the disconnect screen without reaching either backend. The next login must ask for both factors and reach the first backend. The regular `limboauth` run keeps the proxy free of test plugins and exercises a registration timeout.
 
-Pass `--dedicated-local` to register, sign in and join a real Forge server through the picker. The harness issues a temporary certificate trusted only by the disposable client.
+Pass `--dedicated-local` to register, sign in and join a dedicated server through the picker. The harness issues a temporary certificate trusted only by the disposable client.
 
 Pass `--worlds` to create a flat world with an offline account, switch to the launcher, and switch back. The replay checks the custom skin, saved account, and inventories. It needs native image dialogs.
 

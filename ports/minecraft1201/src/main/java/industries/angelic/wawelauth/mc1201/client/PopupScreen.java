@@ -69,10 +69,7 @@ abstract class PopupScreen extends Screen {
 
     final void backdrop(GuiGraphics g, float tick) {
         if (below != null) {
-            if (!ClientLoader.NATIVE_LAYERS) {
-                below.render(g, -1, -1, tick);
-                g.flush();
-            }
+            ClientLoader.backdrop(below, g, tick);
             g.fill(0, 0, width, height, PopupPalette.BACKDROP_DIM);
         } else if (minecraft.level != null) {
             renderBackground(g);

@@ -1,4 +1,4 @@
-"""Drive a private Forge 1.20.1 client through two synthetic issuers with McHarness and Xvfb."""
+"""Drive a private Forge or Fabric 1.20.1 client through two synthetic issuers with McHarness and Xvfb."""
 import argparse
 import base64
 from contextlib import closing, contextmanager, ExitStack
@@ -139,9 +139,19 @@ class LoginFixture(Provider):
 
 def launch_args(args, game):
     # Read only public distribution metadata, assets and libraries. Never read a launcher's profiles.
-    forge = json.loads((args.client / "versions" / VERSION / (VERSION + ".json")).read_text())
     libs = args.client / "libraries"
-    specs = [(forge, libs)]
+    fabric = getattr(args, "fabric_client", False)
+    if fabric:
+        # The pinned server installer supplies Loader, intermediary, Mixin and ASM.
+        specs = []
+        options, game_args = [], []
+        main, version_name = "net.fabricmc.loader.impl.launch.knot.KnotClient", "1.20.1"
+    else:
+        forge = json.loads((args.client / "versions" / VERSION / (VERSION + ".json")).read_text())
+        specs = [(forge, libs)]
+        options = [s.replace("${library_directory}", str(libs)).replace("${classpath_separator}", ":")
+                   .replace("${version_name}", VERSION) for s in forge["arguments"]["jvm"]]
+        main, version_name, game_args = forge["mainClass"], VERSION, forge["arguments"]["game"]
     for version in ("net.minecraft/1.20.1", "org.lwjgl3/3.3.1"):
         specs.append((json.loads((args.fjord / "meta" / (version + ".json")).read_text()), args.fjord / "libraries"))
     classpath = {}
@@ -157,8 +167,16 @@ def launch_args(args, game):
             if key not in classpath:
                 require(path.is_file(), "Missing library " + jar)
                 classpath[key] = str(path)
-    options = [s.replace("${library_directory}", str(libs)).replace("${classpath_separator}", ":")
-               .replace("${version_name}", VERSION) for s in forge["arguments"]["jvm"]]
+    if fabric:
+        client = args.fjord / "libraries/com/mojang/minecraft/1.20.1/minecraft-1.20.1-client.jar"
+        require(client.is_file(), "Missing Minecraft 1.20.1 client")
+        classpath["minecraft"] = str(client)
+        for group in ("net/fabricmc", "org/ow2/asm"):
+            for path in sorted((libs / group).glob("*/*/*.jar")):
+                module = path.parent.parent.name
+                require(module not in classpath, "Use a clean Fabric installation with one version of " + module)
+                classpath[module] = str(path)
+        require("fabric-loader" in classpath and "intermediary" in classpath, "Missing Fabric runtime libraries")
     username, uuid, token = "WAStartup", "91fb3cbeeb1c4c1aa061d2041439ab9f", "0"
     if getattr(args, "prepare_gallery", None):
         username = "Player"
@@ -175,8 +193,8 @@ def launch_args(args, game):
     if getattr(args, "fixture_trust", None):
         options.append("-Djavax.net.ssl.trustStore=" + str(args.fixture_trust))
     return [str(args.java), "-XX:ActiveProcessorCount=4", "-Xmx1700m", "-Duser.home=" + str(game.parent),
-            *options, "-cp", ":".join(classpath.values()), forge["mainClass"], *forge["arguments"]["game"],
-            "--version", VERSION, "--gameDir", str(game), "--assetsDir", str(args.fjord / "assets"),
+            *options, "-cp", ":".join(classpath.values()), main, *game_args,
+            "--version", version_name, "--gameDir", str(game), "--assetsDir", str(args.fjord / "assets"),
             "--assetIndex", "5", "--username", username, "--uuid", uuid,
             "--accessToken", token, "--userType", "mojang" if importing else "legacy", "--width", "960", "--height", "540"]
 
@@ -192,6 +210,8 @@ def client_config(game, args, port, providers):
         (game / folder).mkdir(parents=True)
     if not getattr(args, "e4mc_control", False):
         shutil.copyfile(getattr(args, "client_wa", None) or args.wa, game / "mods/wawelauth.jar")
+        if getattr(args, "fabric_client", False) and args.fabric_api:
+            shutil.copyfile(args.fabric_api, game / "mods/fabric-api.jar")
         for jar in getattr(args, "pack_jars", ()):
             shutil.copyfile(jar, game / "mods" / jar.name)
     if providers:
@@ -278,6 +298,9 @@ class Window:
     def __init__(self, args, instance, game, env, runner, server, log, label):
         client_log = game / "logs/latest.log"
         wait(lambda: "textures/atlas/mob_effects.png-atlas" in read(client_log), "client resources", runner, 90)
+        if getattr(args, "fabric_client", False):
+            require(re.search(r"Reloading ResourceManager: .*\bwawelauth\b", read(client_log)),
+                    "Fabric did not load WA textures and translations")
         if args.ncr_client:
             require("NoChatReports" in read(client_log), "client did not load No Chat Reports")
         display, auth = (read(instance / name).strip() for name in ("display", "auth"))
@@ -508,6 +531,9 @@ class Window:
         return log.count(text)
 
     def wait_for_play(self, count):
+        if getattr(self.args, "fabric_client", False):
+            self.check_color("162x18+298+460", "ff1313", "health bar", timeout=30)
+            return
         # FML describes a Fabric peer as vanilla even when both ends have WA.
         peer = "vanilla" if getattr(self.args, "fabric", False) else "modded"
         message = f"Connected to a {peer} server"
@@ -542,9 +568,13 @@ class Window:
             self.shot("play-" + str(index))
             self.x("keyup", "Tab")
 
-    def disconnect(self, name, count):
+    def leave_game(self):
         self.x("key", "Escape")
-        self.click(480, 400)
+        # Forge inserts another row above Disconnect and Save and Quit.
+        self.click(480, 364 if getattr(self.args, "fabric_client", False) else 400)
+
+    def disconnect(self, name, count):
+        self.leave_game()
         wait(lambda: self.server_events(name + " left the game") == count, name + " disconnect", self.server)
         time.sleep(0.7)
         print("Verified", name, "join", count, flush=True)
@@ -910,8 +940,7 @@ def worlds(ui):
 
     def leave():
         start = len(read(ui.client_log))
-        ui.x("key", "Escape")
-        ui.click(480, 400)
+        ui.leave_game()
         wait(lambda: "All dimensions are saved" in read(ui.client_log)[start:], "world save", ui.runner, 15)
         time.sleep(1)
 
@@ -1296,6 +1325,7 @@ def manager(ui, issuer):
     ui.click(355, 316)  # Replace the dialog, keeping the same manager backdrop.
     ui.popup(62)
     ui.shot("managed-proxy")
+    ui.check_color("92x146+478+100", COLORS["first"][0], "preview covered by proxy dialog", present=False)
     ui.x("key", "Escape")
     ui.check_color("102x154+472+84", COLORS["first"][0], "return from provider proxy")
     ui.click(804, 238)
@@ -1959,8 +1989,11 @@ def main():
     parser.add_argument("--client-wa", type=lambda s: Path(s).resolve(strict=True),
                         help="use the Forge WA jar on the client when testing a Fabric server")
     args = arguments(parser, allow_fabric=True)
-    if args.fabric != bool(args.client_wa):
-        parser.error("To test a Fabric server, supply --fabric and --client-wa")
+    args.fabric_client = args.fabric and not args.client_wa
+    if args.client_wa and not args.fabric:
+        parser.error("--client-wa needs a Fabric server")
+    if args.fabric_client and args.ncr_client:
+        parser.error("--ncr-client currently expects the Forge client")
     if args.fabric and (args.ncr_server or args.plugin_forms or args.live_plugin or args.lan):
         parser.error("This scenario requires a Forge server")
     if args.import_profile:
@@ -2026,7 +2059,7 @@ def main():
     modes = {"import_profile": "launcher profile import", "lan": "LAN guest access", "worlds": "singleplayer accounts", "dedicated_account": "native account management", "dedicated_local": "native Local Auth", "settings": "client settings", "plugin_forms": "plugin dialogs", "local_auth": "local provider trust", "api_hosts": "launcher API overrides", "accounts": "shared accounts", "hosted": "hosted accounts", "proxies": "proxy settings",
              "textures": "texture editors", "manager": "account manager", "collisions": "simultaneous assigned names"}
     mode = args.live_plugin or next((name for flag, name in modes.items() if getattr(args, flag)), "account switching")
-    print("PASS: Forge 1.20.1", mode, "and cleanup")
+    print("PASS:", "Fabric" if args.fabric_client else "Forge", "1.20.1", mode, "and cleanup")
 
 
 if __name__ == "__main__":

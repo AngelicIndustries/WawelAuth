@@ -4,5 +4,6 @@
   "compatibilityLevel": "JAVA_17",
   "package": "industries.angelic.wawelauth.fabric1201.mixin",
   "server": ["DedicatedStartup", "ProviderDiscovery", "StatusRequest", "StatusResponse"],
+  "client": ["ScreenOpening"],
   "injectors": { "defaultRequire": 1 }
 }

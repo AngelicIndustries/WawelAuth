@@ -34,7 +34,7 @@ public final class ServerPlatform {
             NetworkRegistry.acceptMissingOr(VERSION));
         TEXTURES.messageBuilder(TextureUpdate.class, 0, NetworkDirection.PLAY_TO_CLIENT)
             .encoder(TextureUpdate::encode)
-            .decoder(buf -> new TextureUpdate(buf.readUUID(), buf.readUtf(16384), buf.readUtf(2048)))
+            .decoder(TextureUpdate::decode)
             .consumerMainThread((update, ctx) ->
                 PlayerTextures.refresh(ctx.get().getNetworkManager(), update.id(), update.property()))
             .add();

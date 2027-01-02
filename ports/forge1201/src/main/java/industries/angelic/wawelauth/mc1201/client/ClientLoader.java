@@ -4,6 +4,7 @@ import com.mojang.authlib.properties.PropertyMap;
 import industries.angelic.wawelauth.wawelclient.ClientSettings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.ConfigScreenHandler;
@@ -20,6 +21,7 @@ public final class ClientLoader {
 
     static void push(Minecraft game, Screen popup) { game.pushGuiLayer(popup); }
     static void pop(Minecraft game, Screen owner) { game.popGuiLayer(); }
+    static void backdrop(Screen owner, GuiGraphics graphics, float tick) { /* Drawn by Forge. */ }
 
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {

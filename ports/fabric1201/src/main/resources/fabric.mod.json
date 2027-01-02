@@ -4,8 +4,14 @@
   "version": "${modVersion}",
   "name": "Wawel Auth",
   "license": "LGPL-3.0-only",
-  "environment": "server",
-  "entrypoints": { "server": ["industries.angelic.wawelauth.mc1201.ServerPlatform"] },
+  "environment": "*",
+  "entrypoints": {
+    "main": ["industries.angelic.wawelauth.mc1201.ServerPlatform"],
+    "client": [
+      "industries.angelic.wawelauth.mc1201.client.ClientLoader",
+      "industries.angelic.wawelauth.mc1201.client.LauncherImportEvents"
+    ]
+  },
   "mixins": ["wawelauth.mc1201.mixins.json", "wawelauth.fabric1201.mixins.json"],
   "accessWidener": "wawelauth.accesswidener",
   "depends": {

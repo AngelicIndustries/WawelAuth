@@ -7,8 +7,13 @@ version = '0.1.0-dev'
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 repositories { mavenCentral() }
 
-// Loom's include is non-transitive. Keep base alongside the three APIs that use it.
-def apiModules = ['fabric-api-base', 'fabric-command-api-v2', 'fabric-lifecycle-events-v1', 'fabric-networking-api-v1']
+// Loom's include is non-transitive. Keep base alongside the server and client APIs that use it.
+def commonApi = ['fabric-api-base', 'fabric-command-api-v2', 'fabric-lifecycle-events-v1', 'fabric-networking-api-v1']
+
+// Client-only modules cannot be hard dependencies on a dedicated server.
+def apiModules = commonApi + [
+    'fabric-screen-api-v1', 'fabric-rendering-v1', 'fabric-message-api-v1', 'fabric-resource-loader-v0'
+]
 
 dependencies {
     minecraft 'com.mojang:minecraft:1.20.1'
@@ -41,7 +46,7 @@ tasks.register('checkBundledApi') {
             def json = new groovy.json.JsonSlurper()
             def metadata = json.parse(jar.getInputStream(jar.getEntry('fabric.mod.json')))
             def required = metadata.depends.keySet().findAll { it.startsWith('fabric-') }
-            assert required.toSorted() == apiModules.toSorted()
+            assert required.toSorted() == commonApi.toSorted()
             def bundled = metadata.jars.collect { nested ->
                 def stream = jar.getInputStream(jar.getEntry(nested.file))
                 new java.util.zip.ZipInputStream(stream).withCloseable { zip ->
@@ -56,3 +61,16 @@ tasks.register('checkBundledApi') {
     }
 }
 tasks.check { dependsOn 'checkBundledApi' }
+
+ext.remappedDistribution = tasks.named('remapJar')
+apply from: '../minecraft1201/curseforge.gradle'
+tasks.curseForgeJar {
+    manifest.from({ zipTree(packaged.get().asFile).matching { include 'META-INF/MANIFEST.MF' }.singleFile })
+    filesMatching('fabric.mod.json') {
+        filter { String line ->
+            def metadata = new groovy.json.JsonSlurper().parseText(line)
+            metadata.entrypoints.client.removeAll { it.endsWith('.LauncherImportEvents') }
+            groovy.json.JsonOutput.toJson(metadata)
+        }
+    }
+}
