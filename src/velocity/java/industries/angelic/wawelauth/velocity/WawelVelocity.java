@@ -2,28 +2,37 @@ package industries.angelic.wawelauth.velocity;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import net.kyori.adventure.text.Component;
 
 import org.slf4j.Logger;
 
+import com.google.common.collect.MapMaker;
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.ResultedEvent.ComponentResult;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
+import com.velocitypowered.api.event.connection.PreLoginEvent;
+import com.velocitypowered.api.event.player.GameProfileRequestEvent;
 import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyPingEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.InboundConnection;
+import com.velocitypowered.api.proxy.LoginPhaseConnection;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.ServerInfo;
 import com.velocitypowered.api.scheduler.ScheduledTask;
+import com.velocitypowered.api.util.GameProfile;
 
 import industries.angelic.wawelauth.wawelcore.admission.AdmissionServer;
 
@@ -32,6 +41,8 @@ public final class WawelVelocity {
 
     private static final Component REFUSED = Component
         .text("Wawel Auth could not confirm this login. Please reconnect.");
+    private final Map<InboundConnection, Boolean> negotiated = new MapMaker().weakKeys()
+        .makeMap();
     private final ProxyServer proxy;
     private final Logger log;
     private final Path directory;
@@ -106,6 +117,28 @@ public final class WawelVelocity {
                 .getHostString());
     }
 
+    @Subscribe
+    public void negotiate(PreLoginEvent event) {
+        if (!ready || !(event.getConnection() instanceof LoginPhaseConnection connection)
+            || connection.getProtocolVersion() != ProtocolVersion.MINECRAFT_1_20) return;
+        connection.sendLoginPluginMessage(
+            MinecraftChannelIdentifier.from(VelocitySessions.NAMES),
+            new byte[] { 1 },
+            response -> {
+                if (response != null && response.length == 1 && response[0] == 1) negotiated.put(connection, true);
+            });
+    }
+
+    // Velocity swaps the inbound handle for a Player after this event. Carry the reply only until LoginEvent.
+    @Subscribe
+    public void profile(GameProfileRequestEvent event) {
+        if (negotiated.remove(event.getConnection()) != null) {
+            event.setGameProfile(
+                event.getGameProfile()
+                    .addProperty(new GameProfile.Property(VelocitySessions.NAMES, "1", "")));
+        }
+    }
+
     @Subscribe(priority = Short.MIN_VALUE)
     public void login(LoginEvent event) {
         Player player = event.getPlayer();
@@ -117,7 +150,15 @@ public final class WawelVelocity {
         }
         if (ready && player.isOnlineMode() && hash != null && player.isActive()) {
             try {
-                sessions.login(hash, player);
+                if (!sessions.login(hash, player)) {
+                    network.disconnect(player);
+                    event.setResult(
+                        ComponentResult.denied(
+                            Component.text(
+                                "Your server name is " + player.getUsername()
+                                    + ". This client needs assigned-name support to join.")));
+                    return;
+                }
                 if (!player.isActive()) network.disconnect(player);
                 else return;
             } catch (IllegalStateException rejected) {

@@ -197,7 +197,7 @@ def client_config(game, args, port, providers):
         defaults.mkdir()
         (game / "config/wawelauth/local.json").write_text(json.dumps({"useOsConfigDir": False}))
         seed_providers(defaults, providers)
-    (game / "options.txt").write_text("version:3465\nguiScale:2\nrenderDistance:3\nsimulationDistance:5\n"
+    (game / "options.txt").write_text("version:3465\nguiScale:0\nrenderDistance:3\nsimulationDistance:5\n"
                                       "maxFps:30\nenableVsync:false\nskipMultiplayerWarning:true\n"
                                       "onboardAccessibility:false\ntutorialStep:none\nlang:en_us\n")
 

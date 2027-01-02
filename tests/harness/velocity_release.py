@@ -19,14 +19,14 @@ from region_owners import Tags
 from server_status import replies
 
 
-def prepare(root, args, first, second):
+def prepare(root, args, first, second, mode="LEGACY"):
     with ZipFile(args.velocity_plugin) as jar:
         require(json.loads(jar.read("velocity-plugin.json"))["id"] == "wawelauth", "wrong plugin descriptor")
         forbidden = ("harness/", "net/minecraft/", "com/velocitypowered/", "cpw/", "org/spongepowered/",
                      "industries/angelic/wawelauth/wawelclient/", "industries/angelic/wawelauth/wawelserver/")
         require(not any(entry.startswith(forbidden) or entry.endswith((".der", ".bin")) for entry in jar.namelist()),
                 "unexpected content in the release jar")
-    network = velocity(root, args, first, second, "LEGACY", ("Wawel Auth ready with",), online=True)
+    network = velocity(root, args, first, second, mode, ("Wawel Auth ready with",), online=True)
     network.forwarded_textures = {}
     network.data = root / "plugins/wawelauth"
     network.data.mkdir(parents=True)

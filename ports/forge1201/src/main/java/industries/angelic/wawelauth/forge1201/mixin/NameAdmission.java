@@ -3,10 +3,12 @@ package industries.angelic.wawelauth.forge1201.mixin;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import industries.angelic.wawelauth.forge1201.LoginDirectory;
+import industries.angelic.wawelauth.forge1201.VelocityBackend;
 import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.login.ServerboundCustomQueryPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerLoginPacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,6 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = ServerLoginPacketListenerImpl.class, remap = false)
 abstract class NameAdmission {
     @Unique private Connection wawelauth$connection;
+    @Unique private volatile VelocityBackend.Login wawelauth$transfer;
     @Unique private LoginDirectory wawelauth$directory;
     @Unique private ServerNames.Reservation wawelauth$reservation;
 
@@ -26,12 +29,34 @@ abstract class NameAdmission {
         wawelauth$connection = connection;
     }
 
+    @Inject(method = {"handleCustomQueryPacket", "m_7223_"}, at = @At("HEAD"), cancellable = true, allow = 1)
+    private void wawelauth$forwarded(ServerboundCustomQueryPacket packet, CallbackInfo ci) {
+        var transfer = wawelauth$transfer;
+        if (transfer != null && packet.getTransactionId() == VelocityBackend.QUERY) {
+            transfer.reply(packet.getData());
+            ci.cancel();
+        }
+    }
+
     // Development and SRG names for 1.20.1. Each injection must match exactly once.
     @Inject(method = {"handleAcceptedLogin", "m_10055_"}, at = @At("HEAD"), cancellable = true, require = 1, allow = 1)
     private void wawelauth$reserve(CallbackInfo ci) {
+        var login = (ServerLoginPacketListenerImpl) (Object) this;
+        var backend = WawelForge.backend();
+        if (backend != null) {
+            if (wawelauth$transfer == null) {
+                if (!backend.accepts(wawelauth$connection.channel())) {
+                    login.disconnect(Component.literal("This server requires a proxy connection."));
+                } else {
+                    wawelauth$transfer = backend.new Login(wawelauth$connection, login.gameProfile.getName());
+                    wawelauth$transfer.request();
+                }
+                ci.cancel();
+            } else if (!wawelauth$transfer.ready(login)) ci.cancel();
+            return;
+        }
         var directory = WawelForge.directory();
         if (directory == null || wawelauth$connection.isMemoryConnection()) return;
-        var login = (ServerLoginPacketListenerImpl) (Object) this;
         try {
             GameProfile verified = login.gameProfile;
             var reservation = directory.reserve(verified);

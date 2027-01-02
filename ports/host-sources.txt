@@ -10,6 +10,8 @@ wawelnet/RequestContext.java
 wawelnet/RouteHandler.java
 wawelserver/AdminHost.java
 wawelserver/AdminWebService.java
+wawelserver/AdmissionWorkers.java
+wawelserver/BackendAdmission.java
 wawelserver/AuthService.java
 wawelserver/FactorService.java
 wawelserver/FactorStore.java

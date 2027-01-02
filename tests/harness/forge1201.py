@@ -122,12 +122,16 @@ def check_status(port, providers):
     return plain
 
 
-def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, expected_paths=None, playing=None):
+def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, expected_paths=None, playing=None,
+         login_query=None, proxy=None, assigned=None):
     # A fresh protocol 763 client and a single synthetic issuer response, local to this run.
     with socket.create_connection((HOST, port), timeout=15) as sock, sock.makefile("rb") as stream:
         send(sock, b"\x00\xfb\x05" + field(HOST.encode()) + port.to_bytes(2, "big") + b"\x02")
         send(sock, b"\x00" + field(name.encode()) + b"\x00")
         challenge = BytesIO(block(stream))
+        if login_query:
+            send(sock, login_query(challenge))
+            challenge = BytesIO(block(stream))
         require(varint(challenge) == 1, "expected the online-mode encryption request")
         server_id, public, nonce = (block(challenge) for _ in range(3))
         key = load_der_public_key(public)
@@ -158,8 +162,14 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
             require(kind == 0 and refusal in block(result).decode(), f"missing refusal for {name}: {refusal}")
         else:
             require(kind == 2, f"expected login success for {name}, received packet {kind}")
-            require(UUID(bytes=result.read(16)) == identity and block(result).decode() == name, "wrong identity")
-            if local_join:
+            require(UUID(bytes=result.read(16)) == identity and block(result).decode() == (assigned or name), "wrong identity")
+            if proxy:
+                proxy(result, Response())
+                # Drain pending chunks so a clean test disconnect does not reset the proxy connection.
+                sock.shutdown(socket.SHUT_WR)
+                while stream.read(65536):
+                    pass
+            elif local_join:
                 properties = {}
                 for _ in range(varint(result)):
                     key, value = block(result), block(result)
@@ -172,7 +182,8 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
             else:
                 require(varint(result) == 1 and block(result) == b"waFixture" and block(result) == b"example",
                         "lost profile properties")
-            require(block(Response()), "expected play traffic")
+            if not proxy:
+                require(block(Response()), "expected play traffic")
             if playing:
                 outgoing = Cipher(algorithms.AES(secret), CFB8(secret)).encryptor()
 
@@ -206,18 +217,18 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
 
 
 @contextmanager
-def running(root, java, generation, *, wa=True, review=False):
+def running(root, java, generation, *, wa=True, startup_error=None, jvm_args=()):
     log = root / f"server-{generation}.log"
-    cmd = [java, "-Xms256M", "-Xmx1400M", "-XX:ActiveProcessorCount=3", "-Duser.home=" + str(root),
+    cmd = [java, *jvm_args, "-Xms256M", "-Xmx1400M", "-XX:ActiveProcessorCount=3", "-Duser.home=" + str(root),
            "-Djava.io.tmpdir=" + str(root), "@" + ARGS, "nogui"]
     with log.open("w") as out:
         process = subprocess.Popen(cmd, cwd=root, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
                                    start_new_session=True, text=True, env={"HOME": str(root), "PATH": os.environ["PATH"]})
     try:
-        if review:
+        if startup_error:
             process.wait(timeout=120)
-            require("Review existing player ownership" in read(log) and "Done (" not in read(log),
-                    "startup did not stop for ownership review")
+            require(startup_error in read(log) and "Done (" not in read(log),
+                    "startup did not stop for " + startup_error)
             yield process, log
             return
         wait(lambda: "Done (" in read(log), "Forge 1.20.1 startup", process, 120)
@@ -300,7 +311,7 @@ def replay(root, args, issuer):
     entries = json.loads(names.read_text())
     retained = [row for row in entries if row["id"] == str(BETA)]
     names.write_text(json.dumps(retained))
-    with running(root, args.java, 3, review=True):
+    with running(root, args.java, 3, startup_error="Review existing player ownership"):
         require(json.loads(names.read_text()) == retained, "unapproved review changed ownership")
         plan = json.loads(review.read_text())
         rows = {UUID(row["uuid"]): row for row in plan["players"]}
@@ -314,7 +325,7 @@ def replay(root, args, issuer):
                                             (5, "second", "WaTaken", "WaTaken is occupied")):
         rows[moved].update(provider=provider, original="WaRenamed", name=name)
         review.write_text(json.dumps(plan))
-        with running(root, args.java, attempt, review=True) as (_, log):
+        with running(root, args.java, attempt, startup_error="Review existing player ownership") as (_, log):
             require(reason in read(log), "unexpected review rejection")
             require((names.read_bytes(), board.read_bytes()) == before, "rejected review changed the world")
     print("Verified provider mismatch and occupied name leave directory and scoreboard unchanged", flush=True)

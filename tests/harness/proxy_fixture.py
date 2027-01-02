@@ -28,7 +28,7 @@ class Velocity(Server):
         super().console("shutdown" if line == "stop" else line)
 
     @contextmanager
-    def running(self, generation):
+    def running(self, generation, *, expected_errors=()):
         self.login_offset = 0
         self.expected_refusals = 0
         with self.launch(generation):
@@ -39,6 +39,10 @@ class Velocity(Server):
             print("Velocity ready")
             yield self
             errors = [line for line in read(self.log).splitlines() if "ERROR]" in line]
+            for expected in expected_errors:
+                match = next((line for line in errors if line.endswith(expected)), None)
+                require(match is not None, "missing Velocity refusal " + expected)
+                errors.remove(match)
             refusal = "Could not confirm your login with the proxy. Please reconnect."
             require(len(errors) <= self.expected_refusals and all(refusal in line for line in errors),
                     "Velocity plugin error during the run")

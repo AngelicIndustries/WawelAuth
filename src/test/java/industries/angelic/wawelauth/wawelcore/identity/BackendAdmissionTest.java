@@ -92,6 +92,20 @@ public class BackendAdmissionTest {
     }
 
     @Test
+    public void proxyNegotiationAppliesToOnlyOneClientConnection() {
+        roster.reserve(new Object(), UUID.randomUUID(), "beta", "Jack", "beta");
+        UUID first = begin();
+        roster.assignedNamesSupported(connection);
+        roster.inspect(first, "first", id, "Jack_2");
+        roster.admit(first, "first", id, "Jack_2", false);
+        roster.connected(connection, "first", first);
+        roster.disconnect(connection);
+        UUID second = begin();
+        roster.inspect(second, "first", id, "Jack_2");
+        Assert.assertThrows(IllegalStateException.class, () -> roster.admit(second, "first", id, "Jack_2", false));
+    }
+
+    @Test
     public void renamedPlayerNeedsSupportEvenOnReconnect() {
         roster.reserve(new Object(), UUID.randomUUID(), "beta", "Jack", "beta");
         UUID attempt = begin();

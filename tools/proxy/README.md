@@ -3,7 +3,7 @@
 ## Standalone Velocity plugin
 
 Experimental target for Velocity 4.2.0 build 30 on Java 25 with fresh
-Crucible dev-286 backends. The proxy authenticates and owns the network
+Crucible dev-286 or Forge 1.20.1 backends. The proxy authenticates and owns the network
 name directory. The backend mod authorizes each transfer before loading
 player data. The old McHarness plugins are test fixtures. Do not install
 them alongside this plugin.
@@ -18,7 +18,7 @@ The build checks its SHA-256 and uses it only as a compile and test dependency.
 ```
 
 Copy the resulting `build/velocity/wawelauth-velocity-*.jar` into
-Velocity's `plugins/`. Use the regular WA mod on each Crucible server.
+Velocity's `plugins/`. Install the matching WA mod on each backend.
 Follow the private network and issuance steps below before first launch.
 
 ### Configure a new network
@@ -27,9 +27,11 @@ Follow the private network and issuance steps below before first launch.
    `plugins/wawelauth/admission/`. The server IDs in `peers` must match
    Velocity's server names and numeric addresses exactly. Every destination
    needs a guarded backend. Keep server names stable.
-2. Set `online-mode = true`, `player-info-forwarding-mode = "LEGACY"` and
-   `force-key-authentication = false` in `velocity.toml`. Configure the
-   legacy game ports on the private network. A minimal server list follows.
+2. Set `online-mode = true` and `force-key-authentication = false` in
+   `velocity.toml`. Set `player-info-forwarding-mode` to `"LEGACY"` for
+   Crucible or `"MODERN"` for Forge 1.20.1. This is a proxy-wide choice.
+   Use one backend type per network. Configure the game ports on the
+   private network. A minimal server list follows.
 
 ```toml
 [servers]
@@ -75,8 +77,10 @@ java -Dmojang.sessionserver=http://127.0.0.1:24451/session/minecraft/hasJoined \
    The comparison tool below does not import them.
 
 WA clients see the enabled providers in the server list before joining.
-The proxy adds its own provider list to the AngelLib-compatible 1.7.10 status reply
-and sends it again after each backend join. It advertises no local
+The proxy adds the provider list to marked status replies. Legacy clients
+also receive a provider map after each backend join. On 1.20.1 the proxy
+negotiates assigned names during client login and includes the provider
+and original name on the profile when needed. It advertises no local
 registration. Keep provider names, URLs and skin domains suitable for
 public display. For compatibility with older clients, set `accountUrl`
 when it cannot be derived from a `/sessionserver` endpoint.
@@ -123,6 +127,27 @@ access to the service user. Keep the CA signing key off all game hosts.
 -Dwawelauth.proxyAddress=10.77.0.1
 -Dwawelauth.proxyAdmission=/etc/wa/admission
 ```
+
+### Forge 1.20.1 backend
+
+Use Forge 47.4.29 on Java 17 with the packaged WA port. Start with a fresh
+world. Use the three backend JVM options above, the private `server-ip`,
+`online-mode=false` and `enforce-secure-profile=false`. Leave Local Auth
+disabled and omit `config/wawelauth/fallback-servers.json`. Copy Velocity's
+`forwarding.secret` into **each backend's admission directory** over the
+protected link. Keep it private and carry it over when replacing the bundle.
+
+WA handles [Velocity modern forwarding](https://docs.papermc.io/velocity/player-information-forwarding/)
+itself. Use a single forwarding handler. The separate admission connection
+confirms the destination and the proxy's durable name reservation before
+Forge loads the player. The backend records `data/wawelauth-velocity` in
+the world and refuses startup if its proxy settings go missing.
+
+This setup uses vanilla-compatible traffic between Velocity and Forge.
+Packs requiring Forge's full login handshake need separate testing. See
+[Velocity's Forge compatibility notes](https://docs.papermc.io/velocity/server-compatibility/).
+Keep existing player saves, privileges and scoreboard assignments out of
+a new network until they have been reconciled with the proxy directory.
 
 ### Rotation
 

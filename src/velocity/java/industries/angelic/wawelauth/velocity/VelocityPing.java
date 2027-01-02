@@ -25,9 +25,10 @@ final class VelocityPing extends ChannelOutboundHandlerAdapter {
     }
 
     void attach(InboundConnection connection) {
-        // AngelLib 1.7.10 sends protocol 5 with a zero port in its status handshake.
+        // Both supported clients request provider discovery with a zero port.
         if (connection.getProtocolState() != ProtocolState.STATUS
-            || connection.getProtocolVersion() != ProtocolVersion.MINECRAFT_1_7_6
+            || (connection.getProtocolVersion() != ProtocolVersion.MINECRAFT_1_7_6
+                && connection.getProtocolVersion() != ProtocolVersion.MINECRAFT_1_20)
             || connection.getVirtualHost()
                 .filter(host -> host.getPort() == 0)
                 .isEmpty())

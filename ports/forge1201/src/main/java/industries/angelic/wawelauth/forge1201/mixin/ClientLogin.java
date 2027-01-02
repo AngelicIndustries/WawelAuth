@@ -8,14 +8,18 @@ import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.forge1201.client.ClientAccount;
 import industries.angelic.wawelauth.forge1201.client.ClientAccounts;
 import industries.angelic.wawelauth.forge1201.client.WorldAccounts;
+import io.netty.buffer.Unpooled;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.Connection;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.login.ClientboundCustomQueryPacket;
 import net.minecraft.network.protocol.login.ClientboundGameProfilePacket;
+import net.minecraft.network.protocol.login.ServerboundCustomQueryPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -61,6 +65,18 @@ abstract class ClientLogin {
         if (wawelauth$account != null && wawelauth$account.nativeSession()) {
             wawelauth$joined = ci.getReturnValue() == null;
         }
+    }
+
+    // Velocity finishes client login before connecting to Forge. Negotiate on this channel only.
+    @Inject(method = {"handleCustomQuery", "m_7254_"}, at = @At("HEAD"), cancellable = true, allow = 1)
+    private void wawelauth$names(ClientboundCustomQueryPacket packet, CallbackInfo ci) {
+        if (!WawelForge.NAMES.equals(packet.getIdentifier())) return;
+        var data = packet.getData();
+        boolean supported = data.readableBytes() == 1 && data.readByte() == 1;
+        wawelauth$connection.channel().attr(WawelForge.PROXY_NAMES).set(supported);
+        var reply = supported ? new FriendlyByteBuf(Unpooled.buffer(1)).writeVarInt(1) : null;
+        wawelauth$connection.send(new ServerboundCustomQueryPacket(packet.getTransactionId(), reply));
+        ci.cancel();
     }
 
     @Inject(method = {"handleGameProfile", "m_7056_"}, at = @At("HEAD"), cancellable = true, allow = 1)

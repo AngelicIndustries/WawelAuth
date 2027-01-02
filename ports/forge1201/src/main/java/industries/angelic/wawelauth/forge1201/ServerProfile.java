@@ -5,12 +5,13 @@ import java.util.UUID;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
+import industries.angelic.wawelauth.wawelcore.session.ProfileHints;
 import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
 
 /** The world owns the play name. The provider owns the UUID, original name and signed properties. */
 public final class ServerProfile {
-    static final String ORIGINAL = "wawelauth:original";
-    static final String ISSUER = "wawelauth:issuer";
+    static final String ORIGINAL = ProfileHints.ORIGINAL;
+    static final String ISSUER = ProfileHints.ISSUER;
 
     private ServerProfile() {}
 
@@ -21,11 +22,8 @@ public final class ServerProfile {
         // Only the server's verified result can supply these hints.
         properties.removeAll(ORIGINAL);
         properties.removeAll(ISSUER);
-        boolean renamed = !entry.name.equals(entry.original);
-        if (renamed) properties.put(ORIGINAL, new Property(ORIGINAL, entry.original));
-        if (sessionUrl != null && (renamed || properties.containsKey("textures")) && !ProviderEndpoint.MOJANG_SESSION.equals(sessionUrl)) {
-            properties.put(ISSUER, new Property(ISSUER, sessionUrl));
-        }
+        ProfileHints.publish(entry.original, entry.name, sessionUrl, properties.containsKey("textures"),
+            (key, value) -> properties.put(key, new Property(key, value)));
         return result;
     }
 

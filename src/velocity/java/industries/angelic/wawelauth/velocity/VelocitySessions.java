@@ -5,6 +5,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -14,17 +15,22 @@ import java.util.concurrent.TimeUnit;
 import com.google.gson.Gson;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.util.GameProfile;
 
 import industries.angelic.wawelauth.wawelcore.data.ProfileProperty;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.identity.ProxyRoster;
+import industries.angelic.wawelauth.wawelcore.session.ProfileHints;
 import industries.angelic.wawelauth.wawelcore.session.ProxyLogins;
 import industries.angelic.wawelauth.wawelcore.session.SessionVerifier;
 
 /** Local hasJoined service for Velocity. Only the matching online login can consume a reservation. */
 final class VelocitySessions implements AutoCloseable {
 
+    static final String NAMES = ProfileHints.NAMES;
+    private final ProxyRoster<Player> roster;
     private static final String PATH = "/session/minecraft/hasJoined";
     private static final Gson JSON = new Gson();
     private final VelocitySettings settings;
@@ -44,6 +50,7 @@ final class VelocitySessions implements AutoCloseable {
 
     VelocitySessions(VelocitySettings settings, ProxyRoster<Player> roster, String endpoint) throws IOException {
         this.settings = settings;
+        this.roster = roster;
         pending = new ProxyLogins<>(roster, System::nanoTime, TimeUnit.SECONDS.toNanos(15));
         int port = localPort(endpoint);
         service = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 16);
@@ -129,8 +136,28 @@ final class VelocitySessions implements AutoCloseable {
         return query;
     }
 
-    void login(String hash, Player player) {
-        pending.attach(hash, player, player.getUniqueId(), player.getUsername());
+    boolean login(String hash, Player player) {
+        var verified = pending.attach(hash, player, player.getUniqueId(), player.getUsername());
+        if (player.getProtocolVersion() != ProtocolVersion.MINECRAFT_1_20) return true;
+        // Modern clients consume provider hints on the profile itself, including other players in Tab.
+        var properties = new ArrayList<>(player.getGameProfileProperties());
+        boolean capable = properties.stream()
+            .anyMatch(p -> NAMES.equals(p.getName()) && "1".equals(p.getValue()));
+        if (capable) roster.assignedNamesSupported(player);
+        properties.removeIf(
+            property -> property.getName()
+                .startsWith("wawelauth:"));
+        if (!capable && !verified.profile.name.equals(player.getUsername())) return false;
+        boolean textures = properties.stream()
+            .anyMatch(p -> "textures".equals(p.getName()));
+        ProfileHints.publish(
+            verified.profile.name,
+            player.getUsername(),
+            verified.issuer,
+            textures,
+            (key, value) -> properties.add(new GameProfile.Property(key, value, "")));
+        player.setGameProfileProperties(properties);
+        return true;
     }
 
     void discard(String hash) {

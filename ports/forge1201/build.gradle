@@ -54,8 +54,9 @@ sourceSets.main.java {
     file('../account-sources.txt').eachLine { pattern -> include "$wa/wawelclient/$pattern" }
     file('../host-sources.txt').eachLine { pattern -> include "$wa/$pattern" }
     include "$wa/wawelnet/BinaryResponse.java", "$wa/wawelnet/HttpsCertificate.java", "$wa/wawelnet/CertificateExpiry.java"
-    include "$wa/wawelserver/TextureFileStore.java"
+    include "$wa/wawelserver/TextureFileStore.java", "$wa/wawelserver/ForwardedProfile.java"
     def core = 'industries/angelic/wawelauth/wawelcore'
+    include "$core/admission/**"
     include "$core/data/**", "$core/storage/*DAO.java", "$core/storage/memory/**", "$core/storage/sqlite/**"
 
     for (def name : [
@@ -65,7 +66,7 @@ sourceSets.main.java {
         'util/NetworkAddress', 'config/FallbackServer', 'config/FallbackServersConfig', 'config/RegistrationPolicy',
         'identity/ServerNames', 'identity/PlayerReview', 'identity/ScoreboardOwners',
         'ping/AccountActionMetadata', 'ping/ProviderAdvertisement', 'ping/ProviderStatus', 'ping/WawelPingPayload',
-        'session/SessionProfile', 'session/SessionVerifier',
+        'session/ProfileHints', 'session/SessionProfile', 'session/SessionVerifier',
         'util/Base64Decoding', 'util/HexUtil', 'util/JsonUtil', 'util/ProviderEndpoint', 'util/StringUtil'
     ]) {
         include "${core}/${name}.java"

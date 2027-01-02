@@ -11,9 +11,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 /** Only immutable transfer data crosses to the worker. The game thread polls without waiting. */
-final class AdmissionWorkers implements AutoCloseable {
+public final class AdmissionWorkers implements AutoCloseable {
 
-    enum Result {
+    public enum Result {
         PENDING,
         REFUSED,
         NEW,
@@ -41,7 +41,7 @@ final class AdmissionWorkers implements AutoCloseable {
             });
     }
 
-    final class Check {
+    public final class Check {
 
         private final long started = clock.getAsLong();
         private Future<Result> future;
@@ -59,7 +59,7 @@ final class AdmissionWorkers implements AutoCloseable {
             return clock.getAsLong() - started >= timeout;
         }
 
-        Result poll() {
+        public Result poll() {
             if (cancelled || future == null) return Result.REFUSED;
             if (expired() || pool.isShutdown()) {
                 cancel();
@@ -77,7 +77,7 @@ final class AdmissionWorkers implements AutoCloseable {
             return Result.REFUSED;
         }
 
-        void cancel() {
+        public void cancel() {
             cancelled = true;
             if (future != null) future.cancel(true);
         }

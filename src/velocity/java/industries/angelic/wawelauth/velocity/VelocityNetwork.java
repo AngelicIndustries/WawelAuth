@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.messages.LegacyChannelIdentifier;
 import com.velocitypowered.api.proxy.server.ServerInfo;
@@ -111,7 +112,7 @@ final class VelocityNetwork implements AdmissionServer.Authority, AutoCloseable 
         if (full.length <= PAYLOAD_LIMIT) packets.add(full);
         else snapshot.providers.forEach((id, url) -> packets.add(PlayerProviderSyncPayload.encodeSingle(id, url)));
         for (Player viewer : snapshot.viewers) {
-            if (!viewer.isActive()) continue;
+            if (!viewer.isActive() || viewer.getProtocolVersion() != ProtocolVersion.MINECRAFT_1_7_6) continue;
             viewer.sendPluginMessage(CAPS, capabilities);
             for (byte[] packet : packets) viewer.sendPluginMessage(PLAYERS, packet);
         }

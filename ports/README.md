@@ -21,6 +21,9 @@ The [shared test list](test-sources.txt) is relative to the root WA test package
 
 ## Forge 1.20.1 server prototype
 
+For a private Velocity backend, follow the [proxy setup](../tools/proxy/README.md#forge-1201-backend).
+The following direct server settings are for standalone installations.
+
 Use a fresh dedicated server with `online-mode=true`. With no provider config or managed world, login follows Minecraft's normal path. To accept external accounts, create `config/wawelauth/fallback-servers.json` before starting the server.
 
 ```json
@@ -159,6 +162,25 @@ python3 -B tests/harness/forge1201.py \
 The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. It tests rejected reviews, a rename with saved scores, trigger state and team membership, and a further restart. Add `--local-auth` to register and join over same-port HTTPS, then restart with a second issuer and check both logins.
 
 Pass `--commands` to verify the UUIDs written by moderation commands with a stale cache and after a restart with no cache. It also checks pre-join grants, cancellation, issuer conflicts, offline removals, selectors, command suggestions before and after op, team and score persistence, and vanilla cache behavior with WA inactive. The `--local-auth` replay covers local aliases.
+
+### Velocity replay
+
+Build the [Velocity plugin](../tools/proxy/README.md) and supply the directory
+containing the pinned Velocity jar. Two disposable Forge backends share
+one proxy. The replay checks discovery, whitelist refusal, same-name
+accounts, a server switch and the resulting UUID saves.
+
+```sh
+python3 -B tests/harness/velocity1201.py \
+  --runtime "$FORGE_SERVER" --eula "$FORGE_SERVER/eula.txt" \
+  --java "$JAVA17_HOME/bin/java" --proxy-java "$JAVA25_HOME/bin/java" \
+  --proxies "$PROXY_DIR" --velocity-plugin "$VELOCITY_PLUGIN" \
+  --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
+```
+
+Add `--fjord "$FJORD" --mcharness "$MCHARNESS"` to check the packaged client,
+skin, cape and Tab face before and after the switch. Add `--shots` with
+a new directory to retain images.
 
 ### Graphical replay
 

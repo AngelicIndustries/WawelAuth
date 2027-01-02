@@ -1,12 +1,8 @@
 package industries.angelic.wawelauth.wawelserver;
 
-import java.io.IOException;
 import java.nio.file.Paths;
-import java.security.GeneralSecurityException;
-import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.NetHandlerPlayServer;
@@ -18,13 +14,10 @@ import net.minecraft.server.network.NetHandlerLoginServer;
 
 import com.google.common.collect.MapMaker;
 import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.properties.Property;
 
 import cpw.mods.fml.common.network.handshake.NetworkDispatcher;
 import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.core.ServerPatches;
-import industries.angelic.wawelauth.wawelcore.admission.AdmissionClient;
-import industries.angelic.wawelauth.wawelcore.admission.AdmissionLink;
 import industries.angelic.wawelauth.wawelserver.AdmissionWorkers.Result;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
@@ -49,59 +42,35 @@ public final class ProxyBackend {
     // Forge asks the configuration manager for a dimension with no connection argument. Use identity, never UUID.
     private static final Map<GameProfile, Boolean> DIMENSIONS = new MapMaker().weakKeys()
         .makeMap();
-    private static volatile ProxyBackend active;
-    private final AdmissionClient authority;
-    private final AdmissionLink network;
-    private final AdmissionWorkers workers = new AdmissionWorkers(2, 32, System::nanoTime, TimeUnit.SECONDS.toNanos(5));
-
-    private ProxyBackend(AdmissionClient authority, AdmissionLink network) {
-        this.network = network;
-        this.authority = authority;
-    }
-
-    static boolean configured(String enabled, String directory, String proxy) {
-        if ("true".equalsIgnoreCase(enabled)) {
-            if (directory == null || directory.trim()
-                .isEmpty()) throw new IllegalStateException("Missing wawelauth.proxyAdmission directory");
-            return true;
-        }
-        if ((enabled != null && !"false".equalsIgnoreCase(enabled)) || directory != null || proxy != null)
-            throw new IllegalStateException("Incomplete proxy backend settings. Check wawelauth.proxyBackend");
-        return false;
-    }
+    private static volatile BackendAdmission active;
 
     public static void start(MinecraftServer server, boolean direct) {
         String directory = System.getProperty("wawelauth.proxyAdmission");
         String proxy = System.getProperty("wawelauth.proxyAddress");
-        boolean enabled = configured(System.getProperty("wawelauth.proxyBackend"), directory, proxy);
+        boolean enabled = BackendAdmission.configured(System.getProperty("wawelauth.proxyBackend"), directory, proxy);
         if (enabled != ServerPatches.PROXY_BACKEND) throw new IllegalStateException("Proxy mode changed since startup");
         if (!enabled) return;
         if (direct || server.isServerInOnlineMode())
             throw new IllegalStateException("Proxy backend requires a separate server without direct auth");
-        AdmissionLink network = new AdmissionLink(server.getHostname(), proxy);
         if (!Guard.class.isAssignableFrom(ServerConfigurationManager.class)
             || !PeerGuard.class.isAssignableFrom(NetHandlerHandshakeTCP.class)
             || !TickGuard.class.isAssignableFrom(NetworkManager.class)
             || !LoginGuard.class.isAssignableFrom(NetHandlerLoginServer.class))
             throw new IllegalStateException("Missing backend admission guard");
-        try {
-            active = new ProxyBackend(new AdmissionClient(Paths.get(directory), network), network);
-        } catch (IOException | GeneralSecurityException failure) {
-            throw new IllegalStateException("Cannot configure proxy admission", failure);
-        }
+        active = new BackendAdmission(Paths.get(directory), server.getHostname(), proxy);
         WawelAuth.LOG.info("[Backend] Ready for proxy admission");
     }
 
     /** Inspect the transport, before legacy forwarding replaces the apparent player address. */
     public static boolean accepts(Channel channel) {
-        ProxyBackend backend = active;
-        return backend != null && backend.network.accepts(channel.localAddress(), channel.remoteAddress());
+        BackendAdmission backend = active;
+        return backend != null && backend.accepts(channel.localAddress(), channel.remoteAddress());
     }
 
     public static void stop() {
-        ProxyBackend previous = active;
+        BackendAdmission previous = active;
         active = null;
-        if (previous != null) previous.workers.close();
+        if (previous != null) previous.close();
         DIMENSIONS.clear();
     }
 
@@ -138,18 +107,15 @@ public final class ProxyBackend {
     /** READY_TO_ACCEPT retries on every server tick. Leave the login handler in place while awaiting inspection. */
     public static boolean inspect(NetHandlerLoginServer login, NetworkManager connection, GameProfile profile) {
         if (!connection.isChannelOpen()) return false;
-        ProxyBackend backend = active;
+        BackendAdmission backend = active;
         Transfer current = connection.channel()
             .attr(TRANSFER)
             .get();
         if (current == null && backend != null) {
-            UUID attempt = takeAttempt(profile);
+            UUID attempt = ForwardedProfile.takeAttempt(profile);
             if (attempt != null) {
                 Transfer transfer = new Transfer(login, attempt, profile);
-                UUID id = transfer.id;
-                String name = transfer.name;
-                transfer.check = backend.workers
-                    .submit(() -> backend.authority.existingOwner(attempt, id, name) ? Result.RETURNING : Result.NEW);
+                transfer.check = backend.inspect(attempt, transfer.id, transfer.name);
                 connection.channel()
                     .attr(TRANSFER)
                     .set(transfer);
@@ -190,7 +156,7 @@ public final class ProxyBackend {
         Transfer transfer = connection.channel()
             .attr(TRANSFER)
             .get();
-        ProxyBackend backend = active;
+        BackendAdmission backend = active;
         if (transfer != null && transfer.inspected
             && backend != null
             && connection.isChannelOpen()
@@ -210,12 +176,8 @@ public final class ProxyBackend {
                 transfer.player = player;
                 transfer.handler = handler;
                 transfer.manager = manager;
-                UUID attempt = transfer.attempt;
-                UUID id = transfer.id;
-                String name = transfer.name;
                 boolean capable = AssignedNameSupport.supported(connection.channel());
-                transfer.check = backend.workers.submit(
-                    () -> backend.authority.confirm(attempt, id, name, capable) ? Result.ADMITTED : Result.REFUSED);
+                transfer.check = backend.confirm(transfer.attempt, transfer.id, transfer.name, capable);
                 return false;
             }
         }
@@ -251,22 +213,5 @@ public final class ProxyBackend {
         WawelAuth.LOG.info("[Backend] Refused before player data");
         NetworkDispatcher.get(connection)
             .rejectHandshake(DENIED);
-    }
-
-    static UUID takeAttempt(GameProfile profile) {
-        Collection<Property> properties = profile.getProperties()
-            .removeAll(AdmissionClient.PROPERTY);
-        if (properties.size() != 1 || profile.getId() == null || profile.getName() == null) return null;
-        String value = properties.iterator()
-            .next()
-            .getValue();
-        if (value == null) return null;
-        try {
-            UUID attempt = UUID.fromString(value);
-            return attempt.toString()
-                .equals(value) ? attempt : null;
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
     }
 }

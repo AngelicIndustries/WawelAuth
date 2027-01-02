@@ -127,6 +127,11 @@ public final class ProxyRoster<C> {
         return pending.entry();
     }
 
+    /** Modern Velocity negotiates support on the client connection before any backend is selected. */
+    public synchronized void assignedNamesSupported(C connection) {
+        player(connection).supportsAssignedNames = true;
+    }
+
     /** The legacy forwarding control has no separate backend callback. */
     public synchronized Entry connected(C connection, String backend) {
         if (requireAdmission) throw new IllegalStateException("Backend admission required");
