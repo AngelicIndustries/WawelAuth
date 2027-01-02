@@ -293,6 +293,40 @@ in `servers.*.holds` and `proposal.reserve`, including placeholders used by
 commands or mods. Resolve any pending `wawelauth-names-review.json` on
 the direct-login copy first.
 
+### Expand a stopped proxy directory
+
+Pass `--proxy` to both tools with a stopped copy of the WA plugin directory.
+Only `names.db` and `velocity.json` are needed. Supply the **incoming**
+direct-login worlds as named inputs. Keep backups of all existing network
+worlds for rollback. This command builds a separate trial database.
+
+```sh
+python3 -B tools/proxy/plan.py --forge1201 --wa "$FORGE_WA" \
+    --proxy /backups/proxy/plugins/wawelauth creative=/backups/creative > expansion.json
+# Inspect expansion.json and save its SHA-256 as APPROVED_SHA256.
+python3 -B tools/proxy/stage.py --forge1201 --wa "$FORGE_WA" \
+    --proxy /backups/proxy/plugins/wawelauth creative=/backups/creative \
+    --approve "$APPROVED_SHA256" --output /private/staging/names.db
+```
+
+For 1.7.10 omit `--forge1201` and use its assembled WA jar. Review
+`servers.@proxy` and `proposal.additions` alongside the full proposal.
+The proxy's existing owners and holds remain in the result. Identical
+assignments collapse to one row. An existing hold keeps its source.
+Owner conflicts, including different original names, require review.
+An unresolved grant on a new backend still blocks the plan.
+
+The comparison includes the proxy's current storage rules and any new
+requirements. Check warnings about additional rules and issuers absent
+from the enabled list. A disabled issuer's names stay reserved. This tool
+never edits provider trust. Review and update the trial configuration
+separately. Changes to either proxy input invalidate approval.
+
+Use a closed backup without SQLite sidecars. The tool rejects unexpected
+populated tables and changed directory columns. Do not use a server
+account database in place of the proxy file. For the offline tests run
+`python3 -B tools/proxy/test_expand.py "$WA"`.
+
 ## Stage an approved directory offline
 
 Use an immutable stopped snapshot throughout review and staging. Inspect

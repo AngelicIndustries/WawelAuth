@@ -3,6 +3,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.sql.DriverManager;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -22,6 +23,7 @@ public final class ReviewNames {
         }
     }
 
+    private static final String PROXY = "@proxy";
     private final Map<UUID, Owner> ids = new HashMap<>();
     private final Map<String, Owner> names = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, String> holds = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -72,6 +74,8 @@ public final class ReviewNames {
         if (!id.toString().equalsIgnoreCase(uuid))
             throw new IllegalArgumentException("Invalid UUID on " + server);
         String issuer = "local".equals(recorded) ? local : ProviderEndpoint.key(recorded);
+        if (server.equals(PROXY) && (!id.toString().equals(uuid) || !recorded.equals(issuer)))
+            throw new IllegalArgumentException("Noncanonical proxy owner for " + id);
         if (issuer == null) {
             conflict("Unmapped issuer", server + "/" + id);
             issuer = "unmapped:" + server;
@@ -95,9 +99,40 @@ public final class ReviewNames {
             String[] fields = line.split("\\t", -1);
             String server = fields[0];
             if (!snapshots.containsKey(server)) throw new IllegalArgumentException("Unknown world");
-            if (fields.length == 5) assignment(server, locals.get(server), fields[1], fields[2], fields[3], fields[4]);
+            if (server.equals(PROXY)) {
+                if (fields.length != 2) throw new IllegalArgumentException("Invalid provider record");
+                row("provider", PROXY, ProviderEndpoint.key(fields[1]));
+            } else if (fields.length == 5) assignment(server, locals.get(server), fields[1], fields[2], fields[3], fields[4]);
             else if (fields.length == 2) hold(server, fields[1], "scoreboard.dat");
             else throw new IllegalArgumentException("Invalid world inventory");
+        }
+    }
+
+    // A proxy initializes the shared SQLite schema but only uses the two directory tables.
+    // A newer schema or another populated table needs a separate migration.
+    private static void checkProxy(Connection db) throws Exception {
+        try (var query = db.createStatement(); var rows = query.executeQuery("PRAGMA integrity_check")) {
+            if (!rows.next() || !"ok".equals(rows.getString(1)) || rows.next())
+                throw new IllegalArgumentException("Incomplete proxy database");
+        }
+        try (var query = db.createStatement(); var tables = query.executeQuery(
+                "SELECT name, type FROM sqlite_master WHERE type != 'index' AND name NOT GLOB 'sqlite_*'")) {
+            while (tables.next()) {
+                String name = tables.getString(1);
+                if (!"table".equals(tables.getString(2))) throw new IllegalArgumentException("Unexpected proxy schema");
+                if ("server_names".equals(name) || "server_name_holds".equals(name)) {
+                    int columns = "server_names".equals(name) ? 4 : 2;
+                    try (var check = db.createStatement(); var rows = check.executeQuery("SELECT * FROM " + name + " LIMIT 0")) {
+                        if (rows.getMetaData().getColumnCount() != columns)
+                            throw new IllegalArgumentException("Unexpected proxy directory columns");
+                    }
+                    continue;
+                }
+                if (!name.matches("[a-zA-Z0-9_]+")) throw new IllegalArgumentException("Unexpected proxy table");
+                try (var check = db.createStatement(); var data = check.executeQuery("SELECT 1 FROM \"" + name + "\" LIMIT 1")) {
+                    if (data.next()) throw new IllegalArgumentException("Unexpected data in proxy table " + name);
+                }
+            }
         }
     }
 
@@ -110,15 +145,17 @@ public final class ReviewNames {
         String uri = "jdbc:sqlite:" + file.toUri().toASCIIString() + "?mode=ro&immutable=1";
         try (var db = DriverManager.getConnection(uri); var query = db.createStatement()) {
             query.execute("PRAGMA query_only=ON");
+            boolean proxy = server.equals(PROXY);
+            if (proxy) checkProxy(db);
             String owners = "SELECT profile_uuid, issuer, name" + (inventory ? ", original" : "");
             try (var rows = query.executeQuery(owners + " FROM server_names ORDER BY name")) {
                 while (rows.next()) {
-                    if (modern) throw new IllegalArgumentException("Unexpected legacy assignments on " + server);
+                    if (modern && !proxy) throw new IllegalArgumentException("Unexpected legacy assignments on " + server);
                     assignment(server, local, rows.getString(1), rows.getString(2),
                         inventory ? rows.getString(4) : null, rows.getString(3));
                 }
             }
-            if (inventory) {
+            if (inventory && !proxy) {
                 try (var rows = query.executeQuery("SELECT profile_uuid, list_type, provider_key "
                         + "FROM user_list_provider_bindings ORDER BY profile_uuid, list_type")) {
                     while (rows.next()) row("binding", server, rows.getString(1), rows.getString(2), rows.getString(3));
@@ -141,6 +178,10 @@ public final class ReviewNames {
         for (String arg : args) {
             if (arg.equals("--inventory")) inventory = true;
             else if (arg.equals("--forge1201")) modern = true;
+            else if (arg.startsWith("--proxy=")) {
+                if (snapshots.putIfAbsent(PROXY, Path.of(arg.substring(8))) != null)
+                    throw new IllegalArgumentException("Duplicate proxy snapshot");
+            }
             else if (arg.equals("--enderstorage")) ender = true;
             else if (arg.equals("--galacticraft")) galacticraft = true;
             else {
@@ -162,8 +203,8 @@ public final class ReviewNames {
             throw new IllegalArgumentException("Supply named snapshots for all servers");
         Class.forName("org.sqlite.JDBC");
         ReviewNames review = new ReviewNames(ender, galacticraft, inventory);
-        if (modern) {
-            if (!inventory) throw new IllegalArgumentException("Use plan.py for Forge 1.20.1 worlds");
+        if (modern || snapshots.containsKey(PROXY)) {
+            if (!inventory) throw new IllegalArgumentException("Use plan.py for world or proxy snapshots");
             review.worlds(snapshots, locals);
         }
         for (var entry : snapshots.entrySet()) {

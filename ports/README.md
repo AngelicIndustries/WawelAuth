@@ -195,6 +195,11 @@ scores and privileges, then runs the planner and stages a trial directory.
 The replay checks transfers and a reserved scoreboard name before returning
 to direct login on both original worlds. It takes no real world paths.
 
+Use `--expand` to start Velocity with the first world's assignments, stop it,
+and [add the second world](../tools/proxy/README.md#expand-a-stopped-proxy-directory).
+The replay checks the additions, tests both held names, then starts Velocity
+again with the original database and verifies rollback.
+
 For a pack requiring the Forge handshake, add these arguments to the graphical replay.
 
 ```sh

@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from uuid import UUID
 
 from backend_admission import check_peers, provision
 from fixture_network import BACKENDS, NETWORKS, PROXY
@@ -136,17 +137,29 @@ def direct_world(source, args, issuer, index, port, *, seed):
         join(port, issuer, "WaAlpha", ALPHA, "first/sessionserver", proxy=admitted,
              expected_paths=["/first/sessionserver/session/minecraft/hasJoined"])
         wait(lambda: "WaAlpha left the game" in read(log), "direct logout", server)
+        if args.expand and seed and index == 1:
+            # This issuer's player previously used a different original name on the incoming world.
+            issuer.players["second"] = ("WaAlpha_2", BETA)
+            try:
+                join(port, issuer, "WaAlpha_2", BETA, "second/sessionserver",
+                     proxy=lambda profile, stream: require(block(stream), "missing second player"),
+                     expected_paths=[f"/{key}/sessionserver/session/minecraft/hasJoined" for key in ("first", "second")])
+                wait(lambda: "WaAlpha_2 left the game" in read(log), "incoming player logout", server)
+                commands(server, log, "scoreboard players set NewHold kept 42")
+            finally:
+                issuer.players["second"] = ("WaAlpha", BETA)
 
 
 def migrate(root, args, issuer, providers, targets, network):
     tools = Path(__file__).resolve().parents[2] / "tools/proxy"
     inputs = ["--forge1201", "--wa", args.wa, "--java", args.proxy_java]
+    snapshots = []
     originals = []
     for index, target in enumerate(targets):
         source = root / ("snapshot-" + target.root.name)
         source.mkdir()
         port = prepare(source, args, providers, check_ip=False)
-        inputs.append(target.root.name + "=" + str(source))
+        snapshots.append(target.root.name + "=" + str(source))
         originals.append((source, port))
         direct_world(source, args, issuer, index, port, seed=True)
         # Operate exclusively on the trial copy. Leave the source directory and access database intact.
@@ -155,19 +168,38 @@ def migrate(root, args, issuer, providers, targets, network):
         for name in ("whitelist.json", "ops.json", "banned-players.json"):
             shutil.copyfile(source / name, target.root / name)
 
-    def run(tool, *options):
-        result = subprocess.run([sys.executable, "-B", tools / tool, *inputs, *options],
-                                capture_output=True, timeout=90)
-        require(result.returncode == 0, (result.stderr or result.stdout).decode()[:2400])
-        return result.stdout
+    def stage(snapshots, expected):
+        def run(tool, *options):
+            result = subprocess.run([sys.executable, "-B", tools / tool, *inputs, *snapshots, *options],
+                                    capture_output=True, timeout=90)
+            require(result.returncode == 0, (result.stderr or result.stdout).decode()[:2400])
+            return result.stdout
 
-    raw = run("plan.py")
-    report = json.loads(raw)
-    expected = {str(ALPHA): dict(issuer=providers[0]["sessionServerUrl"], original="WaAlpha", name="WaAlpha")}
-    require(report["proposal"] == dict(keep=expected, reserve=["WaTaken"]), "wrong existing world proposal")
+        raw = run("plan.py")
+        require(json.loads(raw)["proposal"] == expected, "wrong existing world proposal")
+        receipt = json.loads(run("stage.py", "--approve", hashlib.sha256(raw).hexdigest(), "--output", path))
+        require(receipt["database_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest(), "wrong staged directory")
+
     path = network.data / "names.db"
-    receipt = json.loads(run("stage.py", "--approve", hashlib.sha256(raw).hexdigest(), "--output", path))
-    require(receipt["database_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest(), "wrong staged directory")
+    keep = {str(ALPHA): dict(issuer=providers[0]["sessionServerUrl"], original="WaAlpha", name="WaAlpha")}
+    expected = dict(keep=keep, reserve=["WaTaken"])
+    if args.expand:
+        stage(snapshots[:1], expected)
+        with network.running(0):
+            print("Started Velocity with the first world's reviewed directory")
+        previous = root / "prior-proxy"
+        previous.mkdir()
+        require(not list(network.data.glob("names.db-*")), "proxy has outstanding database sidecars")
+        path.rename(previous / "names.db")
+        shutil.copyfile(network.data / "velocity.json", previous / "velocity.json")
+        before = hashlib.sha256((previous / "names.db").read_bytes()).digest()
+        keep[str(BETA)] = dict(issuer=providers[1]["sessionServerUrl"], original="WaAlpha_2", name="WaAlpha_2")
+        expected.update(reserve=["NewHold", "WaTaken"], additions=dict(owners=[str(BETA)], holds=["NewHold"]))
+        stage(["--proxy", previous, snapshots[1]], expected)
+        require(hashlib.sha256((previous / "names.db").read_bytes()).digest() == before, "proxy snapshot changed")
+        print("Verified expansion preserves the original proxy, adds one owner and one hold")
+    else:
+        stage(snapshots, expected)
     print("Staged two stopped Forge worlds with a shared player and a scoreboard hold")
     return originals
 
@@ -211,14 +243,15 @@ def replay(root, args, issuer):
         shutil.copyfile(args.ambassador, network.root / "plugins/ambassador.jar")
         network.plugins += ("Loaded plugin ambassador",)
     configure(network, providers)
-    if args.migrate:
-        originals = migrate(root, args, issuer, providers, (first, second), network)
     secret = network.root / "forwarding.secret"
     secret.write_text(secrets.token_hex(32))
     for server in (backend, other):
         shutil.copyfile(secret, root / "tls" / server.name / "forwarding.secret")
     toml = network.root / "velocity.toml"
     toml.write_text(read(toml).replace("[advanced]", "[advanced]\ncompression-threshold = -1\nlogin-ratelimit = 0"))
+
+    if args.migrate:
+        originals = migrate(root, args, issuer, providers, (first, second), network)
 
     def start(server):
         options = ("-Dwawelauth.proxyBackend=true", "-Dwawelauth.proxyAdmission=" + str(root / "tls" / server.root.name),
@@ -297,15 +330,19 @@ def replay(root, args, issuer):
                 wait(lambda: name + " left the game" in read(log)[offset:], "world leave", process)
 
         if not args.pack_jars:
+            prior_count = 2 if args.expand else 1
             if args.migrate:
-                require(len(owners()) == 1, "missing staged owner")
+                require(len(owners()) == prior_count, "missing staged owner")
                 # First admits by whitelist, second by operator status. Neither grant belongs to the other UUID.
                 visit(ALPHA, "first")
-                issuer.players["second"] = ("WaTaken", BETA)
-                login(BETA, "second", refusal="WaTaken_2", username="WaTaken")
+                # Use a new UUID. Returning owners keep their assignment even after a provider rename.
+                for held in (("WaTaken", "NewHold") if args.expand else ("WaTaken",)):
+                    guest = UUID(int=3)
+                    issuer.players["second"] = (held, guest)
+                    login(guest, "second", refusal=held + "_2", username=held)
                 issuer.players["second"] = ("WaAlpha", BETA)
                 visit(BETA, "second", True, "WaAlpha_2")
-                require(len(owners()) == 1, "refused join changed the staged directory")
+                require(len(owners()) == prior_count, "refused join changed the staged directory")
                 commands(process2, log2, "whitelist off")
             else:
                 visit(ALPHA, "first", True)
@@ -314,7 +351,7 @@ def replay(root, args, issuer):
             if not args.migrate:
                 visit(ALPHA, "first")
             login(BETA, "second", refusal="WaAlpha_2")
-            require(len(owners()) == 1, "unsupported rename committed")
+            require(len(owners()) == prior_count, "unsupported rename committed")
             visit(BETA, "second", assigned="WaAlpha_2")
             login(BETA, "second", refusal="WaAlpha_2")
         if args.fjord:
@@ -326,8 +363,11 @@ def replay(root, args, issuer):
             for filename, active in (("ops.json", index == 1), ("whitelist.json", index == 0)):
                 ids = [row["uuid"] for row in json.loads(read(folder / filename))]
                 require(ids == ([str(ALPHA)] if active else []), "access list changed during migration")
-        with closing(sqlite3.connect((network.data / "names.db").as_uri() + "?mode=ro", uri=True)) as db:
-            require(db.execute("SELECT name FROM server_name_holds").fetchall() == [("WaTaken",)], "lost score hold")
+        # Even a read-only connection can recreate sidecars on a stopped WAL database.
+        require(not list(network.data.glob("names.db-*")), "proxy shutdown left SQLite sidecars")
+        with closing(sqlite3.connect((network.data / "names.db").as_uri() + "?immutable=1", uri=True)) as db:
+            holds = [("NewHold",), ("WaTaken",)] if args.expand else [("WaTaken",)]
+            require(db.execute("SELECT name FROM server_name_holds ORDER BY name").fetchall() == holds, "lost score hold")
         print("Verified migrated inventories, teams, scores, per-backend privileges and held name")
     require((other / "world/playerdata" / f"{BETA}.dat").is_file(), "wrong transfer UUID")
     for identity in (ALPHA, BETA):
@@ -335,6 +375,14 @@ def replay(root, args, issuer):
     require(not (backend / "world/data/wawelauth-names.json").exists(), "second name directory")
     with running(backend, args.java, 2, launch_prefix=first.prefix, startup_error="This world requires WA proxy admission"):
         print("Verified protected world refuses startup without proxy settings")
+    if args.expand:
+        path = network.data / "names.db"
+        require(not list(network.data.glob("names.db-*")), "trial directory still open")
+        path.rename(root / "trial.db")
+        shutil.copyfile(root / "prior-proxy/names.db", path)
+        with network.running(2):
+            require(owners() == [(str(ALPHA), providers[0]["sessionServerUrl"], "WaAlpha")], "proxy rollback failed")
+        print("Verified restart with the pre-expansion proxy database")
     if args.migrate:
         rollback(args, issuer, originals)
 
@@ -345,10 +393,12 @@ def main():
         parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
     for option in ("fjord", "mcharness", "forge-mods", "ambassador", "pcf"):
         parser.add_argument("--" + option, type=lambda value: Path(value).resolve(strict=True))
+    parser.add_argument("--expand", action="store_true", help="rehearse adding the second world to a stopped proxy")
     parser.add_argument("--migrate", action="store_true", help="rehearse stopped-world migration and rollback")
     parser.add_argument("--split-hosts", action="store_true", help="use separate backend addresses")
     parser.add_argument("--shots", type=Path)
     args = arguments(parser)
+    args.migrate |= args.expand
     if bool(args.fjord) != bool(args.mcharness):
         parser.error("Pass --fjord and --mcharness together for a graphical replay")
     args.pack_jars = pack_jars(parser, args)

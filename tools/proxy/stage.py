@@ -9,14 +9,19 @@ import sqlite3
 import sys
 import tempfile
 
-from plan import REVIEW_ERRORS, arguments, closed, digest, pairs, plan, report_bytes, verify_inputs
+from plan import PROXY, REVIEW_ERRORS, arguments, closed, digest, pairs, plan, report_bytes, verify_inputs
 
 
 def rows(report):
     names = [(uid, owner["issuer"], owner["original"], owner["name"])
              for uid, owner in report["proposal"]["keep"].items()]
     holds = []
+    prior = report["servers"].get(PROXY, {}).get("holds", {})
     for name in report["proposal"]["reserve"]:
+        if name in prior:
+            # Preserve the original reservation verbatim, including on repeated expansions.
+            holds.append((name, prior[name]))
+            continue
         sources = {server["holds"][name] for server in report["servers"].values() if name in server["holds"]}
         holds.append((name, ", ".join(sorted(sources))))
     return sorted(names), holds
@@ -43,7 +48,10 @@ def stage(args):
         raise ValueError("supply the SHA-256 of the reviewed JSON report")
     parent = args.output.parent.resolve(strict=True)
     output = parent / args.output.name
-    if any(parent.is_relative_to(Path(root).resolve(strict=True)) for root in pairs(args.servers).values()):
+    roots = list(pairs(args.servers).values())
+    if getattr(args, "proxy", None):
+        roots.append(args.proxy)
+    if any(parent.is_relative_to(Path(root).resolve(strict=True)) for root in roots):
         raise ValueError("stage outside the source snapshots")
     if os.path.lexists(output):
         raise ValueError("output already exists")

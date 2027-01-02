@@ -50,6 +50,7 @@ def nbt(path, *fields, keys_at=None):
         raise ValueError(f"{path}: {error}") from error
 
 
+PROXY = "@proxy"  # Outside the permitted backend label alphabet.
 PLAYER_LISTS = ("ops.json", "whitelist.json", "banned-players.json")
 SIDECARS = ("-wal", "-shm", "-journal")
 
@@ -340,13 +341,58 @@ def forge_inventory(label, server):
             yield label + "\t" + name
 
 
+class ProxySnapshot:
+    """Only the stopped plugin directory's names and configuration enter the review."""
+    def __init__(self, root):
+        self.root = checked(Path(root)).resolve(strict=True)
+        self.db = checked(self.root / "names.db")
+        self.config = checked(self.root / "velocity.json")
+        self.owners, self.holds = {}, {}
+        self.blockers, self.warnings, self.enabled = [], [], []
+
+    def fingerprint(self):
+        closed(self.db)
+        return dict(database=digest(self.db), config=digest(self.config))
+
+    def settings(self):
+        config = json.loads(self.config.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+        providers = config["fallbackServers"]
+        if not isinstance(providers, list):
+            raise ValueError("Expected a provider list in velocity.json")
+        self.urls = []
+        for provider in providers:
+            if not isinstance(provider.get("enabled", True), bool):
+                raise ValueError("Expected a boolean enabled setting")
+            if provider.get("enabled", True):
+                url = provider["sessionServerUrl"]
+                if not isinstance(url, str) or not url or any(c in url for c in "?#\r\n\t"):
+                    raise ValueError("Invalid proxy provider endpoint")
+                self.urls.append(url)
+        if not self.urls:
+            raise ValueError("No enabled proxy provider")
+        for field in ("galacticraft", "enderStorage"):
+            if not isinstance(config.get(field, False), bool):
+                raise ValueError(f"Expected boolean {field} in velocity.json")
+        return config
+
+    def inspect(self):
+        if len(self.enabled) != len(set(self.enabled)):
+            self.blockers.append("Duplicate enabled proxy provider")
+        return dict(holds=self.holds, enabled=self.enabled, warnings=self.warnings, blockers=self.blockers)
+
+
 def compare(args, snapshots, flags):
     command = [args.java, "-Dfile.encoding=UTF-8", "-cp", args.wa, HERE / "ReviewNames.java", "--inventory",
                *flags, *("--local=" + value for value in args.local),
-               *(f"{key}={s.db}" for key, s in snapshots.items())]
+               *(f"{key}={s.db}" for key, s in snapshots.items() if key != PROXY)]
     inventory = ""
+    if PROXY in snapshots:
+        proxy = snapshots[PROXY]
+        command.append(f"--proxy={proxy.db}")
+        inventory = "".join(f"{PROXY}\t{url}\n" for url in proxy.urls)
     if "--forge1201" in flags:
-        inventory = "".join(line + "\n" for key, server in snapshots.items() for line in forge_inventory(key, server))
+        inventory += "".join(line + "\n" for key, server in snapshots.items() if key != PROXY
+                             for line in forge_inventory(key, server))
     result = subprocess.run(command, input=inventory, capture_output=True, encoding="utf-8", timeout=120)
     if result.returncode not in (0, 2):
         raise ValueError("Directory comparison failed. Check closed backups, WA schema and JDK.\n" + result.stderr)
@@ -358,7 +404,9 @@ def compare(args, snapshots, flags):
             blockers.append(label + "  " + values[0])
             continue
         server = snapshots[label]
-        if kind == "owner":
+        if kind == "provider" and label == PROXY:
+            server.enabled.append(values[0])
+        elif kind == "owner":
             uid, issuer, original, name, source = values
             if uid in server.owners:
                 raise ValueError(f"duplicate UUID on {label}")
@@ -369,6 +417,8 @@ def compare(args, snapshots, flags):
             server.owners[uid] = dict(issuer=display, source=source, original=original, name=name)
         elif kind == "hold":
             name, source = values
+            if label == PROXY and name in server.holds:
+                raise ValueError("Duplicate proxy hold")
             server.holds[name] = source
         elif kind == "binding":
             uid, category, provider = values
@@ -401,6 +451,8 @@ def sources(args):
         raise ValueError("unknown server in world or issuer mapping")
     modern = getattr(args, "forge1201", False)
     snapshots = {key: Snapshot(key, root, worlds.get(key, "world"), modern) for key, root in sorted(roots.items())}
+    if getattr(args, "proxy", None):
+        snapshots[PROXY] = ProxySnapshot(args.proxy)
     if len({s.root for s in snapshots.values()}) != len(snapshots):
         raise ValueError("duplicate snapshot")
     return snapshots
@@ -420,9 +472,12 @@ def plan(args):
     snapshots = sources(args)
     inputs = fingerprints(args, snapshots)
     flags = ["--forge1201"] if getattr(args, "forge1201", False) else []
-    if args.galacticraft or any(s.stations for s in snapshots.values()):
+    proxy = snapshots.get(PROXY)
+    settings = proxy.settings() if proxy else {}
+    worlds = [s for label, s in snapshots.items() if label != PROXY]
+    if args.galacticraft or settings.get("galacticraft") or any(s.stations for s in worlds):
         flags.append("--galacticraft")
-    if args.enderstorage or any(s.storage.exists() for s in snapshots.values()):
+    if args.enderstorage or settings.get("enderStorage") or any(s.storage.exists() for s in worlds):
         flags.append("--enderstorage")
     blockers = compare(args, snapshots, flags)
     servers = {key: s.inspect() for key, s in snapshots.items()}
@@ -433,6 +488,13 @@ def plan(args):
     for uid, rows in assignments.items():
         if len({row["original"] for row in rows.values()}) > 1:
             blockers.append(f"Verify different provider usernames for {uid}")
+    if proxy:
+        for uid, rows in assignments.items():
+            if any(owner["issuer"] not in proxy.enabled for owner in rows.values()):
+                proxy.warnings.append(f"No enabled proxy provider for {uid}. Ownership stays reserved.")
+        for field in ("galacticraft", "enderStorage"):
+            if "--" + field.lower() in flags and not settings.get(field):
+                proxy.warnings.append(f"Enable {field} in the trial proxy configuration before startup")
     count = len(blockers) + sum(len(s.blockers) for s in snapshots.values())
     warnings = sum(len(s.warnings) for s in snapshots.values())
     proposal = None
@@ -444,6 +506,9 @@ def plan(args):
             keep[uid] = {k: owner[k] for k in ("issuer", "original", "name")}
         reserve = sorted({name for s in snapshots.values() for name in s.holds})
         proposal = dict(keep=keep, reserve=reserve)
+        if proxy:
+            proposal["additions"] = dict(owners=sorted(keep.keys() - proxy.owners.keys()),
+                                         holds=sorted(set(reserve) - proxy.holds.keys()))
     return dict(status="blocked" if count else "review", blockers=count, warnings=warnings, rules=flags,
                 conflicts=blockers, proposal=proposal, assignments=assignments, servers=servers,
                 version=1, inputs=inputs)
@@ -457,6 +522,7 @@ def arguments(description):
     cli = argparse.ArgumentParser(description=description, allow_abbrev=False)
     cli.add_argument("--java", default="java", help="JDK 25 java executable")
     cli.add_argument("--wa", required=True, help="assembled WA mod jar")
+    cli.add_argument("--proxy", type=Path, help="stopped WA proxy folder containing names.db and velocity.json")
     cli.add_argument("--local", action="append", default=[], metavar="SERVER=SESSION_URL")
     cli.add_argument("--world", action="append", default=[], metavar="SERVER=DIRECTORY")
     cli.add_argument("--forge1201", action="store_true", help="read Forge 1.20.1 world names and access bindings")
