@@ -41,6 +41,14 @@ def texture_png(color, height, width=64):
 
 
 class LoginFixture(Provider):
+    def json_response(self, value):
+        body = json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def properties(self, name, identity):
         route = next(key for key, player in self.server.players.items() if player == (name, identity))
         root = f"http://{HOST}:{self.server.server_port}/{route}"
@@ -60,14 +68,21 @@ class LoginFixture(Provider):
         route, _, path = self.path.lstrip("/").partition("/")
         if route in PLAYERS:
             name, uid = self.server.players[route]
-            if path == f"sessionserver/session/minecraft/profile/{uid.hex}?unsigned=false":
-                body = json.dumps({"name": name, "id": uid.hex, "properties": self.properties(name, uid)}).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
+            # The launcher loads account settings and a public profile before the first join.
+            if path == "minecraftservices/player/attributes":
+                flags = {key: {"enabled": key in ("onlineChat", "multiplayerServer")}
+                         for key in ("onlineChat", "multiplayerServer", "multiplayerRealms", "telemetry", "optionalTelemetry")}
+                return self.json_response({"privileges": flags, "banStatus": {"bannedScopes": {}},
+                                           "profanityFilterPreferences": {"profanityFilterOn": False}})
+            if path == "minecraftservices/privacy/blocklist":
+                return self.json_response({"blockedProfiles": []})
+            profile = f"sessionserver/session/minecraft/profile/{uid.hex}"
+            if path in (profile + "?unsigned=true", profile + "?unsigned=false"):
+                properties = self.properties(name, uid)
+                if path.endswith("?unsigned=true"):
+                    for item in properties:
+                        item.pop("signature", None)
+                return self.json_response({"name": name, "id": uid.hex, "properties": properties})
         if route in PLAYERS and path in ("", "skin.png", "cape.png"):
             self.server.downloads.append((route, path))
             if not path:
@@ -88,9 +103,7 @@ class LoginFixture(Provider):
             self.wfile.write(body)
             return
         if self.path.endswith("/publickeys"):
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'{"profilePropertyKeys":[],"playerCertificateKeys":[]}')
+            self.json_response({"profilePropertyKeys": [], "playerCertificateKeys": []})
         elif "/hasJoined?" in self.path:
             super().do_GET()
         else:
@@ -235,7 +248,7 @@ def server_list(port, *, old_launcher=False):
     def entry(name, extra=b""):
         return b"\x08" + utf("name") + utf(name) + b"\x08" + utf("ip") + address + extra + b"\0"
 
-    entries = [entry("WA Forge 1.20.1")]
+    entries = [entry("WA 1.20.1")]
     if old_launcher:
         # An existing explicit Launcher binding (-2) remains usable. New choices go on the first entry.
         entries.append(entry("Existing binding", b"\x08" + utf("wawelOriginalServerIp") + address
@@ -532,7 +545,8 @@ class Window:
 
     def wait_for_play(self, count):
         if getattr(self.args, "fabric_client", False):
-            self.check_color("162x18+298+460", "ff1313", "health bar", timeout=30)
+            # Creative LAN guests have no hearts. Wait for the top edge of the vanilla hotbar.
+            self.check_color("300x8+330+496", "939393", "hotbar", timeout=30)
             return
         # FML describes a Fabric peer as vanilla even when both ends have WA.
         peer = "vanilla" if getattr(self.args, "fabric", False) else "modded"
@@ -730,7 +744,8 @@ def manage_lan(host, guest, port, providers):
 
     def advertised(index):
         provider = providers[index]
-        check_status(port, [dict(provider, sessionServerUrl=provider["apiRoot"] + "/sessionserver")])
+        check_status(port, [dict(provider, sessionServerUrl=provider["apiRoot"] + "/sessionserver")],
+                     fabric=host.args.fabric_client)
 
     def return_as_guest(index):
         time.sleep(2)
@@ -867,7 +882,8 @@ def lan(host, root, args, issuer, providers):
     settings = json.loads((world / "world.json").read_text())
     require(settings["account"]["name"] == "WaAlpha" and settings["lanProviders"]["first"] is False,
             "world selection lost when changing LAN access")
-    check_status(port, [dict(providers[1], sessionServerUrl=providers[1]["apiRoot"] + "/sessionserver")])
+    check_status(port, [dict(providers[1], sessionServerUrl=providers[1]["apiRoot"] + "/sessionserver")],
+                 fabric=args.fabric_client)
     lookups = ["/second/sessionserver/session/minecraft/hasJoined"]
     # Vanilla would allow an unverified LAN player to proceed with a fallback profile.
     join(port, issuer, "WaAbsent", None, None, "requires a verified account", expected_paths=lookups)
@@ -901,8 +917,7 @@ def lan(host, root, args, issuer, providers):
             guest.quit()
             raise
         finally:
-            host.x("key", "Escape")
-            host.click(480, 400)
+            host.leave_game()
             time.sleep(2)
             host.click(580, 410)
     require(not issuer.joins and issuer.lookups == lookups * 3,
@@ -1170,15 +1185,20 @@ Gtk.main()"""
     ui.click(580, 412)
 
 
+def manager_settings(ui, capture_menu=False):
+    ui.click(928, 30)
+    ui.click(390, 244)
+    if capture_menu:
+        ui.shot("menu")
+    ui.click(467, 314)
+    ui.popup(38)
+
+
 def settings(ui, shared):
     folder = ui.client_log.parents[1] / "config/wawelauth"
     config = folder / "local.json"
     original = config.read_bytes()
-    ui.click(928, 30)
-    ui.click(390, 244)
-    ui.shot("menu")
-    ui.click(467, 314)
-    ui.popup(38)
+    manager_settings(ui, capture_menu=True)
     ui.shot("config")
     ui.click(665, 108)
     ui.click(665, 156)
@@ -1200,14 +1220,18 @@ def settings(ui, shared):
     ui.click(358, 464)
     require(config.read_bytes() == original, "Cancel wrote settings")
     ui.x("key", "Escape")
-    ui.x("key", "Escape")
-    time.sleep(.7)
-    ui.click(380, 343)  # Mods
-    ui.click(110, 190)  # Wawel Auth
-    ui.shot("mods")
-    ui.click(105, 457)
-    ui.popup(38)
-    ui.shot("mods-config")
+    if ui.args.fabric_client:
+        # Fabric Loader has no Mods screen. Reopen from the multiplayer manager.
+        manager_settings(ui)
+    else:
+        ui.x("key", "Escape")
+        time.sleep(.7)
+        ui.click(380, 343)  # Mods
+        ui.click(110, 190)  # Wawel Auth
+        ui.shot("mods")
+        ui.click(105, 457)
+        ui.popup(38)
+        ui.shot("mods-config")
     ui.click(665, 108)
     ui.click(665, 156)
     ui.click(480, 272)
@@ -1220,10 +1244,11 @@ def settings(ui, shared):
     saved = json.loads(config.read_text())
     require(saved["debugMode"] and saved["useOsConfigDir"] and
             saved["providerRules"] == {"disableSkinUpload": ["example"]}, "wrong settings after save")
-    ui.click(580, 505)
-    ui.click(480, 297)
-    time.sleep(1)
-    ui.click(928, 30)
+    if not ui.args.fabric_client:
+        ui.click(580, 505)
+        ui.click(480, 297)
+        time.sleep(1)
+        ui.click(928, 30)
     ui.click(240, 190)  # Offline
     ui.click(384, 482)
     ui.login_form(offline=True)
@@ -1233,7 +1258,7 @@ def settings(ui, shared):
     require(not shared.exists(), "switched stores before restart")
     ui.x("key", "Escape")
     ui.quit()
-    print("Verified manager and Mods settings, invalid line, reset, cancel and save")
+    print("Verified settings, invalid line, reset, cancel and save")
 
 
 def settings_restart(ui, shared):
@@ -1242,10 +1267,7 @@ def settings_restart(ui, shared):
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
             require(conn.execute("SELECT count(*) FROM accounts").fetchone()[0] == count,
                     "unexpected account movement across restart")
-    ui.click(928, 30)
-    ui.click(390, 244)
-    ui.click(467, 314)
-    ui.popup(38)
+    manager_settings(ui)
     ui.shot("restarted")
     ui.click(480, 320)
     ui.popup(70)
@@ -1588,6 +1610,10 @@ def imported_profile(root, args, issuer, port, providers, server, log):
                 require(b"wawelLauncher" not in saved and b"wawelAccountId" in saved and str(BETA).encode() in saved,
                         "import must bind the saved profile")
                 require(issuer.signins == 0, "unexpected provider sign-in during import")
+                client_log = read(ui.client_log)
+                require("Failed to verify authentication" not in client_log
+                        and "Couldn't look up profile properties" not in client_log,
+                        "launcher failed to load its account or public profile from the fixture")
                 with closing(sqlite3.connect((game / "config/wawelauth/client/accounts.db").as_uri() + "?mode=ro",
                                              uri=True)) as db:
                     require(db.execute("SELECT profile_name FROM accounts").fetchall() == [("WaBeta",)],
@@ -1772,7 +1798,7 @@ def browser_prompts(root, args):
     providers, servers = browser_providers()
     port = prepare(root, args, servers, gui=True)
     with running(root, args.java, 1) as (server, log):
-        check_status(port, servers)
+        check_status(port, servers, fabric=args.fabric)
         with client(root, args, port, providers, "browser", server, log) as ui:
             ui.picker(0)
             ui.shot("providers")
@@ -1979,7 +2005,7 @@ def main():
     parser.add_argument("--local-auth", action="store_true", help="review a local provider from the server picker")
     parser.add_argument("--hosted", action="store_true", help="exercise hosted accounts and two-step verification over loopback HTTPS")
     parser.add_argument("--textures", action="store_true", help="exercise native image dialogs and the cape editor")
-    parser.add_argument("--settings", action="store_true", help="check client settings from the manager and Mods list")
+    parser.add_argument("--settings", action="store_true", help="check settings from the manager and, on Forge, the Mods list")
     parser.add_argument("--manager", action="store_true", help="exercise the WA manager and signed previews")
     parser.add_argument("--accounts", action="store_true", help="check global accounts, local server choices and renewal across three launches")
     parser.add_argument("--collisions", action="store_true", help="join simultaneously with two same-name accounts")
@@ -1987,15 +2013,15 @@ def main():
                         help="request live Ely.by and LittleSkin codes, cancel both without opening a browser")
     parser.add_argument("--shots", type=Path, help="new directory for synthetic screenshots")
     parser.add_argument("--client-wa", type=lambda s: Path(s).resolve(strict=True),
-                        help="use the Forge WA jar on the client when testing a Fabric server")
+                        help="use a client jar for the other loader (Fabric client on Forge or Forge client on Fabric)")
     args = arguments(parser, allow_fabric=True)
-    args.fabric_client = args.fabric and not args.client_wa
-    if args.client_wa and not args.fabric:
-        parser.error("--client-wa needs a Fabric server")
+    args.fabric_client = not args.fabric if args.client_wa else args.fabric
     if args.fabric_client and args.ncr_client:
         parser.error("--ncr-client currently expects the Forge client")
-    if args.fabric and (args.ncr_server or args.plugin_forms or args.live_plugin or args.lan):
+    if args.fabric and (args.ncr_server or args.plugin_forms):
         parser.error("This scenario requires a Forge server")
+    if args.client_wa and (args.lan or args.worlds or args.live_plugin):
+        parser.error("This replay uses only a client jar. Select its loader directly.")
     if args.import_profile:
         args.api_hosts = True
     if args.e4mc_control and not args.e4mc:
@@ -2026,7 +2052,7 @@ def main():
         subprocess.run([args.mcharness / "scripts/check-space.sh", root, "--bare"], check=True)
         if args.browser_prompts:
             browser_prompts(root, args)
-            print("PASS: Forge 1.20.1 browser prompts")
+            print("PASS:", "Fabric" if args.fabric_client else "Forge", "1.20.1 browser prompts")
             return
         if args.lan:
             require(socket.if_nameindex() == [(1, "lo")], "LAN replay requires an isolated loopback-only namespace")

@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 from threading import Event, Thread
 import time
+import zlib
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
@@ -36,11 +37,13 @@ ALPHA = UUID("39ec822a-d3c4-44f9-9d62-608f31397afe")
 BETA = UUID("2d693b74-cf9f-4ad5-9a8c-9f31cd16c506")
 
 
-def field(data):
-    length = len(data)
+def size_prefix(length):
     require(length < 16384, "fixture field too large")
-    size = bytes([length]) if length < 128 else bytes([128 | (length & 127), length >> 7])
-    return size + data
+    return bytes([length]) if length < 128 else bytes([128 | (length & 127), length >> 7])
+
+
+def field(data):
+    return size_prefix(len(data)) + data
 
 
 def send(sock, packet):
@@ -64,6 +67,28 @@ def block(stream):
     data = stream.read(length)
     require(len(data) == length, "truncated packet")
     return data
+
+
+def login_frame(payload, threshold):
+    if threshold is None:
+        return field(payload)
+    if len(payload) < threshold:
+        return field(b"\x00" + payload)
+    return field(size_prefix(len(payload)) + zlib.compress(payload))
+
+
+def login_packet(stream, threshold):
+    packet = BytesIO(block(stream))
+    if threshold is None:
+        return packet
+    length = varint(packet)
+    if not length:
+        return packet
+    require(threshold <= length <= 2**21, "unexpected login packet size")
+    decoder = zlib.decompressobj()
+    payload = decoder.decompress(packet.read(), length + 1)
+    require(len(payload) == length and decoder.eof and not decoder.unused_data, "invalid compressed login packet")
+    return BytesIO(payload)
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -157,9 +182,17 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
                 return cipher.update(stream.read(count))
 
         outgoing = Cipher(algorithms.AES(secret), CFB8(secret)).encryptor()
-        result = BytesIO(block(Response()))
-        kind = varint(result)
-        while kind == 4:
+        # Fabric announces compression before login queries, including on integrated servers.
+        threshold = None
+        while True:
+            result = login_packet(Response(), threshold)
+            kind = varint(result)
+            if kind == 3:
+                require(threshold is None, "duplicate compression threshold")
+                threshold = varint(result)
+                continue
+            if kind != 4:
+                break
             start = result.tell()
             varint(result)
             transaction = result.getvalue()[start:result.tell()]
@@ -169,9 +202,7 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
                 require(result.read() == b"\x01", "unexpected name capability version")
                 if assigned:
                     reply = b"\x01\x01"
-            sock.sendall(outgoing.update(field(b"\x02" + transaction + reply)))
-            result = BytesIO(block(Response()))
-            kind = varint(result)
+            sock.sendall(outgoing.update(login_frame(b"\x02" + transaction + reply, threshold)))
         if refusal:
             require(kind == 0 and refusal in block(result).decode(), f"missing refusal for {name}: {refusal}")
         else:
@@ -754,11 +785,12 @@ def arguments(parser, *, allow_fabric=False):
         parser.add_argument("--" + option, required=True, type=lambda value: Path(value).resolve(strict=True))
     args = parser.parse_args()
     args.fabric = allow_fabric and (args.fabric or args.fabric_api is not None)
-    if args.fabric:
-        for name in ("fabric-server-launch.jar", "server.jar", "libraries"):
-            require((args.runtime / name).exists(), "missing Fabric runtime file " + name)
-    elif not getattr(args, "live_plugin", None):
-        require((args.runtime / ARGS).is_file(), "supply an installed Forge 47.4.29 runtime")
+    if not getattr(args, "live_plugin", None):
+        if args.fabric:
+            for name in ("fabric-server-launch.jar", "server.jar", "libraries"):
+                require((args.runtime / name).exists(), "missing Fabric runtime file " + name)
+        else:
+            require((args.runtime / ARGS).is_file(), "supply an installed Forge 47.4.29 runtime")
     require("eula=true" in read(args.eula).splitlines(), "supply an accepted EULA file")
     return args
 

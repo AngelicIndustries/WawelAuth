@@ -255,19 +255,19 @@ python3 -B tests/harness/forge1201_gui.py \
   --wa ports/forge1201/build/libs/wawelauth-forge-1.20.1-0.1.0-dev.jar
 ```
 
-For Fabric on both ends, use the Fabric server arguments above, including `--fabric`, and pass `--client "$FABRIC_SERVER"`. The runner uses the installer libraries from that directory and the vanilla client jar from Fjord. Use a clean installer directory with one version of each library. Add `--fabric-api "$FABRIC_API"` to load the full API on both sides. Pass `--manager` to check the account manager, previews and nested dialogs.
+For Fabric on both ends, use the Fabric server arguments above, including `--fabric`, and pass `--client "$FABRIC_SERVER"`. The runner uses the installer libraries from that directory and the vanilla client jar from Fjord. Use a clean installer directory with one version of each library. Add `--fabric-api "$FABRIC_API"` to load the full API on both sides. Use the same Fabric arguments for `--worlds`, `--lan` and `--import-profile`. Pass `--manager` to check the account manager, previews and nested dialogs.
 
 To join a Fabric server with two Forge clients, use the Fabric server arguments above, keep the Forge client distribution and add `--client-wa "$FORGE_WA" --collisions`. This tests same-name admission, chat, appearances and reconnects across loaders. Use `--dedicated-local` in place of `--collisions` for same-port HTTPS registration, live skin and cape changes, the public roster and avatar.
 
 `$FORGE_CLIENT` contains the installed `versions/1.20.1-forge-47.4.29` and `libraries` folders. Pass `--shots` with a new directory to keep the synthetic screenshots. The replay uses a 960×540 window at GUI scale 2. It tests a rejected sign-in, WaAlpha through the picker, WaBeta through the multiplayer screen and a return to WaAlpha. It compares UUIDs and issuers against the saved world directory. Each issuer signs its own test textures. The replay checks the colors of the skin, cape and tab face across account changes. Both providers use the same filenames, and the second visit to WaAlpha must reuse cached images.
 
-Pass `--settings` to check both Config entry points, edit rules, cancel and save changes, and restart with a separate disposable account folder. The replay also repairs a malformed expression entered while Minecraft was closed.
+Pass `--settings` to check Config from the manager and, on Forge, the Mods screen. The replay edits rules, cancels and saves changes, then restarts with a separate disposable account folder. The replay also repairs a malformed expression entered while Minecraft was closed.
 
 Pass `--textures` to test drag and drop, native file selection, model choice, GIF and APNG playback, cape creation, export and resets with a disposable offline account. This Linux replay needs Zenity, xclip, Python GTK 3 bindings and Pillow.
 
-Pass `--plugin-forms` to test client-only plugin dialogs, an interrupted registration and the pause controls. The runner uses a loopback Forge server with a small test mod accepting only fixed synthetic commands. It requires a JDK 17 with `javac` beside `java`.
+Pass `--plugin-forms` to test client-only plugin dialogs, an interrupted registration and the pause controls. The runner uses a loopback Forge server with a small test mod accepting only fixed synthetic commands. It requires a JDK 17 with `javac` beside `java`. For a Fabric client, start with the Forge command, keep the Forge server runtime and `--wa`, and use `--client "$FABRIC_SERVER" --client-wa "$FABRIC_WA" --plugin-forms`. The server fixture replaces WA. The client loads the packaged Fabric jar.
 
-To run stock plugins with WA only on the client, point `--runtime` at a directory of the pinned jars below. Keep `--java` on JDK 17 and supply an accepted EULA file via `--eula`. Each run starts fresh loopback servers and a disposable player. The client exercises registration, two-step login and logout. The Python environment needs `cryptography`.
+To run stock plugins with WA only on the client, point `--runtime` at a directory of the pinned jars below. Keep `--java` on JDK 17 and supply an accepted EULA file via `--eula`. For a Fabric client use `--fabric --client "$FABRIC_SERVER"` and the Fabric WA jar. Each run starts fresh loopback servers and a disposable player. The client exercises registration, two-step login and logout. The Python environment needs `cryptography`.
 
 | Replay | Additional arguments | Runtime files |
 | --- | --- | --- |

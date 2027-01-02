@@ -1,11 +1,41 @@
 """Picker fixture checks without starting Minecraft or touching a launcher profile."""
+from http.client import HTTPConnection
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from forge1201_gui import HOST, Window, launch_args, server_list
+from forge1201 import BETA, HOST, fixture
+from forge1201_gui import LoginFixture, Window, launch_args, local_providers, server_list
+
+
+class LauncherFixtureTest(unittest.TestCase):
+    def test_launcher_startup_and_provider_profile(self):
+        with fixture(LoginFixture) as (_, issuer):
+            local_providers(issuer)
+
+            def get(path):
+                client = HTTPConnection(HOST, issuer.server_port, timeout=3)
+                try:
+                    client.request("GET", "/second/" + path)
+                    response = client.getresponse()
+                    self.assertEqual(response.status, 200)
+                    return json.load(response)
+                finally:
+                    client.close()
+
+            attributes = get("minecraftservices/player/attributes")
+            self.assertTrue(attributes["privileges"]["multiplayerServer"]["enabled"])
+            self.assertEqual(get("minecraftservices/privacy/blocklist"), {"blockedProfiles": []})
+            path = f"sessionserver/session/minecraft/profile/{BETA.hex}?unsigned="
+            public = get(path + "true")
+            signed = get(path + "false")
+            self.assertEqual(public["id"], BETA.hex)
+            self.assertTrue(signed["properties"][0].pop("signature"))
+            self.assertEqual(public, signed)
+            self.assertEqual(issuer.signins, 0)
 
 
 class PickerTest(unittest.TestCase):
