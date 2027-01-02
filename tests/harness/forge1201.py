@@ -217,10 +217,10 @@ def join(port, issuer, name, identity, route, refusal=None, *, local_join=None, 
 
 
 @contextmanager
-def running(root, java, generation, *, wa=True, startup_error=None, jvm_args=()):
+def running(root, java, generation, *, wa=True, startup_error=None, jvm_args=(), launch_prefix=()):
     log = root / f"server-{generation}.log"
-    cmd = [java, *jvm_args, "-Xms256M", "-Xmx1400M", "-XX:ActiveProcessorCount=3", "-Duser.home=" + str(root),
-           "-Djava.io.tmpdir=" + str(root), "@" + ARGS, "nogui"]
+    cmd = [*launch_prefix, java, *jvm_args, "-Xms256M", "-Xmx1400M", "-XX:ActiveProcessorCount=3",
+           "-Duser.home=" + str(root), "-Djava.io.tmpdir=" + str(root), "@" + ARGS, "nogui"]
     with log.open("w") as out:
         process = subprocess.Popen(cmd, cwd=root, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
                                    start_new_session=True, text=True, env={"HOME": str(root), "PATH": os.environ["PATH"]})

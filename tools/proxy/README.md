@@ -143,9 +143,24 @@ confirms the destination and the proxy's durable name reservation before
 Forge loads the player. The backend records `data/wawelauth-velocity` in
 the world and refuses startup if its proxy settings go missing.
 
-This setup uses vanilla-compatible traffic between Velocity and Forge.
-Packs requiring Forge's full login handshake need separate testing. See
-[Velocity's Forge compatibility notes](https://docs.papermc.io/velocity/server-compatibility/).
+For packs requiring the [full Forge handshake](https://docs.papermc.io/velocity/server-compatibility/),
+install [Ambassador 1.4.5](https://modrinth.com/plugin/ambassador/version/YeQbhgna)
+on Velocity. If Ambassador warns about unsupported command arguments, use
+[Proxy Compatible Forge 1.3.1](https://modrinth.com/mod/proxy-compatible-forge/version/qiZ49HIW)
+on each backend for command wrapping. Before starting Forge, set these values
+in `config/proxy-compatible-forge.toml` so WA retains control of forwarding.
+
+```toml
+[forwarding]
+enabled = false
+[crossStitch]
+enabled = true
+```
+
+If Ambassador displays “Please reconnect” on a server switch, rejoin the same
+proxy. Ambassador remembers the destination temporarily. The [pack replay](../../ports/README.md#velocity-replay)
+checks that the saved account, assigned name and appearance survive this step.
+
 Keep existing player saves, privileges and scoreboard assignments out of
 a new network until they have been reconciled with the proxy directory.
 

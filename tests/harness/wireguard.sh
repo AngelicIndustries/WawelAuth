@@ -6,8 +6,15 @@ for tool in unshare nsenter ip wg python3; do command -v "$tool" >/dev/null; don
 export WA_LINK_CACHE
 WA_LINK_CACHE=$(mktemp -d)
 trap 'rm -rf -- "$WA_LINK_CACHE"' EXIT
-runner="$(dirname "$0")/forwarding.py"
-python3 -Bu "$runner" "$@" --online --admission --split-hosts
+if [[ ${1:-} == --forge1201 ]]; then
+    shift
+    runner="$(dirname "$0")/velocity1201.py"
+    set -- "$@" --split-hosts
+else
+    runner="$(dirname "$0")/forwarding.py"
+    set -- "$@" --online --admission --split-hosts
+    python3 -Bu "$runner" "$@"
+fi
 unshare --user --map-root-user --net --fork --kill-child --pid --mount-proc \
     bash -euo pipefail -s -- "$runner" "$@" <<'ISOLATED'
 umask 077
@@ -42,7 +49,7 @@ for n in 2 3; do
     "${remote[@]}" ip addr add "10.77.0.$n/24" dev wa-wg
     "${remote[@]}" ip link set wa-wg up
 done
-python3 -Bu "$@" --online --admission --split-hosts
+python3 -Bu "$@"
 wg show wa-wg transfer | awk '$2>0 && $3>0 { used++ } END {exit used != 2}'
 echo 'Verified bidirectional WireGuard traffic on both private links'
 ISOLATED

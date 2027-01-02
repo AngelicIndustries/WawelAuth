@@ -182,6 +182,32 @@ Add `--fjord "$FJORD" --mcharness "$MCHARNESS"` to check the packaged client,
 skin, cape and Tab face before and after the switch. Add `--shots` with
 a new directory to retain images.
 
+On Linux, replace `python3 -B tests/harness/velocity1201.py` with
+`bash tests/harness/wireguard.sh --forge1201` and keep the remaining arguments
+to exercise private routing. The script runs unprivileged in three network
+namespaces. It needs `unshare`, `nsenter`, `ip` and `wg`. Both backends must
+accept the proxy address, refuse a second source and exchange traffic over
+their own WireGuard link. All dependencies must be available locally.
+
+For a pack requiring the Forge handshake, add these arguments to the graphical replay.
+
+```sh
+--forge-mods "$MODS" --ambassador "$AMBASSADOR_JAR" --pcf "$PCF_JAR"
+```
+
+Use a directory of extra jars suitable for both sides, excluding WA and PCF.
+The runner checks the pinned [Ambassador 1.4.5](https://modrinth.com/plugin/ambassador/version/YeQbhgna)
+and [Proxy Compatible Forge 1.3.1](https://modrinth.com/mod/proxy-compatible-forge/version/qiZ49HIW)
+jars. It installs Ambassador on Velocity and PCF on each backend with only
+command wrapping enabled. Omit `--pcf` for packs with no custom arguments.
+
+The pack run uses two real clients in place of the protocol clients. Run both
+modes to cover whitelist refusal and unsupported clients too. The two providers
+supply the same player name. The runner checks both views, chat,
+`/list`, the reconnect through the saved binding and the UUID saves on both
+backends. This scenario assumes the default survival HUD and Ambassador's
+default reconnect prompt, without a client reset mod.
+
 ### Graphical replay
 
 The graphical runner also needs an installed Forge 47.4.29 client distribution, Fjord with public 1.20.1 libraries and assets, McHarness, Xvfb, xdotool and ImageMagick on Linux. It creates its own game directory. It reads no launcher accounts or instance settings.

@@ -192,6 +192,8 @@ def client_config(game, args, port, providers):
         (game / folder).mkdir(parents=True)
     if not getattr(args, "e4mc_control", False):
         shutil.copyfile(args.wa, game / "mods/wawelauth.jar")
+        for jar in getattr(args, "pack_jars", ()):
+            shutil.copyfile(jar, game / "mods" / jar.name)
     if providers:
         defaults = game / "config/wawelauth/default-providers"
         defaults.mkdir()
@@ -319,7 +321,7 @@ class Window:
             subprocess.run(["import", "-window", self.window, str(self.args.shots / (self.prefix + name + ".png"))],
                            check=True, env=self.env, timeout=6)
 
-    def check_color(self, region, color, label, *, present=True):
+    def check_color(self, region, color, label, *, present=True, timeout=5):
         # World lighting scales the RGB values. Check the hue over a patch of the rendered player.
         target = bytes.fromhex(color)
 
@@ -331,7 +333,7 @@ class Window:
                         for pixel in struct.iter_unpack("BBB", pixels))
             return (count >= 100) == present
 
-        wait(visible, label, self.runner, 5)
+        wait(visible, label, self.runner, timeout)
 
     def wait_for_copy(self, provider):
         # Match a solid patch left of the label, excluding both the code and disabled button.
@@ -512,6 +514,9 @@ class Window:
             self.shot("join-timeout")
             raise
         wait(lambda: read(self.client_log).count("Connected to a modded server") == index + 1, name + " play", self.runner)
+        # FML can finish while mods still block the first frame. Wait for the survival HUD before F5.
+        if getattr(self.args, "pack_jars", ()):
+            self.check_color("162x18+298+460", "ff1313", "health bar", timeout=30)
         time.sleep(2)
         self.x("key", "F5")
         try:
@@ -1611,13 +1616,19 @@ def launcher_hosts(ui, issuer):
     ui.quit()
 
 
-def collide(first, second, server):
-    clients = [(first, "WaAlpha", "first"), (second, "WaAlpha_2", "second")]
+def check_chat(clients):
+    names = ", ".join(name for _, name, _ in clients)
     for ui, name, route in clients:
-        ui.picker(0)
-        ui.login("WaAlpha", 0 if route == "first" else 1)
-        ui.joined(0, name, 1, route)
+        for line in ("hello" + route, "/list"):
+            ui.x("key", "t")
+            ui.x("type", "--delay", "50", line)
+            ui.x("key", "Return")
+        for viewer, _, _ in clients:
+            wait(lambda: f"<{name}> hello{route}" in read(viewer.client_log), "peer chat " + name, viewer.runner, 8)
+        wait(lambda: "players online: " + names in read(ui.client_log), "player names in /list", ui.runner, 8)
 
+
+def check_collision_views(clients, server):
     # The single bedrock layer ends at y=-63. Face the other player, then show their back.
     def pose(first_yaw, second_yaw):
         server.stdin.write(f"tp WaAlpha 0.5 -63 0.5 {first_yaw} 0\ntp WaAlpha_2 0.5 -63 4.5 {second_yaw} 0\n")
@@ -1641,17 +1652,19 @@ def collide(first, second, server):
         finally:
             ui.shot("peer-cape")
     pose(0, 180)
-    for ui, name, route in clients:
-        for line in ("hello" + route, "/list"):
-            ui.x("key", "t")
-            ui.x("type", "--delay", "50", line)
-            ui.x("key", "Return")
-        for viewer, _, _ in clients:
-            wait(lambda: f"<{name}> hello{route}" in read(viewer.client_log), "peer chat " + name, viewer.runner, 8)
-        wait(lambda: "players online: WaAlpha, WaAlpha_2" in read(ui.client_log), "both names in /list", ui.runner, 8)
+    check_chat(clients)
     for ui, _, _ in clients:
         ui.shot("chat")
 
+
+def collide(first, second, server):
+    clients = [(first, "WaAlpha", "first"), (second, "WaAlpha_2", "second")]
+    for ui, name, route in clients:
+        ui.picker(0)
+        ui.login("WaAlpha", 0 if route == "first" else 1)
+        ui.joined(0, name, 1, route)
+
+    check_collision_views(clients, server)
     # Completing the original name must address the other provider, even though our own
     # assigned name is the literal username. Exercise the client parser as well as the server.
     first.x("key", "t")
