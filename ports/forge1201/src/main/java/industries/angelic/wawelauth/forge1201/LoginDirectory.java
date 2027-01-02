@@ -35,14 +35,19 @@ public final class LoginDirectory implements AutoCloseable {
     private volatile Access access;
     private final ServerNames names;
     private final LocalHost host;
+    final AccessBindings bindings;
+    final QualifiedCommands commands;
     private final Lan lan;
 
     private record Lan(Path players, GameProfile owner, String ownerSession) {}
     private volatile Property ownerTexture;
 
-    private LoginDirectory(List<FallbackServer> providers, WorldNames store, LocalHost host, Lan lan, boolean offline) {
+    private LoginDirectory(List<FallbackServer> providers, WorldNames store, LocalHost host,
+                           AccessBindings bindings, Lan lan, boolean offline) {
         this.lan = lan;
         this.host = host;
+        this.bindings = bindings;
+        this.commands = lan == null ? new QualifiedCommands(this, providers, host) : null;
         this.access = policy(providers, offline, host);
         this.names = new ServerNames(store);
     }
@@ -87,12 +92,14 @@ public final class LoginDirectory implements AutoCloseable {
         WorldNames store = new WorldNames(file);
         if (local != null) local.setFallbackServers(providers);
         LocalHost host = local == null ? null : new LocalHost(config.toAbsolutePath().getParent(), local, version);
+        var bindings = host == null ? AccessBindings.open(config.toAbsolutePath().getParent()) : host.access;
         try {
-            WorldReview.apply(world, root, store, providers, host);
-            LoginDirectory directory = new LoginDirectory(providers, store, host, null, false);
+            WorldReview.apply(world, root, store, providers, host, bindings);
+            LoginDirectory directory = new LoginDirectory(providers, store, host, bindings, null, false);
             store.initialize();
             return directory;
         } catch (IOException | RuntimeException | Error failure) {
+            bindings.close();
             if (host != null) host.close();
             throw failure;
         }
@@ -119,7 +126,7 @@ public final class LoginDirectory implements AutoCloseable {
         var store = new WorldNames(world.resolve("wawelauth/lan-names.json"));
         store.initialize();
         var lan = new Lan(world.resolve("playerdata"), owner, ownerSession);
-        return new LoginDirectory(providers, store, null, lan, offline);
+        return new LoginDirectory(providers, store, null, null, lan, offline);
     }
 
     void admin(LocalAdmin.Reply reply, String sender, boolean console, String[] args) {
@@ -135,6 +142,14 @@ public final class LoginDirectory implements AutoCloseable {
     public GameProfile assignedProfile(String name) {
         var owner = names.find(name);
         return owner == null ? null : new GameProfile(owner.id, owner.name);
+    }
+
+    /** Both the panel and the command adapter resolve a verified profile against the same ownership records. */
+    GameProfile grantTarget(UUID id, String issuer, String original) {
+        var owner = owner(id);
+        String bound = bindings.issuer(id);
+        if ((owner != null && !issuer.equals(owner.issuer)) || (bound != null && !issuer.equals(bound))) return null;
+        return new GameProfile(id, owner == null ? original : owner.name);
     }
 
     String issuer(UUID id) {
@@ -162,6 +177,8 @@ public final class LoginDirectory implements AutoCloseable {
 
     @Override
     public void close() {
+        if (commands != null) commands.close();
+        if (bindings != null) bindings.close();
         if (host != null) host.close();
     }
 
@@ -232,7 +249,7 @@ public final class LoginDirectory implements AutoCloseable {
             if (names.find(guest.getId()) == null && !Files.notExists(lan.players.resolve(guest.getId() + ".dat")))
                 throw new IllegalStateException("Existing player data has no LAN provider record.");
         }
-        if (host != null) host.access.require(guest.getId(), guest.issuer);
+        if (bindings != null) bindings.require(guest.getId(), guest.issuer);
         var reservation = names.reserve(guest.getId(), guest.issuer, guest.getName());
         if (lan != null && lan.owner.getName().equalsIgnoreCase(reservation.entry.name)) {
             reservation.close();

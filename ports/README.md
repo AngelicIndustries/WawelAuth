@@ -33,7 +33,9 @@ Use a fresh dedicated server with `online-mode=true`. With no provider config or
 
 List every trusted provider, including Microsoft if wanted. WA checks enabled session servers in order and accepts the first positive response. Use HTTPS. Loopback HTTP is supported for tests. Provider details are public through marked server-list pings. Minecraft's optional IP check forwards the client address to each queried provider.
 
-On a dedicated server with WA verification active, use the assigned in-game name for `/op`, `/deop`, `/whitelist add`, `/whitelist remove`, `/ban` and `/pardon`. For example, `/op Jack_2` targets the second player even while both players are offline. WA ignores the vanilla name cache for these arguments. Unassigned names fail. For grants before the first join, use the Local Auth admin panel when available. Vanilla player selectors still work.
+On a dedicated server with WA verification active, use the assigned in-game name for `/op`, `/deop`, `/whitelist add`, `/whitelist remove`, `/ban` and `/pardon`. For example, `/op Jack_2` targets the second player even while both players are offline. WA ignores the vanilla name cache for these arguments. Unassigned plain names fail. Vanilla player selectors still work.
+
+Before a player's first join, use the provider username and configured provider name, for example `/whitelist add Jack@Microsoft`, `/op Jack@local` or `/ban Jack@Drasl reason`. Use distinct, single-word provider names. External lookups run asynchronously. Wait for Minecraft's confirmation before relying on a grant. The immediate command result is zero. Remove entries by qualified name or UUID even if the provider is offline. A grant pins the UUID to the provider. The first successful join assigns the in-game name. Back up `config/wawelauth/data/wawelauth.db` with the player lists even on external-only servers.
 
 To host accounts on the Minecraft port, create `config/wawelauth/server.json` with the public HTTPS origin and your registration policy. This example allows anyone to register. The default policy is `INVITE_ONLY`. Local Auth works alone or alongside the external providers above, with local joins checked first.
 
@@ -153,7 +155,7 @@ python3 -B tests/harness/forge1201.py \
 The replay checks ordinary and marked pings, whitelist rejection, provider order, profile properties, conflicting UUIDs, same-name refusal, player saves and ownership after restart. Add `--local-auth` to register and join over same-port HTTPS, then restart with a second issuer and check both logins.
 
 
-Pass `--commands` to verify the UUIDs written by moderation commands with a stale cache and after a restart with no cache. It also checks selectors, team and score persistence, and vanilla cache behavior with WA inactive.
+Pass `--commands` to verify the UUIDs written by moderation commands with a stale cache and after a restart with no cache. It also checks pre-join grants, cancellation, issuer conflicts, offline removals, selectors, team and score persistence, and vanilla cache behavior with WA inactive. The `--local-auth` replay covers local aliases.
 
 ### Graphical replay
 

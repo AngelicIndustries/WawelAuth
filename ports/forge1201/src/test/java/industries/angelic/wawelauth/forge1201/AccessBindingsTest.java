@@ -8,12 +8,33 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import static industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType.BANS;
 import static industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType.OPS;
 import static industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType.WHITELIST;
 import static org.junit.Assert.*;
 
 public class AccessBindingsTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test
+    public void externalOnlyBindingsFollowEachSavedListAcrossRestarts() {
+        var config = temporary.getRoot().toPath();
+        var id = UUID.randomUUID();
+        try (var access = AccessBindings.open(config)) {
+            access.bind(BANS, id, "first");
+            access.bind(WHITELIST, id, "first");
+        }
+        try (var access = AccessBindings.open(config)) {
+            assertThrows(IllegalStateException.class, () -> access.bind(OPS, id, "second"));
+            access.retain(WHITELIST, java.util.Set.of());
+            assertFalse(access.pinned(WHITELIST, id));
+            assertTrue(access.pinned(BANS, id));
+            access.remove(BANS, id);
+        }
+        try (var access = AccessBindings.open(config)) {
+            assertNull(access.issuer(id));
+        }
+    }
 
     @Test
     public void bothGrantsMustAgreeAndRemovingOneCannotReleaseTheOther() throws Exception {

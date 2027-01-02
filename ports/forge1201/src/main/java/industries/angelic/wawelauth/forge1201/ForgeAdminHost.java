@@ -17,6 +17,7 @@ import industries.angelic.wawelauth.wawelserver.LocalAuthService;
 import industries.angelic.wawelauth.wawelserver.ProviderLookup;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.server.players.UserWhiteListEntry;
 
 import static industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType.OPS;
@@ -80,7 +81,7 @@ public record ForgeAdminHost(MinecraftServer server, File configDir, String vers
         else {
             try {
                 var result = ProviderLookup.resolve(username, fallback);
-                if (result == null || !username.equalsIgnoreCase(result.getName())) return null;
+                if (result == null) return null;
                 profile = new Profile(result.getId(), result.getName(), key);
             } catch (IOException e) {
                 throw NetException.serviceUnavailable("Could not check the provider.");
@@ -90,12 +91,9 @@ public record ForgeAdminHost(MinecraftServer server, File configDir, String vers
     }
 
     private Profile checked(Profile profile) {
-        String issuer = issuer(profile.provider);
-        var owner = directory().owner(profile.id);
-        String bound = host.access.issuer(profile.id);
-        if ((owner != null && !issuer.equals(owner.issuer)) || (bound != null && !issuer.equals(bound)))
-            throw NetException.illegalArgument("UUID already belongs to a different provider.");
-        return owner == null ? profile : new Profile(owner.id, owner.name, profile.provider);
+        var target = directory().grantTarget(profile.id, issuer(profile.provider), profile.name);
+        if (target == null) throw NetException.illegalArgument("UUID already belongs to a different provider.");
+        return new Profile(target.getId(), target.getName(), profile.provider);
     }
 
     @Override
@@ -104,14 +102,26 @@ public record ForgeAdminHost(MinecraftServer server, File configDir, String vers
             throw NetException.illegalArgument("UUID already has a world assignment or a permission binding.");
     }
 
-    @Override
-    public List<Profile> entries(ProviderAwareUserListType type) {
-        var players = server.getPlayerList();
-        var rows = new ArrayList<Profile>();
-        var list = type == OPS ? players.getOps().getEntries() : players.getWhiteList().getEntries();
+    static List<GameProfile> savedProfiles(PlayerList players, ProviderAwareUserListType type) {
+        var list = switch (type) {
+            case OPS -> players.getOps().getEntries();
+            case WHITELIST -> players.getWhiteList().getEntries();
+            case BANS -> players.getBans().getEntries();
+            default -> throw new IllegalArgumentException("Unsupported player list");
+        };
+        var profiles = new ArrayList<GameProfile>();
         for (var entry : list) {
             GameProfile profile = (GameProfile) ((SavedEntry) entry).wawelauth$profile();
-            if (profile != null) rows.add(new Profile(profile.getId(), profile.getName(), provider(profile.getId())));
+            if (profile != null) profiles.add(profile);
+        }
+        return profiles;
+    }
+
+    @Override
+    public List<Profile> entries(ProviderAwareUserListType type) {
+        var rows = new ArrayList<Profile>();
+        for (var profile : savedProfiles(server.getPlayerList(), type)) {
+            rows.add(new Profile(profile.getId(), profile.getName(), provider(profile.getId())));
         }
         return rows;
     }

@@ -33,6 +33,7 @@ public final class WawelForge {
             NetworkRegistry.acceptMissingOr(VERSION));
         TextureUpdate.register();
         MinecraftForge.EVENT_BUS.addListener(AdminCommands::register);
+        MinecraftForge.EVENT_BUS.addListener(QualifiedCommands::register);
         MinecraftForge.EVENT_BUS.addListener(this::starting);
         MinecraftForge.EVENT_BUS.addListener(this::stopped);
     }

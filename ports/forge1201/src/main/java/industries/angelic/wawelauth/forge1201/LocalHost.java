@@ -22,6 +22,7 @@ import industries.angelic.wawelauth.wawelnet.HttpRequestHandler;
 import industries.angelic.wawelauth.wawelnet.HttpRouter;
 import industries.angelic.wawelauth.wawelnet.HttpsContextProvider;
 import industries.angelic.wawelauth.wawelnet.ProtocolSwitchHandler;
+import industries.angelic.wawelauth.wawelserver.AdminHost;
 import industries.angelic.wawelauth.wawelserver.LocalAuthService;
 import industries.angelic.wawelauth.wawelserver.LocalAdmin;
 import industries.angelic.wawelauth.wawelserver.PublicPageService;
@@ -117,6 +118,10 @@ final class LocalHost implements HttpRequestHandler.Host, AutoCloseable {
 
     void admin(LocalAdmin.Reply reply, String sender, boolean console, String[] args) {
         service.admin().execute(reply, sender, console, workers, args);
+    }
+
+    AdminHost.Profile profile(String name) {
+        return service.localProfile(name);
     }
 
     String localName(UUID id) {

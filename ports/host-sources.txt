@@ -20,6 +20,7 @@ wawelserver/LocalAuthService.java
 wawelserver/ProfileService.java
 wawelserver/ProfileSkins.java
 wawelserver/ProviderLookup.java
+wawelserver/QualifiedName.java
 wawelserver/PublicPageService.java
 wawelserver/RequestRateLimiter.java
 wawelserver/SessionService.java

@@ -9,6 +9,7 @@ import java.util.UUID;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
+import industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType;
 import industries.angelic.wawelauth.wawelcore.data.UuidUtil;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 import org.junit.Before;
@@ -204,6 +205,23 @@ public class LoginDirectoryTest {
         var reloaded = new ServerNames(new WorldNames(names));
         assertEquals(id, reloaded.find("alex").id);
         assertThrows(IllegalStateException.class, () -> reloaded.reserve(id, "https://other.example", "Alex"));
+    }
+
+    @Test
+    public void providerRecordForABanDoesNotApproveUnreviewedOps() throws IOException {
+        configure(ISSUER);
+        var id = UUID.randomUUID();
+        var row = "[{\"uuid\":\"" + id + "\",\"name\":\"Player\"}]";
+        Files.writeString(config.resolveSibling("banned-players.json"), row);
+        try (var access = AccessBindings.open(config.getParent())) {
+            access.bind(ProviderAwareUserListType.BANS, id, ISSUER);
+        }
+        try (var active = LoginDirectory.open(config, world, true, "test")) {
+            assertNull(active.owner(id));
+        }
+        Files.writeString(config.resolveSibling("ops.json"), row);
+        assertThrows(IOException.class, () -> LoginDirectory.open(config, world, true, "test"));
+        assertTrue(Files.readString(world.resolve(WorldReview.PATH)).contains(id.toString()));
     }
 
     @Test

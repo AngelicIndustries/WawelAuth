@@ -60,5 +60,6 @@ wawelserver/AdminWebService*Test.java
 wawelserver/FactorServiceTest.java
 wawelserver/FallbackProxyServiceCacheTest.java
 wawelserver/LocalAuthServiceTest.java
+wawelserver/ProviderLookupTest.java
 wawelserver/RequestRateLimiterTest.java
 wawelserver/YggdrasilMetadataTextureLimitsTest.java

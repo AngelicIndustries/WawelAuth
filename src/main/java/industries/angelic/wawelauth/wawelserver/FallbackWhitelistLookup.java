@@ -27,15 +27,15 @@ public final class FallbackWhitelistLookup {
     private FallbackWhitelistLookup() {}
 
     public static boolean isQualifiedProviderUsername(String rawInput) {
-        QualifiedName qualified = parseQualifiedName(rawInput);
+        QualifiedName qualified = QualifiedName.parse(rawInput);
         return qualified != null;
     }
 
     public static GameProfile resolveQualifiedProfile(String rawInput) {
-        QualifiedName qualified = parseQualifiedName(rawInput);
+        QualifiedName qualified = QualifiedName.parse(rawInput);
         if (qualified == null) return null;
 
-        if (isLocalProviderAlias(qualified.providerName)) {
+        if (QualifiedName.isLocalAlias(qualified.providerName)) {
             GameProfile localProfile = resolveLocalProfile(qualified.username);
             if (localProfile != null) {
                 return ServerNameLookup.fromProvider(localProfile, "local");
@@ -73,9 +73,9 @@ public final class FallbackWhitelistLookup {
     }
 
     public static String resolveQualifiedProviderKey(String rawInput) {
-        QualifiedName qualified = parseQualifiedName(rawInput);
+        QualifiedName qualified = QualifiedName.parse(rawInput);
         if (qualified == null) return null;
-        if (isLocalProviderAlias(qualified.providerName)) {
+        if (QualifiedName.isLocalAlias(qualified.providerName)) {
             return "local";
         }
         FallbackServer fallback = findFallbackByName(qualified.providerName);
@@ -84,19 +84,19 @@ public final class FallbackWhitelistLookup {
 
     /** The session server of the fallback provider a qualified name names; null for local profiles or none. */
     public static String resolveQualifiedSessionUrl(String rawInput) {
-        QualifiedName qualified = parseQualifiedName(rawInput);
-        if (qualified == null || isLocalProviderAlias(qualified.providerName)) return null;
+        QualifiedName qualified = QualifiedName.parse(rawInput);
+        if (qualified == null || QualifiedName.isLocalAlias(qualified.providerName)) return null;
         FallbackServer fallback = findFallbackByName(qualified.providerName);
         return fallback == null ? null : StringUtil.trimToNull(fallback.getSessionServerUrl());
     }
 
     public static String getQualifiedUsername(String rawInput) {
-        QualifiedName qualified = parseQualifiedName(rawInput);
+        QualifiedName qualified = QualifiedName.parse(rawInput);
         return qualified == null ? null : qualified.username;
     }
 
     public static String getQualifiedProviderName(String rawInput) {
-        QualifiedName qualified = parseQualifiedName(rawInput);
+        QualifiedName qualified = QualifiedName.parse(rawInput);
         return qualified == null ? null : qualified.providerName;
     }
 
@@ -134,42 +134,5 @@ public final class FallbackWhitelistLookup {
             }
         }
         return null;
-    }
-
-    private static QualifiedName parseQualifiedName(String rawInput) {
-        String value = StringUtil.trimToNull(rawInput);
-        if (value == null) return null;
-
-        int at = value.lastIndexOf('@');
-        if (at <= 0 || at >= value.length() - 1) {
-            return null;
-        }
-
-        String username = StringUtil.trimToNull(value.substring(0, at));
-        String provider = StringUtil.trimToNull(value.substring(at + 1));
-        if (username == null || provider == null) {
-            return null;
-        }
-
-        return new QualifiedName(username, provider);
-    }
-
-    private static boolean isLocalProviderAlias(String providerName) {
-        String normalized = StringUtil.trimToNull(providerName);
-        if (normalized == null) return false;
-        return "local".equalsIgnoreCase(normalized) || "localauth".equalsIgnoreCase(normalized)
-            || "wawelauth".equalsIgnoreCase(normalized)
-            || "self".equalsIgnoreCase(normalized);
-    }
-
-    private static final class QualifiedName {
-
-        final String username;
-        final String providerName;
-
-        QualifiedName(String username, String providerName) {
-            this.username = username;
-            this.providerName = providerName;
-        }
     }
 }

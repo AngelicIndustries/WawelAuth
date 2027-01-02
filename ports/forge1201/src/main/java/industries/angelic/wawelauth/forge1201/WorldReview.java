@@ -15,6 +15,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
+import industries.angelic.wawelauth.wawelcore.data.ProviderAwareUserListType;
 import industries.angelic.wawelauth.wawelcore.identity.PlayerReview;
 import industries.angelic.wawelauth.wawelcore.identity.ServerNames;
 
@@ -28,22 +29,28 @@ final class WorldReview extends PlayerReview {
         + "To regenerate, move this review aside and restart.";
 
     static void apply(Path world, Path root, WorldNames store, List<FallbackServer> providers,
-                      LocalHost host) throws IOException {
+                      LocalHost host, AccessBindings bindings) throws IOException {
         var missing = new TreeMap<UUID, Player>();
         collect(world.resolve("playerdata"), ".dat", store, missing);
         collect(world.resolve("playerdata"), ".dat_old", store, missing);
         collect(world.resolve("advancements"), ".json", store, missing);
         collect(world.resolve("stats"), ".json", store, missing);
-        readProfiles(root.resolve("banned-players.json"), store, missing, true);
-        var grants = new TreeMap<UUID, Player>();
-        readProfiles(root.resolve("ops.json"), store, grants, true);
-        readProfiles(root.resolve("whitelist.json"), store, grants, true);
-        grants.forEach((id, player) -> {
-            if (host == null || host.access.issuer(id) == null || missing.containsKey(id))
-                missing.computeIfAbsent(id, key -> new Player(key, null)).hints.addAll(player.hints);
-        });
+        // An issuer pin belongs to one saved list. A ban cannot vouch for an imported op entry.
+        var lists = Map.of(ProviderAwareUserListType.BANS, "banned-players.json",
+            ProviderAwareUserListType.OPS, "ops.json", ProviderAwareUserListType.WHITELIST, "whitelist.json");
+        ServerNames directory = new ServerNames(store);
+        for (var list : lists.entrySet()) {
+            var rows = readProfiles(root.resolve(list.getValue()));
+            bindings.retain(list.getKey(), rows.keySet());
+            for (var id : rows.keySet()) {
+                if (store.contains(id)) continue;
+                if (!bindings.pinned(list.getKey(), id)) missing.computeIfAbsent(id, key -> new Player(key, null));
+                hint(missing.get(id), rows.get(id));
+            }
+        }
+        for (var owner : directory.entries()) bindings.require(owner.id, owner.issuer);
         if (missing.isEmpty()) return;
-        readProfiles(root.resolve("usercache.json"), store, missing, false);
+        readProfiles(root.resolve("usercache.json")).forEach((id, name) -> hint(missing.get(id), name));
         var plan = new WorldReview();
         var local = new HashMap<UUID, String>();
         if (host != null) {
@@ -59,7 +66,6 @@ final class WorldReview extends PlayerReview {
             if (plan.providers.putIfAbsent(key, provider.getSessionServerUrl()) != null)
                 throw new IOException("Use distinct provider names for the ownership review");
         }
-        ServerNames directory = new ServerNames(store);
         plan.prepare(directory, missing, local, Set.of());
         Path file = world.resolve(PATH);
         if (Files.notExists(file)) {
@@ -69,7 +75,7 @@ final class WorldReview extends PlayerReview {
         try {
             var review = JSON.fromJson(Files.readString(file), WorldReview.class);
             var approved = plan.validate(review, directory, missing, local, LoginDirectory::validName);
-            if (host != null) for (var entry : approved) host.access.require(entry.id, entry.issuer);
+            for (var entry : approved) bindings.require(entry.id, entry.issuer);
             store.importReviewed(approved);
         } catch (JsonParseException | IllegalArgumentException invalid) {
             throw new IOException("Review existing player ownership in " + file + " and restart. " + invalid.getMessage(), invalid);
@@ -90,18 +96,21 @@ final class WorldReview extends PlayerReview {
 
     private record Profile(String uuid, String name) {}
 
-    private static void readProfiles(Path file, WorldNames store, Map<UUID, Player> missing, boolean owners) throws IOException {
-        if (Files.notExists(file)) return;
+    private static void hint(Player player, String name) {
+        if (player != null && LoginDirectory.validName(name)) player.hints.add(name);
+    }
+
+    private static Map<UUID, String> readProfiles(Path file) throws IOException {
+        if (Files.notExists(file)) return Map.of();
+        var names = new HashMap<UUID, String>();
         try {
             Profile[] rows = JSON.fromJson(Files.readString(file), Profile[].class);
             if (rows == null) throw new IOException("Invalid player list in " + file);
             for (Profile row : rows) {
                 if (row == null) throw new IOException("Invalid player in " + file);
-                UUID id = parse(row.uuid, file);
-                if (store.contains(id)) continue;
-                Player player = owners ? missing.computeIfAbsent(id, key -> new Player(key, null)) : missing.get(id);
-                if (player != null && LoginDirectory.validName(row.name)) player.hints.add(row.name);
+                names.put(parse(row.uuid, file), row.name);
             }
+            return names;
         } catch (JsonParseException failure) {
             throw new IOException("Invalid player list in " + file, failure);
         }

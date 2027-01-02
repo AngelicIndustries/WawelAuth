@@ -15,7 +15,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 import time
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -71,6 +71,18 @@ class Provider(BaseHTTPRequestHandler):
 
     def properties(self, name, identity):
         return [{"name": "waFixture", "value": "example"}]
+
+    def do_POST(self):
+        name, = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        route = self.path.split("/")[1]
+        self.server.queries.append((route, name))
+        if name == "WaSlow":
+            self.server.lookup_started.set()
+            self.server.release_lookup.wait(8)
+        match = self.server.profiles.get((route, name.lower()))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps([dict(name=match[0], id=match[1].hex)] if match else []).encode())
 
     def do_GET(self):
         request = urlsplit(self.path)
@@ -194,7 +206,8 @@ def running(root, java, generation, *, wa=True, review=False):
             if process.poll() is None:
                 process.stdin.write("stop\n")
                 process.stdin.flush()
-                process.wait(timeout=40)
+                # A cold spawn save can take longer than 40s on a busy disk. Never restart from a partial save.
+                process.wait(timeout=120)
         finally:
             process.stdin.close()
             stop_group(process)
@@ -305,6 +318,16 @@ def replay_commands(root, args, issuer):
              for name in ("WaAlpha", "WaUnknown")]
     cache.write_text(json.dumps(stale))
 
+    newcomer = UUID("02fd425d-cc33-4c00-9ba9-ff597fce3815")
+    players[newcomer] = "WaNew"
+    issuer.lookup_started = Event()
+    issuer.release_lookup = Event()
+    issuer.queries = []
+    issuer.profiles = {(route, "wanew"): ("WaNew", newcomer) for route in ("first", "second")}
+    issuer.profiles["first", "waslow"] = ("WaSlow", newcomer)
+    issuer.profiles["first", "wamissing"] = ("WrongPlayer", newcomer)
+    issuer.profiles["second", "waalpha"] = ("WaAlpha", BETA)
+
     def check(filename, *expected):
         rows = json.loads((root / (filename + ".json")).read_text())
         found = [(UUID(row["uuid"]), row["name"]) for row in rows]
@@ -321,6 +344,36 @@ def replay_commands(root, args, issuer):
                  "team join second WaAlpha_2", "scoreboard objectives add points dummy",
                  "scoreboard players set WaAlpha points 13", "scoreboard players set WaAlpha_2 points 29",
                  "scoreboard players set #fixture points 7", "scoreboard objectives add elapsed minecraft.custom:minecraft.play_time")
+        def resolve(line, expected):
+            start = len(read(log))
+            commands(process, log, line)
+            wait(lambda: expected in read(log)[start:], line, process, 10)
+
+        commands(process, log, "op WaSlow@first")
+        wait(issuer.lookup_started.is_set, "pending external lookup", process, 5)
+        try:
+            reply = commands(process, log, "op WaSlow@first", "deop WaSlow@first", "op WaNew@unknown")
+            require(all(message in reply for message in ("Already looking up", "Canceled pending", "Unknown provider")),
+                    "unexpected pending command results")
+        finally:
+            issuer.release_lookup.set()
+        resolve("op WaMissing@first", "Provider could not confirm")
+        check("ops", ALPHA)
+        resolve("op WaAlpha@second", "Made WaAlpha_2 a server operator")
+        check("ops", ALPHA, BETA)
+        commands(process, log, "deop WaAlpha@second")
+        resolve("op wanew@SeCoNd", "Made WaNew a server operator")
+        resolve("whitelist add WaNew@first", "different provider")
+        resolve("whitelist add WaNew@second", "Added WaNew to the whitelist")
+        resolve("ban WaNew@second fixture reason", "fixture reason")
+        check("ops", ALPHA, newcomer)
+        check("whitelist", BETA, newcomer)
+        check("banned-players", BETA, newcomer)
+        require(len(json.loads(read(owners))) == 2, "a grant reserved a name before login")
+        require(any(row["reason"] == "fixture reason" and UUID(row["uuid"]) == newcomer
+                    for row in json.loads(read(root / "banned-players.json"))), "lost qualified ban reason")
+        issuer.profiles.clear()
+        issuer.queries.clear()
         print("Verified stale cache, omitted cache entry and unknown name against UUIDs on disk", flush=True)
 
     cache.unlink(missing_ok=True)
@@ -328,6 +381,18 @@ def replay_commands(root, args, issuer):
         def run(*lines):
             return commands(process, log, *lines)
 
+        check("ops", ALPHA, newcomer)
+        check("whitelist", BETA, newcomer)
+        check("banned-players", BETA, newcomer)
+        join(port, issuer, "WaNew", newcomer, "first", "different provider")
+        run("pardon WaNew@second", f"deop {newcomer}")
+        check("ops", ALPHA)
+        check("banned-players", BETA)
+        join(port, issuer, "WaNew", newcomer, "second")
+        wait(lambda: "WaNew left the game" in read(log), "new player release", process)
+        run("whitelist remove WaNew@second")
+        require(not issuer.queries, "removal contacted the provider")
+        print("Verified provider grants before login, restart, issuer conflict, admission and offline removals", flush=True)
         run("deop WaAlpha", "whitelist remove waalpha_2", "pardon WAALPHA_2")
         for filename in ("ops", "whitelist", "banned-players"):
             check(filename)
@@ -484,6 +549,14 @@ def replay_local(root, args, issuer):
         code = re.search(r"Created invite: ([A-Za-z0-9-]+)", created).group(1)
         command("invite list", "Invites (1)")
         identity = UUID(request("/api/wawelauth/register", dict(user, inviteToken=code))["id"])
+        commands(process, log, "whitelist add WaLocal@local", "op WaLocal@self", "ban WaLocal@LocalAuth fixture")
+        for granted in (True, False):
+            for filename in ("ops", "whitelist", "banned-players"):
+                rows = json.loads(read(root / (filename + ".json")))
+                require(any(UUID(row["uuid"]) == identity for row in rows) == granted, "bad local " + filename)
+            if granted:
+                commands(process, log, "pardon WaLocal@WawelAuth", "deop WaLocal@local", "whitelist remove WaLocal@self")
+        print("Verified local provider commands before login", flush=True)
         command("invite purge", "Purged fully consumed invites")
         command("invite list", "No invites.")
         extra = command("invite create unlimited", "Created invite")

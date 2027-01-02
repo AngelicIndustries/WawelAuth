@@ -8,6 +8,8 @@ import java.util.List;
 
 import industries.angelic.wawelauth.wawelcore.config.FallbackServer;
 import industries.angelic.wawelauth.wawelcore.util.ProfileNameLookup;
+import industries.angelic.wawelauth.wawelcore.util.ProviderEndpoint;
+import industries.angelic.wawelauth.wawelcore.util.StringUtil;
 
 public final class ProviderLookup {
 
@@ -19,10 +21,19 @@ public final class ProviderLookup {
 
     private ProviderLookup() {}
 
+    static List<String> candidateUrls(FallbackServer fallback) {
+        String services = StringUtil.trimToNull(fallback.getServicesUrl());
+        String session = ProviderEndpoint.configuredKey(fallback.getSessionServerUrl());
+        if (services == null && ProviderEndpoint.MOJANG_SESSION.equals(session)) {
+            services = ProviderEndpoint.MINECRAFT_SERVICES;
+        }
+        return ProfileNameLookup.candidateUrls(fallback.getApiRoot(), services, fallback.getAccountUrl(), session);
+    }
+
     public static ProfileNameLookup.Result resolve(String username, FallbackServer fallback) throws IOException {
-        List<String> urls = ProfileNameLookup
-            .candidateUrls(null, fallback.getServicesUrl(), fallback.getAccountUrl(), fallback.getSessionServerUrl());
-        return ProfileNameLookup.lookup(username, urls, ProviderLookup::post);
+        var result = ProfileNameLookup.lookup(username, candidateUrls(fallback), ProviderLookup::post);
+        // Some bulk endpoints return extra rows. A different player is never a moderation target.
+        return result != null && username.equalsIgnoreCase(result.getName()) ? result : null;
     }
 
     private static ProfileNameLookup.Response post(String url, byte[] payload) throws IOException {
