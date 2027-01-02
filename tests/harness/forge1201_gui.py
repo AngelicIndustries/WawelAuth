@@ -160,6 +160,8 @@ def launch_args(args, game):
     options = [s.replace("${library_directory}", str(libs)).replace("${classpath_separator}", ":")
                .replace("${version_name}", VERSION) for s in forge["arguments"]["jvm"]]
     username, uuid, token = "WAStartup", "91fb3cbeeb1c4c1aa061d2041439ab9f", "0"
+    if getattr(args, "prepare_gallery", None):
+        username = "Player"
     if args.api_hosts or getattr(args, "e4mc_control", False):
         if args.api_hosts or game.parents[1].name.endswith("-guest"):
             username, uuid, token = "WaBeta", BETA.hex, "fixture-second"
@@ -218,6 +220,8 @@ def client_files(instance, args, port, providers):
             defaults.mkdir(parents=True, exist_ok=True)
             seed_providers(defaults, providers)
         (game / "harness").mkdir()
+        if getattr(args, "prepare_gallery", None):
+            args.prepare_gallery(game)
     launcher = instance / "modpackw"
     launcher.write_text('#!/bin/bash\nset -e\ncd run/client-java25\n'
                         'echo "$DISPLAY" > ../../display\necho "$XAUTHORITY" > ../../auth\n'

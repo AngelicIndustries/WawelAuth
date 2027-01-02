@@ -180,7 +180,7 @@ def check_frames(out):
     print(f"Matched {count} popup frames")
 
 
-def replay(actor, target, renderer, selected):
+def replay(actor, target, renderer, selected, hovers=None):
     def step(command):
         actor.counter += 1
         actor.append(f"wagallery {actor.counter} {command}")
@@ -190,12 +190,22 @@ def replay(actor, target, renderer, selected):
             print("Probe:", read(actor.log).splitlines()[-5:])
             raise
 
-    (actor.game.parents[1] / "home" / "sample.png").write_bytes(SKIN)
+    home = actor.game.parents[1] / "home"
+    (home / "sample.png").write_bytes(SKIN)
+    if hovers:
+        from forge1201_gui import texture_png
+        (home / "cape.png").write_bytes(texture_png("285bf4", 32))
     actor.append("guiscale 2")
     actor.append("resize 960 540")
     actor.append("wait 8")
     step(renderer)
-    for group, key, title, versions in scenes():
+    rows = list(scenes())
+    for name, (title, _, _, actions) in (hovers or {}).items():
+        rows.append(("Tooltips", "hover_" + name, title, {"standalone": actions}))
+    # Capture local tooltips before background revalidation of the unreachable demo issuer.
+    # Leave the notification until last so it cannot obscure another scene.
+    rows.sort(key=lambda row: -1 if row[1] == "hover_trust" else int(row[1] == "toast"))
+    for group, key, title, versions in rows:
         variant = "shared" if renderer == "standalone" and "shared" in versions else renderer
         commands = versions.get(variant)
         if not commands or selected and key not in selected:
@@ -206,12 +216,17 @@ def replay(actor, target, renderer, selected):
         for command in commands.split():
             step(command)
             actor.append("wait 5")
-        if commands.startswith("config"):
+        if key.startswith("hover_"):
+            _, x, y, _ = hovers[key[6:]]
+            actor.append(f"mouse {x} {y}")
+        elif commands.startswith("config") or hovers:
             actor.append("mouse 3 3")
         actor.append("wait 7")
         state = step("state")
+        if key.startswith("hover_"):
+            step("tooltip")
         print(state, flush=True)
-        check_state(key, variant, state)
+        check_state("accounts" if key.startswith("hover_") else key, variant, state)
         name = variant + "_" + key
         actor.append("shot " + name)
         wait(lambda: " shot " + name + "\n" in read(actor.log), name, actor.process, 12)
@@ -244,6 +259,14 @@ NOTES = {
 }
 
 
+def image_uri(path):
+    data = path.read_bytes()
+    require(data.startswith(b"\x89PNG\r\n\x1a\n") and data[12:16] == b"IHDR"
+            and data[16:24] == struct.pack(">II", 960, 540)
+            and data[-12:] == b"\x00\x00\x00\x00IEND\xaeB\x60\x82", "invalid capture " + str(path))
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+
+
 def render(out):
     build = (out / "build.txt").read_text().strip()
     require(re.fullmatch(r"[0-9a-f]{64}", build), "invalid build fingerprint")
@@ -262,16 +285,16 @@ def render(out):
                 continue
             stem = variant + "_" + key
             path = out / (stem + ".png")
-            data = path.read_bytes()
-            require(data.startswith(b"\x89PNG\r\n\x1a\n") and data[12:16] == b"IHDR"
-                    and data[16:24] == struct.pack(">II", 960, 540)
-                    and data[-12:] == b"\x00\x00\x00\x00IEND\xaeB\x60\x82", "invalid capture " + stem)
             check_state(key, variant, (out / (stem + ".txt")).read_text().strip())
-            images[variant] = "data:image/png;base64," + base64.b64encode(data).decode("ascii")
+            images[variant] = image_uri(path)
         note = NOTES.get(key, "")
         if group in ("Two-step verification", "Plugin prompts"):
             note = "Preview with synthetic data. All codes and setup keys are examples."
         catalog.append(dict(group=group, key=key, title=title, images=images, note=note))
+    write_html(out, build, catalog)
+
+
+def write_html(out, build, catalog):
     html = Path(__file__).with_suffix(".html").read_text()
     html = html.replace("__BUILD__", build).replace("__SCENES__", json.dumps(catalog).replace("<", "\\u003c"))
     tmp = out / "index.html.tmp"

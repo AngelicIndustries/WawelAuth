@@ -15,10 +15,17 @@ header span{display:block}
 input{background:#101416;border:1px solid #3e4a4e;border-radius:5px;width:100%;font:inherit;padding:7px 10px;margin-top:16px}
 nav{overflow:auto;padding:0 10px 30px;scrollbar-color:#455457 transparent;scrollbar-width:thin}
 h2,small{color:var(--mint);font-size:11px;font-weight:600;letter-spacing:1.3px;text-transform:uppercase}
-h2{margin:20px 10px 5px}nav section:first-child h2{margin-top:3px}
+h2{margin:20px 10px 5px}nav section:first-of-type h2{margin-top:3px}
 button{background:#293034;border:0;color:inherit;cursor:pointer;font:inherit;padding:7px 10px;border-radius:5px}
 nav button{background:none;width:100%;text-align:left;color:#ccd3d5;font-size:14px}
 button:hover{background:#343e42}
+#scope{width:100%;font:inherit;margin-top:8px;padding:5px;background:#20292c;border:1px solid #3e4a4e;border-radius:5px}
+nav button[data-status]:not([hidden]){display:flex;justify-content:space-between;align-items:center;gap:6px}
+nav [data-status]::after{flex-shrink:0;color:#829197;font-size:12px}
+nav [data-status=single]::after{content:"1×"}
+nav [data-status=difference]::after{content:"Δ";color:#ffc697}
+nav [data-status=match]::after{content:"✓";color:var(--mint)}
+#note[data-status=difference]{color:#ffc697}
 button[aria-current=true]{color:#bbfff1;background:#24453f}
 :focus-visible{outline:2px solid var(--mint)}
 main{margin-left:242px;padding:5vh 2.6vw;min-height:100vh;display:flex;flex-direction:column;justify-content:center}
@@ -42,21 +49,30 @@ dialog p{margin:4px 0 12px;text-align:center}
 @media(max-width:1090px){#images{flex-direction:column;gap:20px}main{padding-top:22px}figure:only-child{width:100%}}
 @media(max-width:700px){aside{position:static;width:auto;max-height:32vh}header{padding:10px 15px}header span{display:none}nav{padding-bottom:5px}main{margin:0;min-height:0}input{margin-top:6px}}
 </style>
-<aside><header><strong>Wawel Auth</strong><span>Screen comparison</span><input id="filter" type="search" aria-label="Find a screen" placeholder="Find a screen…"></header>
-<nav aria-label="Screens"></nav></aside>
+<aside><header><strong>Wawel Auth</strong><span>Screen comparison</span><input id="filter" type="search" aria-label="Find a screen" placeholder="Find a screen…">
+<select hidden id="scope" aria-label="Comparison status"></select></header>
+<nav aria-label="Screens"><p id="empty" hidden>No matching screens</p></nav></aside>
 <main>
 <div class="top"><div><small id="section"></small><h1></h1></div>
 <div class="tools"><span id="count"></span><button id="prev" aria-label="Previous screen">←</button><button id="next" aria-label="Next screen">→</button></div></div>
 <div id="images"></div>
 <p id="note"></p>
-<footer><span>Click to enlarge · ← → to browse · Esc to close</span><span>Forge 1.7.10 · 960 × 540 · Synthetic profiles · Build __BUILD__</span></footer>
+<footer><span>Click to enlarge · ← → to browse · Space to swap enlarged views</span><span>960 × 540 · Synthetic profiles · Build __BUILD__</span></footer>
 </main>
 <dialog aria-label="Enlarged screenshot"><p></p><img alt=""></dialog>
 <script>
 const screens=__SCENES__;
 const el=selector=>document.querySelector(selector), modal=el('dialog');
-const labels={classic:'Before · ModularUI',standalone:'After · Standalone',shared:'Shared screen · Both versions'};
-const links=[], sections=new Map();
+const labels={legacy:'Forge 1.7.10',modern:'Forge 1.20.1',classic:'Before · ModularUI',standalone:'After · Standalone',shared:'Shared screen · Both versions'};
+const links=[], sections=new Map(), scope=el('#scope');
+if(screens[0].status){
+  el('header span').textContent='Forge 1.7.10 and 1.20.1';
+  scope.hidden=false;
+  for(const [value,title] of Object.entries({'':'All views',difference:'Differences',review:'Visual review',single:'One capture',match:'Matching layout'})){
+    const count=screens.filter(s=>!value||s.status===value).length;
+    if(count)scope.add(new Option(title+' · '+count,value));
+  }
+}
 let index=Math.max(0,screens.findIndex(s=>s.key===location.hash.slice(1)));
 screens.forEach(({key,title,group},i)=>{
   if(!sections.has(group)){
@@ -64,6 +80,7 @@ screens.forEach(({key,title,group},i)=>{
     h.textContent=group;section.append(h);el('nav').append(section);sections.set(group,section);
   }
   const b=document.createElement('button');b.textContent=title;b.onclick=()=>show(i);
+  if(screens[i].status)b.dataset.status=screens[i].status;
   sections.get(group).append(b);links.push(b);
 });
 function show(i){
@@ -78,10 +95,18 @@ function show(i){
   for(const [variant,file] of Object.entries(images)){
     const figure=document.createElement('figure'),cap=document.createElement('figcaption'),b=document.createElement('button'),im=new Image();
     cap.textContent=labels[variant];im.alt=title+' · '+labels[variant];im.src=file;
-    b.onclick=()=>{el('dialog p').textContent=im.alt;el('dialog img').src=file;modal.showModal()};
+    b.onclick=()=>{enlarge(variant);modal.showModal()};
     b.append(im);figure.append(cap,b);el('#images').append(figure);
   }
+  el('#note').dataset.status=screens[i].status||'';
   el('#note').textContent=note;
+}
+function enlarge(variant){
+  const s=screens[index];
+  modal.dataset.variant=variant;
+  el('dialog p').textContent=s.title+' · '+labels[variant];
+  el('dialog img').src=s.images[variant];
+  el('dialog img').alt=el('dialog p').textContent;
 }
 function move(d){
   for(let n=1;n<=links.length;n++){
@@ -89,16 +114,22 @@ function move(d){
     if(!links[i].hidden){show(i);return}
   }
 }
-el('#filter').oninput=e=>{
-  const query=e.target.value.toLowerCase().trim();
-  links.forEach((b,i)=>b.hidden=!(screens[i].group+' '+screens[i].title).toLowerCase().includes(query));
+el('#filter').oninput=scope.onchange=()=>{
+  const query=el('#filter').value.toLowerCase().trim();
+  links.forEach((b,i)=>b.hidden=(scope.value&&screens[i].status!==scope.value)||!(screens[i].group+' '+screens[i].title).toLowerCase().includes(query));
   sections.forEach(s=>s.hidden=!s.querySelector('button:not([hidden])'));
+  el('#empty').hidden=links.some(b=>!b.hidden);
   if(links[index].hidden)move(1);
 };
 el('#prev').onclick=()=>move(-1);el('#next').onclick=()=>move(1);
 modal.onclick=()=>modal.close();
 document.onkeydown=e=>{
-  if(modal.open||e.target===el('#filter')||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(modal.open&&e.key===' '){
+    e.preventDefault();
+    const other=Object.keys(screens[index].images).find(v=>v!==modal.dataset.variant);
+    if(other)enlarge(other);
+  }
+  if(modal.open||e.target===scope||e.target===el('#filter')||e.metaKey||e.ctrlKey||e.altKey)return;
   if(e.key==='ArrowRight')move(1);
   if(e.key==='ArrowLeft')move(-1);
 };

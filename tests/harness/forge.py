@@ -345,7 +345,8 @@ def client(root, args, observer_port=None):
     shutil.copytree(args.mcharness / "probe/src", tools / "probe/src")
     gallery = getattr(args, "gallery", False)
     if gallery:
-        shutil.copy(Path(__file__).with_name("WawelGalleryVerbs.java"), tools / "probe/src/harness")
+        for source in ("WawelGalleryVerbs.java", "GalleryFixture.java"):
+            shutil.copy(Path(__file__).with_name(source), tools / "probe/src/harness")
     require((tools / "probe/src/harness/WawelAuthVerbs.java").is_file(), "missing McHarness WA verbs")
     base = {"HOME": str(Path.home()), "PATH": os.environ["PATH"], "MC_HARNESS_HOME": str(root / "mc"),
             "MODPACKCI_HOME": os.environ.get("MODPACKCI_HOME", str(Path.home() / ".modpackci"))}

@@ -4,7 +4,40 @@ This opt-in test runs a real 1.7.10 client against a disposable dedicated server
 127.0.0.1. All three modes use the built WA client and its standalone picker.
 Run all three against Forge first, then change only the server distribution.
 
-## Screenshot comparison
+## Compare the packaged 1.7.10 and 1.20.1 clients
+
+Build with `./gradlew fatJar` and `./gradlew -p ports/forge1201 assemble`.
+Use the bundled desktop jar and the remapped 1.20.1 distribution jar. Launch
+Forge 47.4.29 in Fjord once to populate its libraries and assets. The probe
+uses JDK 17, Pillow, Python cryptography, Xvfb, xdotool and ImageMagick.
+
+```sh
+python3 -B tests/harness/gui_ports.py --mcharness ../McHarness \
+  --wa "$WA_JAR" --angel "$ANGEL_JAR" --modern-wa "$MODERN_WA_JAR" \
+  --fjord "$HOME/.local/share/FjordLauncher" --java /usr/lib/jvm/java-17-openjdk/bin/java \
+  --out build/reports/gui-ports --check-frames
+```
+
+Use `--client DIR` for a separate Forge installation with `versions/` and
+`libraries/`. Both games run in disposable directories with synthetic data.
+Legacy pack setup may download dependencies. The 1.20.1 probe compiles into
+a temporary mod. No test mod is installed in Fjord or bundled with WA.
+
+Open `index.html` in the output folder. Click an image and press Space to
+swap versions. Filter by status or use a link such as `#delete_provider`.
+The page embeds the images and works offline. Keep the other files to
+refresh individual views with `--only managed login`, list IDs with `--list`,
+or rebuild with `--render-only --out build/reports/gui-ports`. Use a fresh
+output folder after changing any jar.
+
+`--check-frames` fails after publishing the report if paired WA popups
+differ in frame bounds or button top edges and colors. Selected manager
+dialogs also check the dimmed heading behind the popup. Inspect text,
+previews, tooltips and full screens visually. One-sided captures mark
+coverage gaps or platform-specific views. These fixtures preview UI states
+without exercising a live login, server connection or account deletion.
+
+## Historical ModularUI comparison
 
 Use the current desktop WA jar, the desktop jar built from `ba02a1a` as
 `CLASSIC_WA_JAR`, and AngelLib. Run from the WawelAuth checkout.
