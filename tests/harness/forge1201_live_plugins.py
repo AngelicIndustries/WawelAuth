@@ -14,12 +14,11 @@ from cryptography.hazmat.primitives.twofactor.totp import TOTP
 import authme_totp
 import limboauth
 from forge import HOST, Distribution, Server, private_game, read, require, wait
-from forge1201_plugins import PluginWindow
+from forge1201_plugins import NAME, PluginWindow, join_offline
 from proxy_fixture import port
 
 VANILLA = Distribution("Vanilla", "minecraft-1.20.1-server.jar", ("nogui",),
                        "3af73a9dc5a102e38147946360dd27d4d70bae7055bf91cf2151cd5d121b79e0")
-NAME = "WAStartup"
 PASSWORD = "WaFixture987654x"
 
 
@@ -58,19 +57,19 @@ def response(ui, start, text):
     print("Received", text)
 
 
-def join(ui, prompt):
+def join(ui, prompt, *, first=False):
     start = len(read(ui.client_log))
-    ui.click(480, 100)
-    ui.click(271, 450)
-    if b"wawelLauncher" not in (ui.client_log.parents[1] / "servers.dat").read_bytes():
-        ui.picker_ready(0, pending=True)
-        ui.pick_row(0)
+    if first:
+        join_offline(ui)
+    else:
+        ui.click(480, 100)
+        ui.join_selected()
     response(ui, start, prompt)
     return PluginWindow(ui)
 
 
 def register(ui, network=None, *, interrupt=False):
-    form = join(ui, limboauth.REGISTER if network else "Please, register")
+    form = join(ui, limboauth.REGISTER if network else "Please, register", first=True)
     top, _ = form.popup()
     ui.shot("register")
     ui.click(334, top + (102 if network else 150))

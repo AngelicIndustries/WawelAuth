@@ -16,6 +16,20 @@ public class ServerBindingTest {
         assertFalse(choice.isLauncher("local:4321"));
     }
 
+    @Test public void localReferenceTracksVerifiedServerEvenWithoutAnAccount() {
+        var tag = new CompoundTag();
+        var local = new ServerBinding.Local("server", "ab".repeat(32));
+        local.write(tag, "server");
+        assertNull(ServerBinding.read(tag));
+        assertEquals(local, ServerBinding.Local.read(tag, "server"));
+        assertNull(ServerBinding.Local.read(tag, "other"));
+        tag.putString("wawelLocalFingerprint", "bogus");
+        assertNull(ServerBinding.Local.read(tag, "server"));
+        var retargeted = new CompoundTag();
+        local.write(retargeted, "other");
+        assertTrue(retargeted.isEmpty());
+    }
+
     @Test public void storedAccountAndLauncherAreDistinct() {
         var tag = new CompoundTag();
         var account = new ServerBinding(8, "server", "profile", "issuer", "auth");

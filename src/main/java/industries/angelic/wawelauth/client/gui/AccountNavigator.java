@@ -6,10 +6,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.AccountLogins;
 import industries.angelic.wawelauth.wawelclient.ProviderForms;
-import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
@@ -76,21 +74,17 @@ public final class AccountNavigator {
     }
 
     public static void openForLocalAuth(ServerData serverData) {
-        ServerCapabilities capabilities = ServerBindingPersistence.getEffectiveLocalAuthCapabilities(serverData);
-        WawelClient client = WawelClient.instance();
-        if (client != null && localAuthAvailable(capabilities)) {
-            try {
-                ClientProvider provider = client.getLocalAuthProviderResolver()
-                    .resolveOrCreate(capabilities);
-                if (provider != null && notBlank(provider.getName())) {
-                    openForProvider(provider.getName(), -1L);
-                    return;
-                }
-            } catch (Exception e) {
-                WawelAuth.LOG.warn("Failed to resolve local auth provider: {}", e.getMessage());
-            }
+        if (serverData == null) {
+            openAccounts();
+            return;
         }
-        openAccounts();
+        PickerTarget target = PickerTarget.server(serverData);
+        if (target.localProvider != null) openForProvider(target.localProvider.getName(), -1L);
+        else if (target.localOffer != null) {
+            Minecraft mc = Minecraft.getMinecraft();
+            mc.displayGuiScreen(
+                new LegacyLocalAuthScreen(mc.currentScreen, target, target.localOffer, LocalAuthPopup.Action.REVIEW));
+        } else openAccounts();
     }
 
     static boolean localAuthAvailable(ServerCapabilities capabilities) {
@@ -196,9 +190,8 @@ public final class AccountNavigator {
         mc.displayGuiScreen(new StandaloneLanScreen(directory, () -> mc.displayGuiScreen(parent)));
     }
 
-    public static void confirmProviderRemoval(GuiScreen parent, String provider, String title, String subtitle,
-        String hint) {
+    public static void confirmProviderRemoval(GuiScreen parent, String provider) {
         Minecraft.getMinecraft()
-            .displayGuiScreen(StandaloneConfirmScreen.removeProvider(parent, provider, title, subtitle, hint));
+            .displayGuiScreen(StandaloneConfirmScreen.removeProvider(parent, provider));
     }
 }

@@ -1,14 +1,18 @@
 package industries.angelic.wawelauth.forge1201.client;
 
+import java.util.List;
+
 import industries.angelic.wawelauth.client.gui.PopupView;
 import industries.angelic.wawelauth.client.gui.Scrollbar;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import org.lwjgl.glfw.GLFW;
 
 /** Native focus, narration and input for portable WA dialogs. */
-abstract class SharedPopupScreen extends PopupScreen implements PopupView.Canvas {
+abstract class SharedPopupScreen extends PopupScreen implements PopupView.Canvas, PopupView.Typography {
     private PopupView view;
     protected GuiGraphics graphics;
 
@@ -101,6 +105,18 @@ abstract class SharedPopupScreen extends PopupScreen implements PopupView.Canvas
         String value = fit(label, w);
         if (centered) x += (w - font.width(value)) / 2;
         graphics.drawString(font, value, x, y, color, false);
+    }
+
+    @Override public List<String> wrap(String text, int width) {
+        return font.getSplitter().splitLines(text, width, Style.EMPTY).stream().map(FormattedText::getString).toList();
+    }
+
+    @Override public void scaled(String text, int x, float y, float scale, int color) {
+        graphics.pose().pushPose();
+        graphics.pose().translate(x, y, 0);
+        graphics.pose().scale(scale, scale, 1);
+        graphics.drawString(font, text, 0, 0, color, false);
+        graphics.pose().popPose();
     }
 
     @Override public int accent() { return 0xFF94E4D3; }

@@ -85,7 +85,6 @@ public final class AccountPicker {
     private boolean closed;
     private Request request;
     private Row pendingJoin;
-    private boolean pendingLauncher;
 
     /** Identity is scoped to this opening, even for concurrent requests on the same server. */
     public static final class Request {
@@ -121,12 +120,9 @@ public final class AccountPicker {
         closed = true;
     }
 
-    /**
-     * The special first row (null) means Launcher on servers and clears a world override. Only a successful login may
-     * supply a new row.
-     */
+    /** Only a world can clear its override. Only a successful login can supply a new row. */
     public Effect select(Row selected, Row current, long currentBinding, boolean fromLogin) {
-        if (closed) return Effect.IGNORE;
+        if (closed || (selected == null && !target.isWorld())) return Effect.IGNORE;
         if (fromLogin && (target.isWorld() || selected == null)) return Effect.IGNORE;
         if (selected != null && !fromLogin && !rows.contains(selected)) return Effect.IGNORE;
         closed = true;
@@ -135,19 +131,12 @@ public final class AccountPicker {
         }
         if (target != Target.JOIN) return fromLogin ? Effect.SAVE_AND_SHOW_BOUND : Effect.SAVE;
         pendingJoin = selected;
-        pendingLauncher = selected == null;
         return Effect.SAVE_AND_JOIN;
     }
 
     /** A deferred transition may run after the binding or account changed. Consume it before calling the host. */
     public void resumeJoin(Row current, long currentBinding, Runnable reload, Runnable connect) {
         Row selected = pendingJoin;
-        if (pendingLauncher) {
-            pendingLauncher = false;
-            if (currentBinding == LAUNCHER && current == null) connect.run();
-            else reload.run();
-            return;
-        }
         if (selected == null) return;
         pendingJoin = null;
         if (currentBinding != selected.id || !selected.sameIdentity(current)) reload.run();

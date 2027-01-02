@@ -3,11 +3,19 @@ package industries.angelic.wawelauth.client.gui;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Supplier;
 
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
 /** A dialog owns its layout, painting and actions. Minecraft provides the font and native focus/input. */
 public abstract class PopupView extends PopupPalette {
+
+    public interface Typography {
+
+        List<String> wrap(String text, int width);
+
+        void scaled(String text, int x, float y, float scale, int color);
+    }
 
     public interface Canvas extends GuiFill {
 
@@ -90,6 +98,11 @@ public abstract class PopupView extends PopupPalette {
 
     protected PopupView(String titleKey, Object... args) {
         title = ClientPlatform.tr(titleKey, args);
+    }
+
+    /** A caller can supply a fully formatted heading, including literal percent signs. */
+    protected PopupView(Supplier<String> heading) {
+        title = heading.get();
     }
 
     public final void init(int width, int height, Runnable bind) {

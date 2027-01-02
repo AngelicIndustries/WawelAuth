@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.client.picker.PickerList;
+import industries.angelic.wawelauth.wawelclient.WorldAccountResolver;
 
 /** One picker for saved servers, pending joins and worlds. Hosts own the binding and navigation. */
 public final class PickerPopup extends PopupView {
@@ -62,7 +63,7 @@ public final class PickerPopup extends PopupView {
     private final List<Action> dialogs = new ArrayList<>();
     private final Scrollbar bar = new Scrollbar();
     private String automatic, localName, status, detail, resolving;
-    private Row launcher;
+    private Row worldFallback;
     private boolean automaticSelected;
     private int statusColor;
     private Runnable local, cycle, login, register;
@@ -88,12 +89,12 @@ public final class PickerPopup extends PopupView {
         this.manage = manage;
     }
 
-    public void launcher(Row profile) {
-        launcher = profile;
-        automatic(tr(SERVER + "launcher", profile.name), picker.selectedId == AccountPicker.LAUNCHER);
+    public void worldFallback(WorldAccountResolver.Pick fallback) {
+        worldFallback = fallback.row;
+        automatic(fallback.label(), picker.selectedId < 0);
     }
 
-    public void automatic(String label, boolean selected) {
+    void automatic(String label, boolean selected) {
         automatic = label;
         automaticSelected = selected;
     }
@@ -127,7 +128,7 @@ public final class PickerPopup extends PopupView {
 
     @Override
     protected void resize() {
-        if (list == null) list = new PickerList(picker, automatic != null, launcher);
+        if (list == null) list = new PickerList(picker);
         int rows = 1;
         if (local != null) rows++;
         rows += dialogs.size();
@@ -218,7 +219,7 @@ public final class PickerPopup extends PopupView {
 
     private String label(int i) {
         Row row = list.row(i);
-        if (i == 0 && automatic != null) return automatic;
+        if (row == null) return automatic != null ? automatic : tr("wawelauth.gui.world_picker.default", "?");
         return (row.isLocalTo(localName) ? "§d§o" : "") + (row.name == null ? "?" : row.name);
     }
 
@@ -227,7 +228,7 @@ public final class PickerPopup extends PopupView {
         Row row = list.row(index);
         if (edit) {
             if (row != null) manage.accept(row);
-        } else choose.accept(index == 0 && launcher != null ? null : row);
+        } else choose.accept(row);
     }
 
     private final class Entry extends Control {
@@ -273,8 +274,8 @@ public final class PickerPopup extends PopupView {
             if (focus) c.fill(x, start + ROW - 1, x + width, start + ROW, c.accent());
             int color = active ? THEME_LIGHTER : TEXT_SECONDARY;
             int top = start + 4;
-            if (index == 0 && launcher != null) {
-                c.face(row == null ? launcher : row, x + 2, top, active);
+            if (index == 0 && worldFallback != null) {
+                c.face(worldFallback, x + 2, top, active);
                 c.text(label, x + 14, top, width - 17, color, false);
                 return;
             }
@@ -330,7 +331,6 @@ public final class PickerPopup extends PopupView {
         Row row = list.row(i);
         if (row == null) return null;
         if (x >= box.left + box.listWidth - EDIT) return tr(SERVER + "manage_account");
-        if (i == 0 && launcher != null) return null;
         String provider = tr(SERVER + "tooltip.provider", row.providerLabel);
         if (x < box.left + (row.uuid == null ? 14 : 24)) return provider + "\n" + StatusColors.getLabel(row.status);
         return System.nanoTime() - hoverStart >= 1000000000L

@@ -12,6 +12,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.compat.ScrollAxis;
+import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 
@@ -38,13 +39,11 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
             row -> target.select(row, false, this::close, this::leave),
             row -> leave(() -> AccountNavigator.openForProvider(row.provider, row.id)));
         WawelClient client = WawelClient.instance();
-        if (world) popup.automatic(target.automaticLabel(), target.picker.selectedId < 0);
-        else if (client != null) {
-            AccountPicker.Row launcher = client.getSessionBridge()
-                .launcherProfile();
-            popup.launcher(launcher);
-            if (launcher.provider != null)
-                providers.put(launcher.provider, client.resolveProviderByName(launcher.provider));
+        if (world && client != null) {
+            var fallback = LegacyWorldAccounts.fallback(target.worldDirectory, client);
+            popup.worldFallback(fallback);
+            if (fallback.row.provider != null)
+                providers.put(fallback.row.provider, client.resolveProviderByName(fallback.row.provider));
         }
         if (target.worldDirectory != null) popup
             .dialog(LanAccessPopup.KEY + "button", () -> AccountNavigator.openDialog(target, PickerTarget.Dialog.LAN));
@@ -53,11 +52,12 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
             () -> AccountNavigator.openDialog(target, PickerTarget.Dialog.PROXY));
         if (target.canEditServerLogin) popup.assistance(target::serverLoginKey, target::cycleServerLogin);
         if (target.showLocalControls()) popup.local(
-            target.localProviderName,
+            target.localProvider == null ? null : target.localProvider.getName(),
             target.localAvailable,
-            () -> leave(() -> AccountNavigator.openForLocalAuth(target.server)));
-        if (target.showLocalActions) popup
-            .credentials(() -> localAction(false), target.localActions.canRegister() ? () -> localAction(true) : null);
+            () -> localAction(LocalAuthPopup.Action.REVIEW));
+        if (target.showLocalActions) popup.credentials(
+            () -> localAction(LocalAuthPopup.Action.LOGIN),
+            target.localActions.canRegister() ? () -> localAction(LocalAuthPopup.Action.REGISTER) : null);
         popup.status(status, 0xFF55FF55, null);
         if (client != null) for (AccountPicker.Row row : target.picker.rows) {
             if (!providers.containsKey(row.provider))
@@ -70,15 +70,18 @@ final class VanillaAccountPickerScreen extends LegacyPopupScreen implements Pick
         return popup;
     }
 
-    private void localAction(boolean register) {
-        target.resolveLocalProvider(provider -> {
-            if (mc.currentScreen != this) return;
-            if (provider == null || !target.matchesLocalProvider(provider)) {
-                leave(() -> AccountNavigator.openForLocalAuth(target.server));
-                return;
-            }
-            AccountNavigator.openVanillaForm(parent, target.refresh(), provider, register);
-        });
+    private void localAction(LocalAuthPopup.Action action) {
+        if (target.localProvider == null && target.localOffer != null) {
+            mc.displayGuiScreen(new LegacyLocalAuthScreen(parent, target, target.localOffer, action));
+        } else if (target.matchesLocalProvider(target.localProvider)) {
+            if (action == LocalAuthPopup.Action.REVIEW)
+                leave(() -> AccountNavigator.openForProvider(target.localProvider.getName(), -1L));
+            else AccountNavigator.openVanillaForm(
+                parent,
+                target.refresh(),
+                target.localProvider,
+                action == LocalAuthPopup.Action.REGISTER);
+        }
     }
 
     GuiScreen parentScreen() {

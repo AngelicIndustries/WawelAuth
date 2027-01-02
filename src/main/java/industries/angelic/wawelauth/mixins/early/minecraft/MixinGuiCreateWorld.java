@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import industries.angelic.wawelauth.client.gui.NewWorldFace;
+import industries.angelic.wawelauth.client.gui.WorldRowIcons;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 
 /** The account face on the world creation screen; Create hands its pick to the world's launch. */
@@ -29,6 +30,7 @@ public abstract class MixinGuiCreateWorld extends GuiScreen {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void wawelauth$startWithoutAPick(GuiScreen parent, CallbackInfo ci) {
         NewWorldAccount.reset();
+        WorldRowIcons.forgetAccounts();
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)

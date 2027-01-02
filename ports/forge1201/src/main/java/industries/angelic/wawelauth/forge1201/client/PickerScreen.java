@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 
 import industries.angelic.wawelauth.client.picker.AccountPicker;
+import industries.angelic.wawelauth.client.gui.LocalAuthPopup;
 import industries.angelic.wawelauth.client.gui.ProxyEditorTarget;
 import industries.angelic.wawelauth.wawelclient.data.ProviderProxySettings;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -15,7 +16,6 @@ import net.minecraft.client.multiplayer.resolver.ServerNameResolver;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.AccountActionPolicy;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
-import industries.angelic.wawelauth.wawelclient.LauncherProvider;
 import industries.angelic.wawelauth.wawelclient.LocalProviderTrust;
 import net.minecraft.Util;
 import industries.angelic.wawelauth.client.gui.PickerPopup;
@@ -98,10 +98,6 @@ public final class PickerScreen extends AccountPickerScreen {
                 leavingPicker();
                 minecraft.setScreen(new ManagerScreen(this, selected));
             }, row -> choose(row, false), this::manage);
-        var user = minecraft.getUser();
-        String owner = ClientAccounts.unavailable() ? null
-            : LauncherProvider.forDisplay(ClientAccounts.store().registry.listProviders(), LauncherProvider.overrideHost());
-        popup.launcher(AccountPicker.Row.launcher(user.getName(), user.getProfileId(), owner));
         updateFooter(popup, selected != null);
         if (!server.isLan() && parent instanceof JoinMultiplayerScreen) {
             popup.dialog("wawelauth.gui.server_picker.server_proxy", this::proxy);
@@ -110,9 +106,9 @@ public final class PickerScreen extends AccountPickerScreen {
         if (local != null) {
             String name = local.known == null ? null : local.known.name();
             var actions = AccountActionPolicy.forServer(capabilities, name == null ? null : store.registry.getProvider(name));
-            popup.local(name, !local.conflict, this::openLocal);
-            popup.credentials(() -> openLocal(LocalAuthScreen.Action.LOGIN),
-                actions.canRegister() ? () -> openLocal(LocalAuthScreen.Action.REGISTER) : null);
+            popup.local(name, true, this::openLocal);
+            if (!local.conflict) popup.credentials(() -> openLocal(LocalAuthPopup.Action.LOGIN),
+                actions.canRegister() ? () -> openLocal(LocalAuthPopup.Action.REGISTER) : null);
         }
         return popup;
     }
@@ -130,10 +126,10 @@ public final class PickerScreen extends AccountPickerScreen {
     }
 
     private void openLocal() {
-        openLocal(LocalAuthScreen.Action.REVIEW);
+        openLocal(LocalAuthPopup.Action.REVIEW);
     }
 
-    private void openLocal(LocalAuthScreen.Action action) {
+    private void openLocal(LocalAuthPopup.Action action) {
         leavingPicker();
         showOver(this, new LocalAuthScreen(this, server, local, action));
     }
@@ -183,16 +179,15 @@ public final class PickerScreen extends AccountPickerScreen {
     }
 
     private void choose(AccountPicker.Row row, boolean login) {
-        if (!picker.isOpen()) return;
+        if (row == null || !picker.isOpen()) return;
         if (!originalAddress.equals(server.ip)) {
             back();
             return;
         }
         long current = ClientAccounts.bindingId(server);
         var store = ClientAccounts.store();
-        var account = row == null ? null : AccountSelection.choose(store, picker, row, current, login);
-        boolean launcher = row == null && !login && picker.select(null, null, current, false).saves();
-        if (account == null && !launcher) {
+        var account = AccountSelection.choose(store, picker, row, current, login);
+        if (account == null) {
             reloadChanged();
             return;
         }
@@ -200,7 +195,7 @@ public final class PickerScreen extends AccountPickerScreen {
         if (!server.isLan() && parent instanceof JoinMultiplayerScreen screen) screen.getServers().save();
         storageError = null;
         if (target == AccountPicker.Target.JOIN) {
-            var live = row == null ? null : AccountSelection.row(store.manager.getAccount(row.id), null);
+            var live = AccountSelection.row(store.manager.getAccount(row.id), null);
             picker.resumeJoin(live, ClientAccounts.bindingId(server), this::reloadChanged, join);
             return;
         }

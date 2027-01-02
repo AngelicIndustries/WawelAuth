@@ -1,7 +1,5 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.List;
-
 import net.minecraft.util.ResourceLocation;
 
 import org.lwjgl.input.Keyboard;
@@ -128,16 +126,6 @@ abstract class LegacyFormScreen extends LegacyPopupScreen implements FormPopup.H
     @Override
     public String fit(String text, int width) {
         return GuiText.ellipsizeToPixelWidth(text, width);
-    }
-
-    @Override
-    public List<String> wrap(String text, int width) {
-        return fontRendererObj.listFormattedStringToWidth(text, width);
-    }
-
-    @Override
-    public void scaled(String text, int x, float y, float scale, int color) {
-        PopupFrame.text(text, x, y, scale, color);
     }
 
     @Override

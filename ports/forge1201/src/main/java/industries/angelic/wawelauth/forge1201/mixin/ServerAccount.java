@@ -24,6 +24,10 @@ abstract class ServerAccount implements ServerBinding.Entry, ServerProxy.Entry, 
     public ServerProxy wawelauth$route() { return wawelauth$proxy; }
     public void wawelauth$route(ServerProxy route) { wawelauth$proxy = route; }
 
+    @Unique private volatile ServerBinding.Local wawelauth$local;
+    public ServerBinding.Local wawelauth$localProvider() { return wawelauth$local; }
+    public void wawelauth$localProvider(ServerBinding.Local provider) { wawelauth$local = provider; }
+
     @Unique private volatile ServerBinding wawelauth$binding;
 
     public ServerBinding wawelauth$getBinding() {
@@ -41,6 +45,8 @@ abstract class ServerAccount implements ServerBinding.Entry, ServerProxy.Entry, 
             ci.getReturnValue().putString("wawelPluginForms", wawelauth$forms.hint);
             ci.getReturnValue().putString("wawelPluginServer", wawelauth$forms.target);
         }
+        var local = wawelauth$local;
+        if (local != null) local.write(ci.getReturnValue(), ((ServerData) (Object) this).ip);
         var binding = wawelauth$binding;
         if (binding != null && !((ServerData) (Object) this).isLan()) binding.write(ci.getReturnValue());
     }
@@ -54,6 +60,8 @@ abstract class ServerAccount implements ServerBinding.Entry, ServerProxy.Entry, 
                 ((PluginControls.Entry) ci.getReturnValue()).wawelauth$forms(forms);
         }
         ((ServerProxy.Entry) ci.getReturnValue()).wawelauth$route(ServerProxy.read(tag));
-        ((ServerBinding.Entry) ci.getReturnValue()).wawelauth$setBinding(ServerBinding.read(tag));
+        var entry = (ServerBinding.Entry) ci.getReturnValue();
+        entry.wawelauth$setBinding(ServerBinding.read(tag));
+        entry.wawelauth$localProvider(ServerBinding.Local.read(tag, ci.getReturnValue().ip));
     }
 }

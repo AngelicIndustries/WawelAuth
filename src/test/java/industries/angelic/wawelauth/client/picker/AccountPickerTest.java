@@ -31,18 +31,14 @@ public class AccountPickerTest {
     }
 
     @Test
-    public void launcherIsExplicitAndResumesOnce() {
-        AccountPicker picker = new AccountPicker(Target.JOIN, -1, Collections.emptyList());
-        Assert.assertEquals(Effect.SAVE_AND_JOIN, picker.select(null, null, -1, false));
-        int[] joins = { 0 };
-        Runnable fail = () -> Assert.fail("Unexpected transition");
-        picker.resumeJoin(null, AccountPicker.LAUNCHER, fail, () -> joins[0]++);
-        picker.resumeJoin(null, AccountPicker.LAUNCHER, fail, fail);
-        Assert.assertEquals(1, joins[0]);
-        picker = open(Target.JOIN);
-        Assert.assertEquals(Effect.SAVE_AND_JOIN, picker.select(null, null, -1, false));
-        picker.resumeJoin(first, first.id, () -> joins[0]--, fail);
-        Assert.assertEquals(0, joins[0]);
+    public void noServerPickerCanBindAnImplicitLauncher() {
+        for (Target target : new Target[] { Target.SERVER, Target.JOIN }) {
+            AccountPicker picker = open(target);
+            Assert.assertEquals(Effect.IGNORE, picker.select(null, null, -1, false));
+            Assert.assertTrue(picker.isOpen());
+            Runnable fail = () -> Assert.fail("Unexpected transition");
+            picker.resumeJoin(null, AccountPicker.LAUNCHER, fail, fail);
+        }
     }
 
     @Test

@@ -11,6 +11,7 @@ import industries.angelic.wawelauth.client.gui.PickerPopup.Key;
 import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Target;
+import industries.angelic.wawelauth.wawelclient.AccountStore;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 
 public class PickerPopupTest {
@@ -46,37 +47,50 @@ public class PickerPopupTest {
     }
 
     @Test
-    public void launcherMergesOnlyTheSameProviderAndProfileAndKeepsItsEditAction() {
-        PickerPopup view = popup(Target.SERVER, 3, 2);
-        view.launcher(Row.launcher("Alex", new UUID(0, 2), "P2"));
-        view.init(480, 270, () -> {});
-        view.key(Key.ENTER, true);
-        view.key(Key.ENTER, false);
-        for (int i = 0; i < 3; i++) {
-            view.key(Key.DOWN, false);
+    public void serverPickersListOnlySavedProfilesEvenForAnOldLauncherBinding() {
+        for (Target target : new Target[] { Target.SERVER, Target.JOIN }) {
+            PickerPopup view = popup(target, 1, AccountPicker.LAUNCHER);
+            view.init(480, 270, () -> {});
+            view.key(Key.ENTER, true);
             view.key(Key.ENTER, false);
         }
-        Assert.assertEquals("[edit 2, launcher, select 1, select 3, select 3]", events.toString());
+        Assert.assertEquals("[edit 1, select 1, edit 1, select 1]", events.toString());
     }
 
     @Test
-    public void unknownLauncherAndMatchingUuidFromAnotherProviderKeepSavedRows() {
-        for (Row profile : new Row[] { Row.launcher("Alex", new UUID(0, 1), "Other"), Row.launcher("Alex", null, "P1"),
-            Row.launcher("Alex", new UUID(0, 1), null) }) {
-            PickerPopup view = popup(Target.JOIN, 1, AccountPicker.LAUNCHER);
-            view.launcher(profile);
+    public void emptyServerPickersNeverJoinOnEnter() {
+        for (Target target : new Target[] { Target.SERVER, Target.JOIN }) {
+            PickerPopup view = popup(target, 0, AccountPicker.UNBOUND);
             view.init(480, 270, () -> {});
             view.key(Key.ENTER, false);
-            view.key(Key.DOWN, false);
-            view.key(Key.ENTER, false);
+            Assert.assertFalse(events.contains("launcher"));
+            Assert.assertTrue(view.controls.size() > 0);
         }
-        Assert.assertEquals("[launcher, select 1, launcher, select 1, launcher, select 1]", events.toString());
+    }
+
+    @Test
+    public void worldsCanFollowTheLauncherOrPinItsCurrentIdentity() throws Exception {
+        org.junit.rules.TemporaryFolder temp = new org.junit.rules.TemporaryFolder();
+        temp.create();
+        try (AccountStore store = new AccountStore(temp.getRoot(), temp.getRoot(), ignored -> {})) {
+            for (Target target : new Target[] { Target.WORLD, Target.NEW_WORLD }) {
+                PickerPopup view = popup(target, 1, -1);
+                view.worldFallback(
+                    store.worlds.fallback(null, () -> Row.launcher("Alex", new UUID(0, 1), "P1"), () -> null));
+                view.init(480, 270, () -> {});
+                view.key(Key.ENTER, false);
+                view.key(Key.DOWN, false);
+                view.key(Key.ENTER, false);
+            }
+            Assert.assertEquals("[launcher, select 1, launcher, select 1]", events.toString());
+        } finally {
+            temp.delete();
+        }
     }
 
     @Test
     public void manualPickerEndsWithManageAccountsAndJoinPickerAddsOnlyCancel() {
         PickerPopup view = popup(Target.SERVER, 2, 2);
-        view.automatic("Launcher", false);
         view.init(480, 270, () -> {});
         view.key(Key.ENTER, true);
         view.key(Key.ENTER, false);
@@ -85,9 +99,8 @@ public class PickerPopupTest {
         view.key(Key.ENTER, false);
         view.key(Key.TAB, true);
         view.key(Key.ENTER, false);
-        Assert.assertEquals("[edit 2, select 2, launcher, manager]", events.toString());
+        Assert.assertEquals("[edit 2, select 2, edit 1, select 1, manager]", events.toString());
         PickerPopup pending = popup(Target.JOIN, 2, 2);
-        pending.automatic("Launcher", false);
         pending.init(480, 270, () -> {});
         Assert.assertEquals(view.controls.size() + 1, pending.controls.size());
         pending.key(Key.TAB, true);

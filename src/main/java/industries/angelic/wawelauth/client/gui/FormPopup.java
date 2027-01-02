@@ -33,15 +33,11 @@ public abstract class FormPopup extends PopupView {
         }
     }
 
-    public interface Host {
+    public interface Host extends Typography {
 
         Field editor(String hintKey, int limit, Kind kind);
 
-        List<String> wrap(String text, int width);
-
         String fit(String text, int width);
-
-        void scaled(String text, int x, float y, float scale, int color);
 
         default void small(String text, int x, float y) {
             scaled(text, x, y, .8f, TEXT_SECONDARY);

@@ -1,23 +1,20 @@
 package industries.angelic.wawelauth.client.gui;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.RenderHelper;
-import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.ResourceLocation;
 
 import org.lwjgl.opengl.GL11;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
+import industries.angelic.wawelauth.wawelclient.WorldAccountResolver.Pick;
 
 /**
  * The account face beside the world name on the world creation screen, across from Cherished Worlds' star: the
@@ -44,10 +41,8 @@ public final class NewWorldFace {
     }
 
     public static void draw(GuiScreen screen, int mouseX, int mouseY) {
-        WawelClient client = WawelClient.instance();
-        if (client == null) return;
-        ClientAccount picked = NewWorldAccount.get(client.getAccountManager());
-        LegacyWorldAccounts.WorldAccount fallback = picked == null ? WorldRowIcons.account(null) : null;
+        Pick pick = WorldRowIcons.account(null);
+        if (pick == null) return;
         boolean hovered = isOver(screen.width, mouseX, mouseY);
 
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -58,13 +53,13 @@ public final class NewWorldFace {
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             RenderHelper.disableStandardItemLighting();
             WorldRowIcons.drawAccountFace(
-                picked != null ? picked : fallback != null ? fallback.account : null,
+                pick.row,
                 left(screen.width),
                 Y,
                 SIZE,
                 1.0F,
                 hovered,
-                hovered && picked != null && GuiScreen.isShiftKeyDown());
+                hovered && pick.canDrop(true) && GuiScreen.isShiftKeyDown());
         } finally {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             GL11.glPopAttrib();
@@ -73,41 +68,19 @@ public final class NewWorldFace {
 
     /** The face's tooltip lines when hovered, or null. */
     public static List<String> tooltip(GuiScreen screen, int mouseX, int mouseY) {
-        WawelClient client = WawelClient.instance();
-        if (client == null || !isOver(screen.width, mouseX, mouseY)) return null;
-        ClientAccount picked = NewWorldAccount.get(client.getAccountManager());
-        LegacyWorldAccounts.WorldAccount fallback = picked == null ? WorldRowIcons.account(null) : null;
-        ClientAccount account = picked != null ? picked : fallback != null ? fallback.account : null;
-        boolean shift = GuiScreen.isShiftKeyDown();
-
-        List<String> lines = new ArrayList<>();
-        if (account == null) {
-            lines.add(EnumChatFormatting.WHITE + GuiText.tr("wawelauth.gui.common.no_account_selected"));
-        } else {
-            lines.add(EnumChatFormatting.WHITE + (account.getProfileName() != null ? account.getProfileName() : "?"));
-            if (fallback != null && fallback.source == LegacyWorldAccounts.AccountSource.DEFAULT) {
-                lines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.world_row.default"));
-            } else if (fallback != null && fallback.source == LegacyWorldAccounts.AccountSource.AUTOMATIC) {
-                lines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.server_tooltip.automatic_default"));
-            }
-        }
-        lines.add(EnumChatFormatting.GRAY + GuiText.tr("wawelauth.gui.new_world.click"));
-        if (shift && account != null && account.getProfileUuid() != null) {
-            lines.add(
-                EnumChatFormatting.GRAY + account.getProfileUuid()
-                    .toString());
-        }
-        if (shift && picked != null) {
-            lines.add(EnumChatFormatting.RED + GuiText.tr("wawelauth.gui.server_tooltip.unselect_account"));
-        }
-        return lines;
+        if (!isOver(screen.width, mouseX, mouseY)) return null;
+        Pick pick = WorldRowIcons.account(null);
+        return pick != null ? pick.tooltip(true, GuiScreen.isShiftKeyDown()) : null;
     }
 
     /** True when the click was on the face and handled. */
     public static boolean click(GuiScreen screen, int mouseX, int mouseY, String worldName) {
-        if (WawelClient.instance() == null || !isOver(screen.width, mouseX, mouseY)) return false;
+        WawelClient client = WawelClient.instance();
+        if (client == null || !isOver(screen.width, mouseX, mouseY)) return false;
         if (GuiScreen.isShiftKeyDown()) {
-            NewWorldAccount.reset();
+            client.getWorldAccounts()
+                .drop(NewWorldAccount.choice(), WorldRowIcons.account(null));
+            WorldRowIcons.forgetAccounts();
             return true;
         }
         Minecraft.getMinecraft()

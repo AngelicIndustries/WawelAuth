@@ -2,8 +2,6 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import static industries.angelic.wawelauth.client.gui.PopupPalette.*;
 
-import java.util.List;
-
 import industries.angelic.wawelauth.client.gui.FormPopup;
 import industries.angelic.wawelauth.client.gui.FormPopup.Field;
 import industries.angelic.wawelauth.client.gui.FormPopup.Kind;
@@ -12,8 +10,6 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FormattedText;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import org.lwjgl.glfw.GLFW;
 
@@ -140,18 +136,6 @@ abstract class FormScreen extends SharedPopupScreen implements FormPopup.Host {
         } finally {
             g.pose().popPose();
         }
-    }
-
-    @Override public List<String> wrap(String text, int width) {
-        return font.getSplitter().splitLines(text, width, Style.EMPTY).stream().map(FormattedText::getString).toList();
-    }
-
-    @Override public void scaled(String text, int x, float y, float scale, int color) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().scale(scale, scale, 1);
-        graphics.drawString(font, text, 0, 0, color, false);
-        graphics.pose().popPose();
     }
 
     @Override public void pasteIcon(int x, int y, boolean hover) {

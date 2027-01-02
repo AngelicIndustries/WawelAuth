@@ -5,7 +5,7 @@
   "package": "industries.angelic.wawelauth.forge1201.mixin",
   "mixins": ["ProviderVerification", "NameAdmission", "ProviderDiscovery"],
   "server": ["GamePort", "SavedProfile"],
-  "client": ["ServerAccount", "ServerEntry", "JoinRoute", "ClientHello", "ClientLogin", "ChooseAccount", "PlayingAccount", "ProviderSkins", "SkinProcessor", "PlayerAppearance", "ProxyVanillaFilter",
+  "client": ["ServerAccount", "ServerEntry", "ServerDrop", "ServerRemoval", "JoinRoute", "ClientHello", "ClientLogin", "ChooseAccount", "PlayingAccount", "ProviderSkins", "SkinProcessor", "PlayerAppearance", "ProxyVanillaFilter",
     "WorldCreation", "WorldEntry", "WorldHostData", "LanPublish", "LanListener", "LanBeacon", "E4mcDomain", "E4mcStartup"],
   "injectors": { "defaultRequire": 1 }
 }

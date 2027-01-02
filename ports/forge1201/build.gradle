@@ -87,6 +87,11 @@ sourceSets.test.java {
     include 'industries/angelic/wawelauth/wawelclient/oauth/DeviceAuthorizationTest.java'
     include 'industries/angelic/wawelauth/client/gui/StandaloneManagerSelectionTest.java'
     include 'industries/angelic/wawelauth/client/gui/ManagerPanelTest.java'
+    include 'industries/angelic/wawelauth/client/gui/AccountToastTest.java'
+    include 'industries/angelic/wawelauth/client/gui/ConfirmPopupTest.java'
+    include 'industries/angelic/wawelauth/client/gui/ServerDropPopupTest.java'
+    include 'industries/angelic/wawelauth/wawelclient/LauncherImportProfileTest.java'
+    include 'industries/angelic/wawelauth/wawelclient/LocalProviderReferencesTest.java'
     include 'industries/angelic/wawelauth/client/gui/LanPopupTest.java'
     include 'industries/angelic/wawelauth/client/gui/StandalonePickerLayoutTest.java'
     include 'industries/angelic/wawelauth/client/gui/PickerPopupTest.java'
@@ -154,7 +159,7 @@ tasks.processResources {
             source.eachLine('UTF-8') { line ->
                 int at = line.indexOf('=')
                 if (at > 0 && (line.startsWith("wawelauth.configgui.") || line.startsWith("wawelauth.config.client") ||
-                    line =~ /^wawelauth\.gui\.(account_manager|world_picker|world_row|new_world|lan|lan_providers|server_picker|server_tooltip|common|status|add_provider|login|register|credentials|factor|plugin_login|server_login|limbo|authme|local_auth|cape_creator|drop|file_picker)\./))
+                    line =~ /^wawelauth\.gui\.(account_manager|account_toast|launcher_import|multiplayer|world_picker|world_row|new_world|lan|lan_providers|server_picker|server_tooltip|common|status|add_provider|login|register|credentials|factor|plugin_login|server_login|limbo|authme|local_auth|cape_creator|drop|file_picker)\./))
                     entries[line.substring(0, at)] = line.substring(at + 1)
             }
             target.parentFile.mkdirs()
@@ -184,3 +189,44 @@ def distribution = tasks.register('distributionJar', com.github.jengelman.gradle
 renamer.mappings.from minecraft.dependency.toSrgFile
 renamer.classes(distribution) { archiveClassifier = '' }
 tasks.assemble { dependsOn tasks.renameDistributionJar }
+
+// The optional subscriber is discovered by Forge. No always-loaded class links to it.
+def remapped = tasks.named('renameDistributionJar')
+def curseForgeJar = tasks.register('curseForgeJar', Jar) {
+    group = 'build'
+    description = 'Build the Forge client and server without the optional launcher import integration.'
+    dependsOn remapped
+    archiveClassifier = 'curseforge'
+    manifest.attributes('MixinConfigs': 'wawelauth.forge1201.mixins.json')
+    from({ zipTree(remapped.get().outputs.files.singleFile) }) {
+        exclude 'META-INF/MANIFEST.MF', 'industries/angelic/wawelauth/**/LauncherImport*.class'
+        filesMatching('assets/wawelauth/lang/*.json') {
+            filter { String line ->
+                def entries = new groovy.json.JsonSlurper().parseText(line)
+                groovy.json.JsonOutput.toJson(entries.findAll { key, value -> !key.startsWith('wawelauth.gui.launcher_import.') })
+            }
+        }
+    }
+}
+tasks.assemble { dependsOn curseForgeJar }
+
+tasks.register('verifyCurseForgeJar') {
+    dependsOn curseForgeJar
+    inputs.file(curseForgeJar.flatMap { it.archiveFile })
+    doLast {
+        def jar = curseForgeJar.get().archiveFile.get().asFile
+        new java.util.zip.ZipFile(jar).withCloseable { zip ->
+            assert zip.getEntry('industries/angelic/wawelauth/forge1201/client/ClientAccounts.class')
+            assert zip.getEntry('assets/wawelauth/lang/en_us.json')
+            zip.entries().each { entry ->
+                if (!entry.directory && (entry.name.startsWith('industries/angelic/wawelauth/') ||
+                    entry.name.startsWith('assets/wawelauth/lang/'))) {
+                    def contents = zip.getInputStream(entry).getText('ISO-8859-1')
+                    assert !entry.name.contains('LauncherImport') && !contents.contains('LauncherImport') &&
+                        !contents.contains('launcher_import') : "Launcher import reference in ${entry.name}"
+                }
+            }
+        }
+    }
+}
+tasks.check { dependsOn tasks.verifyCurseForgeJar }

@@ -24,7 +24,6 @@ import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.ServerLoginBinding;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
-import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 import industries.angelic.wawelauth.wawelcore.ping.WawelPingPayload;
 
 /**
@@ -296,7 +295,7 @@ public final class ServerBindingPersistence {
         try {
             ServerList serverList = authoritativeServerList();
 
-            ReferencedLocalAuths referenced = new ReferencedLocalAuths();
+            LocalProviderReferences referenced = new LocalProviderReferences();
             collectReferencedLocalAuths(serverList, referenced);
 
             List<ClientProvider> providers = new ArrayList<>(
@@ -304,7 +303,7 @@ public final class ServerBindingPersistence {
                     .listProviders());
             int removed = 0;
             for (ClientProvider provider : providers) {
-                if (!isManagedLocalProvider(provider)) {
+                if (!LocalProviderReferences.managed(provider)) {
                     continue;
                 }
                 if (referenced.contains(provider)) {
@@ -344,30 +343,32 @@ public final class ServerBindingPersistence {
         try {
             ServerList serverList = authoritativeServerList();
 
-            ReferencedLocalAuths referenced = new ReferencedLocalAuths();
+            LocalProviderReferences referenced = new LocalProviderReferences();
             collectReferencedLocalAuths(serverList, referenced);
 
-            for (ClientProvider provider : client.getProviderRegistry()
-                .listProviders()) {
-                if (!isManagedLocalProvider(provider)) {
-                    continue;
-                }
-                String providerName = normalize(provider.getName());
-                String fingerprint = normalize(provider.getPublicKeyFingerprint());
-                boolean matchesDeleted = (deletedProviderName != null && deletedProviderName.equals(providerName))
-                    || (deletedFingerprint != null && deletedFingerprint.equals(fingerprint));
-                if (!matchesDeleted) {
-                    continue;
-                }
-                if (referenced.contains(provider)) {
-                    continue;
-                }
-                return provider;
-            }
+            LocalProviderReferences removed = new LocalProviderReferences();
+            removed.add(deletedProviderName, deletedFingerprint);
+            return referenced.candidate(
+                client.getProviderRegistry()
+                    .listProviders(),
+                removed);
         } catch (Exception e) {
             WawelAuth.LOG.warn("Failed to detect orphaned local provider after delete: {}", e.getMessage());
         }
         return null;
+    }
+
+    /** Recheck after the confirmation was shown. A new reference must cancel removal. */
+    public static boolean stillUnused(ClientProvider provider) {
+        if (!LocalProviderReferences.managed(provider)) return false;
+        try {
+            LocalProviderReferences referenced = new LocalProviderReferences();
+            collectReferencedLocalAuths(authoritativeServerList(), referenced);
+            return !referenced.contains(provider);
+        } catch (Exception e) {
+            WawelAuth.LOG.warn("Failed to recheck local provider references: {}", e.getMessage());
+            return false;
+        }
     }
 
     private static boolean sameServer(ServerData a, ServerData b) {
@@ -590,7 +591,7 @@ public final class ServerBindingPersistence {
         }
     }
 
-    private static void collectReferencedLocalAuths(ServerList serverList, ReferencedLocalAuths referenced) {
+    private static void collectReferencedLocalAuths(ServerList serverList, LocalProviderReferences referenced) {
         if (serverList == null || referenced == null) {
             return;
         }
@@ -605,8 +606,7 @@ public final class ServerBindingPersistence {
             if (isRetargetedServerEntry(serverData)) {
                 continue;
             }
-            referenced.providerNames.add(normalize(ext.getWawelProviderName()));
-            referenced.fingerprints.add(normalize(ext.getWawelLocalAuthFingerprint()));
+            referenced.add(ext.getWawelProviderName(), ext.getWawelLocalAuthFingerprint());
         }
     }
 
@@ -644,10 +644,6 @@ public final class ServerBindingPersistence {
         }
     }
 
-    private static boolean isManagedLocalProvider(ClientProvider provider) {
-        return provider != null && provider.getType() == ProviderType.CUSTOM && !provider.isManualEntry();
-    }
-
     private static boolean hasTrackedBinding(IServerDataExt ext) {
         return ext != null
             && (AccountPicker.isBound(ext.getWawelAccountId()) || normalize(ext.getWawelProviderName()) != null
@@ -660,7 +656,7 @@ public final class ServerBindingPersistence {
         }
 
         ClientProvider provider = resolveManagedLocalProviderReference((IServerDataExt) serverData, client);
-        if (!isManagedLocalProvider(provider)) {
+        if (!LocalProviderReferences.managed(provider)) {
             return false;
         }
 
@@ -690,7 +686,7 @@ public final class ServerBindingPersistence {
 
         for (ClientProvider provider : client.getProviderRegistry()
             .listProviders()) {
-            if (!isManagedLocalProvider(provider)) {
+            if (!LocalProviderReferences.managed(provider)) {
                 continue;
             }
             if (fingerprint.equals(normalize(provider.getPublicKeyFingerprint()))) {
@@ -743,25 +739,5 @@ public final class ServerBindingPersistence {
 
     private static boolean equalsNullable(String left, String right) {
         return left == null ? right == null : left.equals(right);
-    }
-
-    private static final class ReferencedLocalAuths {
-
-        private final Set<String> providerNames = new HashSet<>();
-        private final Set<String> fingerprints = new HashSet<>();
-
-        private boolean contains(ClientProvider provider) {
-            if (provider == null) {
-                return false;
-            }
-
-            String providerName = normalize(provider.getName());
-            if (providerName != null && providerNames.contains(providerName)) {
-                return true;
-            }
-
-            String fingerprint = normalize(provider.getPublicKeyFingerprint());
-            return fingerprint != null && fingerprints.contains(fingerprint);
-        }
     }
 }

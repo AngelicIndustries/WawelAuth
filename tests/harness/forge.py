@@ -484,10 +484,23 @@ def registration_screen(c, server, policy):
     c.action(f"ping {server.port}")
     wait(lambda: c.action("status") == "local", "local provider", c.process, 12)
     c.action(f"registration {policy}")
-    c.action("pickaction register disabled" if policy == "CLOSED" else "pickaction register")
+    def trusted():
+        path = c.game / "config/wawelauth/client/accounts.db"
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("select count(*) from providers where api_root=?",
+                              (f"https://{HOST}:{server.port}/auth",)).fetchone()[0]
+
     if policy == "CLOSED":
+        c.action("pickaction register disabled")
         require(c.action("signinstate") == "unbound", "closed registration opened")
-        c.action("pickaction login")
+    intent = "pickaction login" if policy == "CLOSED" else "pickaction register"
+    c.action(intent)
+    c.append("key 1")
+    require(c.action("signinstate") == "unbound" and not trusted(), "cancelled review changed trust or binding")
+    c.action(intent)
+    c.append("press 1")  # Trust
+    wait(lambda: trusted() == 1, "reviewed local provider", c.process)
+    if policy == "CLOSED":
         wait(lambda: c.action("signinstate") == "editing", "login still available", c.process)
         c.append("key 1")
         require(c.action("signinstate") == "unbound", "cancel changed the binding")
@@ -697,6 +710,14 @@ def control(root, args, c, dist):
     side = args.angel_side
     prepare_server(args.runtime, server.root, port, c.game / "mods", args.mode, dist,
                    args.registration_screen or "OPEN", copy_angel=side != "client")
+    if args.registration_screen:
+        config = server.root / "config/wawelauth/server.json"
+        settings = json.loads(read(config))
+        settings["publicBaseUrl"] = f"https://{HOST}:{port}"
+        settings.setdefault("http", {})["useExternalCertificate"] = True
+        config.write_text(json.dumps(settings))
+        args.provision(server)
+        (c.game / "harness/wa-https").touch()
     if side == "server":
         shutil.copyfile(args.angel, server.root / "mods" / args.angel.name)
     with server.running(1):
@@ -737,6 +758,10 @@ def run(args, scenario=control):
         if args.bootstrap_crucible:
             args = argparse.Namespace(**vars(args))
             args.runtime = bootstrap_crucible(root, args.java, args.runtime)
+        if scenario is control and args.registration_screen:
+            from https_fixture import loopback_certificate
+            args = argparse.Namespace(**vars(args))
+            args.fixture_trust, args.provision = loopback_certificate(root)
         with client(root, args) as c:
             scenario(root, args, c, dist)
     require(not root.exists(), "scratch directory retained")

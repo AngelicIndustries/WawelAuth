@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import industries.angelic.wawelauth.client.gui.AccountToast;
+import industries.angelic.wawelauth.client.gui.LegacyToastRenderer;
 
 @Mixin(GuiScreen.class)
 public class MixinGuiScreenToast {
@@ -17,7 +17,7 @@ public class MixinGuiScreenToast {
     @Inject(method = "handleMouseInput", at = @At("HEAD"), cancellable = true)
     private void wawelauth$clickAccountToast(CallbackInfo ci) {
         if (Mouse.getEventButtonState() && Mouse.getEventButton() == 0
-            && AccountToast.click(Mouse.getEventX(), Mouse.getEventY())) {
+            && LegacyToastRenderer.click(Mouse.getEventX(), Mouse.getEventY())) {
             ci.cancel();
         }
     }

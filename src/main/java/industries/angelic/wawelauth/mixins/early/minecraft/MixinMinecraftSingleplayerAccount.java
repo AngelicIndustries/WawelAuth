@@ -10,11 +10,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import industries.angelic.wawelauth.WawelAuth;
 import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
+import industries.angelic.wawelauth.wawelclient.WorldChoice;
 
 @Mixin(Minecraft.class)
 public class MixinMinecraftSingleplayerAccount {
@@ -30,19 +29,9 @@ public class MixinMinecraftSingleplayerAccount {
         // A world created just now gets the account picked for it, in the folder it really launches in.
         File worldDirectory = LegacyWorldAccounts.worldDirectory(folderName);
         NewWorldAccount.bindIfCreating(worldDirectory, client.getAccountManager());
-        LegacyWorldAccounts.WorldAccount selected = LegacyWorldAccounts.resolveAccount(worldDirectory, client);
-        if (selected == null) {
-            client.getSessionBridge()
-                .clearActiveAccount();
-            return;
-        }
-        ClientAccount account = selected.account;
         client.getSessionBridge()
-            .activateAccount(account.getId());
-        WawelAuth.debug(
-            "Prepared singleplayer account '" + account.getProfileName()
-                + "' before launching world '"
-                + worldName
-                + "'");
+            .activateWorld(
+                LegacyWorldAccounts.resolve(new WorldChoice(worldDirectory), client)
+                    .owner());
     }
 }

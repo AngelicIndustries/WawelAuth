@@ -50,7 +50,26 @@ public final class ForgeGallery extends GalleryFixture {
         world = new File(game, "saves/Gallery");
         check(world.mkdirs() && skin.isFile(), "missing gallery fixtures");
         server = make(MC + "multiplayer.ServerData", "Demo server", "127.0.0.1:25565", false);
+        action("picker");
+        display(menu);
         seedAccounts();
+        checkImport(store);
+    }
+
+    private void checkImport(Object store) throws Exception {
+        Class<?> subscriber = Class.forName(PORT + "LauncherImport");
+        Object profile = make(CLIENT + "LauncherImportProfile", DEMO, PROFILE, "WaDemo");
+        int count = ((List<?>) call(accounts, "listAccounts")).size();
+        call(subscriber, "inspect", menu, store, profile);
+        press(get(screen(), "popup"), 0);
+        check(screen().getClass().getSimpleName().equals("SignInScreen"), "expected WA sign-in");
+        display(menu);
+        call(subscriber, "inspect", menu, store, profile);
+        press(get(screen(), "popup"), 2);
+        check(screen() == menu, "dismiss did not return to title");
+        call(subscriber, "inspect", menu, store, profile);
+        check(screen() == menu && ((List<?>) call(accounts, "listAccounts")).size() == count,
+            "suppressed profile reappeared or wrote an account");
     }
 
     private void press(Object form, int index) throws Exception {
@@ -127,15 +146,28 @@ public final class ForgeGallery extends GalleryFixture {
                     server, false);
                 set(picker, "started", true); // No status query.
                 show(menu, picker);
+                checkSavedRows(picker);
                 if (step.equals("proxy")) call(picker, "proxy");
             }
             case "trust", "conflict" -> {
                 Object offer = make(CLIENT + "LocalProviderTrust", ROOT, FINGERPRINT, null, step.equals("conflict"));
-                show(o, make(PORT + "LocalAuthScreen", o, server, offer, constant(PORT + "LocalAuthScreen$Action", "REVIEW")));
+                show(o, make(PORT + "LocalAuthScreen", o, server, offer, constant(GUI + "LocalAuthPopup$Action", "REVIEW")));
             }
+            case "import" -> call(Class.forName(PORT + "LauncherImport"), "inspect", menu,
+                call(Class.forName(PORT + "ClientAccounts"), "store"),
+                make(CLIENT + "LauncherImportProfile", "Mojang", PROFILE, "WaDemo"));
+            case "orphan" -> call(Class.forName(PORT + "OrphanProvider"), "confirm", menu, local, (Runnable) () -> {});
+            case "serverHint" -> show(menu, make(PORT + "ServerDropScreen", menu));
+            case "serverConfirm" -> call(menu, "m_7400_", List.of(Path.of(
+                "wawelauth-server:/add?name=Demo server&address=127.0.0.1:25565")));
+            case "toast" -> call(Class.forName(GUI + "AccountToast"), "show",
+                (Supplier<String>) () -> "Imported account 'WaLocal'", (Supplier<String>) () -> "Wawel Auth",
+                PROFILE, "WaLocal", local, localId);
             case "world" -> show(menu, make(PORT + "WorldPicker", menu, make(CLIENT + "WorldChoice", world), "Demo world"));
             case "lan" -> show(menu, make(PORT + "LanAccessScreen", menu, world));
+            case "manageLan" -> manageLan();
             case "config" -> ((Runnable) call(Class.forName(PORT + "SettingsScreen"), "openFrom", menu)).run();
+            case "skinOptions" -> display(make(MC + "gui.screens.SkinCustomizationScreen", menu, get(mc, "f_91066_")));
             default -> {
                 if (step.startsWith("rule")) show(o, make(PORT + "SettingsScreen$Rules", o,
                     constant(CLIENT + "ClientSettings$Rule", step.substring(4))));
@@ -150,6 +182,22 @@ public final class ForgeGallery extends GalleryFixture {
                 } else plugin(step);
             }
         }
+    }
+
+    // Like the legacy preview, draw the real popup without publishing a world or ticking its controls.
+    private void manageLan() throws Exception {
+        Object screen = make(PORT + "ManageLanScreen", null, null);
+        Class<?> host = Class.forName(GUI + "ManageLanPopup$Host");
+        Object inactive = java.lang.reflect.Proxy.newProxyInstance(host.getClassLoader(), new Class<?>[]{host},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "port", "relay" -> null;
+                case "modeLabel" -> call(screen, "modeLabel", args[0]);
+                default -> throw new IllegalStateException("Unexpected LAN action " + method);
+            });
+        Object survival = constant("net.minecraft.world.level.GameType", "SURVIVAL");
+        set(screen, "view", make(GUI + "ManageLanPopup", inactive, List.of(survival), survival, false, true));
+        call(screen, "m_6575_", mc, 480, 270);
+        overlay = screen;
     }
 
     // Draw the actual forms without a connection, without ticking them and without submitting anything.

@@ -91,6 +91,12 @@ abstract class GalleryFixture {
         check(call(get(manager, "drawing"), "tooltip") != null, "expected a manager tooltip");
     }
 
+    void checkSavedRows(Object screen) throws Exception {
+        Object list = get(get(screen, "popup"), "list");
+        int saved = ((List<?>) call(accounts, "listAccounts")).size();
+        check(((Integer) call(list, "size")) == saved, "server picker must show only saved accounts");
+    }
+
     void seedAccounts() throws Exception {
         for (String name : new String[]{"WaAlpha", "WaBeta"}) {
             Object offline = ((CompletableFuture<?>) call(accounts, "authenticate", OFFLINE, name, "")).get();

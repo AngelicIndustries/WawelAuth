@@ -9,6 +9,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
+import industries.angelic.wawelauth.wawelclient.WorldAccountResolver.Source;
+import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
 import industries.angelic.wawelauth.wawelclient.data.ProviderType;
 import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
@@ -114,6 +117,124 @@ public class WorldChoiceTest {
             Assert.assertFalse(choice.select(store.manager, stale, stale.rows.get(0)));
             choice.created(world, store.manager);
             Assert.assertFalse(new File(world, "wawelauth").exists());
+        }
+    }
+
+    @Test
+    public void worldAndPendingPicksOverrideTheStoreDefaultAndDroppingItIsPerSave() throws Exception {
+        File home = temp.newFolder();
+        File world = temp.newFolder();
+        File other = temp.newFolder();
+        File defaults = new File(home, "singleplayer_account.json");
+        Row launcher = Row.launcher("Launcher", UUID.randomUUID(), "Example");
+        long initial;
+        try (AccountStore store = new AccountStore(home, home, ignored -> {})) {
+            Assert.assertFalse(defaults.exists());
+            initial = store.accounts.create(OfflineAccount.create("Original"));
+        }
+        Files.writeString(defaults.toPath(), "{\"accountId\":" + initial + "}");
+        try (AccountStore store = new AccountStore(home, home, ignored -> {})) {
+            WorldChoice creation = new WorldChoice(null);
+            WorldChoice saved = new WorldChoice(world);
+            var worlds = store.worlds;
+            var fallback = worlds.resolve(creation, () -> launcher, () -> null);
+            Assert.assertEquals(Source.DEFAULT, fallback.source);
+            Assert.assertFalse(fallback.canDrop(true));
+            Assert.assertEquals(initial, fallback.row.id);
+            long override = store.accounts.create(OfflineAccount.create("Personal"));
+            var picker = creation.open(store.manager);
+            Assert.assertEquals(-1L, picker.selectedId);
+            Assert.assertTrue(
+                creation.select(
+                    store.manager,
+                    picker,
+                    picker.rows.stream()
+                        .filter(row -> row.id == override)
+                        .findFirst()
+                        .get()));
+            Assert.assertEquals(override, worlds.resolve(creation, () -> launcher, () -> null).row.id);
+            creation.created(world, store.manager);
+            var active = worlds.resolve(saved, () -> launcher, () -> null);
+            Assert.assertEquals(Source.WORLD, active.source);
+            Assert.assertEquals(override, active.row.id);
+            Assert.assertEquals(initial, worlds.fallback(world, () -> launcher, () -> null).row.id);
+            worlds.drop(saved, fallback);
+            Assert.assertEquals(override, saved.current(store.manager).id);
+            worlds.drop(saved, active);
+            var inherited = worlds.resolve(saved, () -> launcher, () -> null);
+            Assert.assertEquals(initial, inherited.row.id);
+            worlds.drop(saved, inherited);
+            Assert.assertSame(launcher, worlds.resolve(saved, () -> launcher, () -> null).row);
+            Assert.assertEquals(initial, worlds.resolve(new WorldChoice(other), () -> launcher, () -> null).row.id);
+            Assert.assertEquals(initial, worlds.resolve(creation, () -> launcher, () -> null).row.id);
+        }
+        try (AccountStore reopened = new AccountStore(home, home, ignored -> {})) {
+            Assert.assertSame(launcher, reopened.worlds.fallback(world, () -> launcher, () -> null).row);
+            Assert.assertEquals(initial, reopened.worlds.fallback(other, () -> launcher, () -> null).row.id);
+        }
+    }
+
+    @Test
+    public void automaticFollowsTheLauncherOnlyWhenProviderAndProfileMatch() throws Exception {
+        File home = temp.newFolder();
+        try (AccountStore store = new AccountStore(home, home, ignored -> {})) {
+            long id = store.accounts.create(OfflineAccount.create("Player"));
+            var imported = store.manager.getAccount(id);
+            Row launcher = Row.launcher("Player", imported.getProfileUuid(), imported.getProviderName());
+            var worlds = store.worlds;
+            var original = worlds.fallback(null, () -> launcher, () -> null);
+            Assert.assertSame(launcher, original.row);
+            Assert.assertNull(original.owner());
+            var pick = worlds.fallback(null, () -> launcher, () -> imported);
+            Assert.assertEquals(Source.LAUNCHER, pick.source);
+            Assert.assertEquals(id, pick.row.id);
+            Assert.assertFalse(pick.canDrop(false));
+            for (Row other : new Row[] { Row.launcher("Player", launcher.uuid, "Other"),
+                Row.launcher("Player", UUID.randomUUID(), launcher.provider),
+                Row.launcher("Player", launcher.uuid, null) }) {
+                Assert.assertSame(other, worlds.fallback(null, () -> other, () -> imported).row);
+            }
+            imported.setStatus(AccountStatus.EXPIRED);
+            Assert.assertSame(launcher, worlds.fallback(null, () -> launcher, () -> imported).row);
+            store.accounts.update(imported);
+            File world = temp.newFolder();
+            WorldAuthSettings.setAccount(world, imported);
+            var pinned = worlds.resolve(new WorldChoice(world), () -> launcher, () -> imported);
+            Assert.assertEquals(Source.WORLD, pinned.source);
+            Assert.assertEquals(id, pinned.owner().id);
+            Assert.assertEquals(AccountStatus.EXPIRED, pinned.owner().status);
+        }
+    }
+
+    @Test
+    public void missingHistoricalDefaultAndMalformedUuidNeverMatchByDisplayName() throws Exception {
+        File home = temp.newFolder();
+        File world = temp.newFolder();
+        File file = new File(home, "singleplayer_account.json");
+        Files.writeString(file.toPath(), "{\"accountId\":1}");
+        try (AccountStore store = new AccountStore(home, home, ignored -> {})) {
+            var player = OfflineAccount.create("Player");
+            store.accounts.create(player);
+            Row launcher = Row.launcher("Player", UUID.randomUUID(), "Other");
+            Assert.assertSame(launcher, store.worlds.fallback(world, () -> launcher, () -> null).row);
+            WorldAuthSettings.setAccount(world, player);
+            var data = WorldAuthSettings.load(world);
+            data.account.uuid = "invalid";
+            WorldAuthSettings.save(world, data);
+            Assert.assertNull(WorldAuthSettings.account(world, store.manager));
+            data.account.uuid = null;
+            WorldAuthSettings.save(world, data);
+            Assert.assertEquals(
+                player.getProfileUuid(),
+                WorldAuthSettings.account(world, store.manager)
+                    .getProfileUuid());
+            store.accounts.create(OfflineAccount.create("player"));
+            Assert.assertNull(WorldAuthSettings.account(world, store.manager));
+            WorldAuthSettings.setAccount(world, player);
+            Assert.assertEquals(
+                player.getProfileUuid(),
+                WorldAuthSettings.account(world, store.manager)
+                    .getProfileUuid());
         }
     }
 

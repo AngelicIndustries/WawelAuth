@@ -11,8 +11,7 @@ import com.google.gson.JsonObject;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import industries.angelic.wawelauth.WawelAuth;
-import industries.angelic.wawelauth.client.gui.AccountToast;
-import industries.angelic.wawelauth.client.gui.GuiText;
+import industries.angelic.wawelauth.client.gui.LauncherImportPrompt;
 import industries.angelic.wawelauth.client.gui.LauncherImportPromptHandler;
 import industries.angelic.wawelauth.compat.authlibinjector.AuthlibInjectorCompat;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
@@ -120,8 +119,14 @@ public final class LauncherAccountImport {
         Candidate candidate = pendingImport;
         pendingImport = null;
         if (candidate != null) {
-            LauncherImportSuppression.suppress(candidate.getProviderName(), candidate.getProfileUuid());
+            candidate.suppress(directory());
         }
+    }
+
+    private static java.io.File directory() {
+        return AccountStore.dataDirectory(
+            industries.angelic.wawelauth.Config.getDataConfigDir(),
+            industries.angelic.wawelauth.Config.local());
     }
 
     private void inspectLauncherSession() {
@@ -142,21 +147,7 @@ public final class LauncherAccountImport {
 
             ClientProvider provider = resolveLauncherSessionProvider();
             WawelAuth.debug("[launcher-import] resolved provider=" + (provider != null ? provider.getName() : "null"));
-            boolean tokenAlreadyValidated = false;
-            if (provider == null) {
-                if (!AuthlibInjectorCompat.isActive()) {
-                    WawelAuth.debug("[launcher-import] no provider and no authlib-injector, giving up");
-                    return;
-                }
-                provider = probeProviderByTokenValidation(token);
-                WawelAuth.debug("[launcher-import] probe result=" + (provider != null ? provider.getName() : "null"));
-                if (provider == null) {
-                    WawelAuth.debug("[launcher-import] no provider accepted the token");
-                    return;
-                }
-                tokenAlreadyValidated = true;
-            }
-
+            if (provider == null) return;
             UUID profileUuid;
             String username;
             if (BuiltinProviders.isMojangProvider(provider.getName())) {
@@ -170,21 +161,17 @@ public final class LauncherAccountImport {
                 profileUuid = profile.getUuid();
                 username = profile.getName();
             } else {
-                if (!tokenAlreadyValidated) {
-                    JsonObject validateBody = new JsonObject();
-                    validateBody.addProperty("accessToken", token);
-                    try {
-                        httpClient.postJson(provider, provider.authUrl("/validate"), validateBody);
-                    } catch (YggdrasilRequestException e) {
-                        WawelAuth.debug("Launcher session token validation failed: " + e.getMessage());
-                        return;
-                    } catch (IOException | IllegalStateException e) {
-                        WawelAuth.debug(
-                            "Could not validate launcher session against " + provider.getName()
-                                + ": "
-                                + e.getMessage());
-                        return;
-                    }
+                JsonObject validateBody = new JsonObject();
+                validateBody.addProperty("accessToken", token);
+                try {
+                    httpClient.postJson(provider, provider.authUrl("/validate"), validateBody);
+                } catch (YggdrasilRequestException e) {
+                    WawelAuth.debug("Launcher session token validation failed: " + e.getMessage());
+                    return;
+                } catch (IOException | IllegalStateException e) {
+                    WawelAuth.debug(
+                        "Could not validate launcher session against " + provider.getName() + ": " + e.getMessage());
+                    return;
                 }
                 profileUuid = parseSessionUuid(launcherSession.getPlayerID());
                 username = launcherSession.getUsername();
@@ -196,14 +183,15 @@ public final class LauncherAccountImport {
                 return;
             }
 
-            ClientAccount existing = accountDAO.findByProviderAndProfile(provider.getName(), profileUuid);
+            LauncherImportProfile profile = new LauncherImportProfile(provider.getName(), profileUuid, username);
+            ClientAccount existing = profile.existing(accountDAO);
             if (existing != null) {
                 WawelAuth.debug("[launcher-import] account already exists, resyncing");
                 resyncImportedAccount(existing, token, username);
                 return;
             }
 
-            if (LauncherImportSuppression.isSuppressed(provider.getName(), profileUuid)) {
+            if (profile.suppressed(directory())) {
                 WawelAuth.debug("[launcher-import] suppressed, skipping");
                 return;
             }
@@ -231,8 +219,7 @@ public final class LauncherAccountImport {
                 return;
             }
 
-            ClientAccount existing = accountDAO
-                .findByProviderAndProfile(provider.getName(), candidate.getProfileUuid());
+            ClientAccount existing = candidate.existing(accountDAO);
             if (existing != null) {
                 resyncImportedAccount(existing, candidate.getToken(), candidate.getUsername());
                 return;
@@ -259,20 +246,13 @@ public final class LauncherAccountImport {
 
             WawelAuth.LOG
                 .info("Imported launcher session as {} account: {}", provider.getName(), candidate.getUsername());
-            AccountToast.show(
-                () -> GuiText.tr("wawelauth.gui.launcher_import.toast_title", candidate.getUsername()),
-                () -> GuiText.tr("wawelauth.gui.launcher_import.toast_text"),
-                candidate.getProfileUuid(),
-                candidate.getUsername(),
-                provider,
-                id);
+            LauncherImportPrompt.imported(candidate, provider, id);
         } catch (Exception e) {
             WawelAuth.LOG.warn("Failed to import launcher session: {}", e.getMessage());
         }
     }
 
     private void resyncImportedAccount(ClientAccount existing, String token, String username) {
-        // Servers without a bound account join with the account the game was started with.
         sessionBridge.setDefaultAccountId(existing.getId());
         accountManager.withTokenLock(existing.getId(), () -> {
             ClientAccount account = accountDAO.findById(existing.getId());
@@ -306,37 +286,15 @@ public final class LauncherAccountImport {
             }
             return providerDAO.findByName(BuiltinProviders.MOJANG_PROVIDER_NAME);
         }
-        boolean authlibInjectorActive = AuthlibInjectorCompat.isActive();
-        for (ClientProvider provider : providerDAO.listAll()) {
-            if (BuiltinProviders.isOfflineProvider(provider.getName())) {
-                continue;
-            }
-            if (authlibInjectorActive && BuiltinProviders.isMojangProvider(provider.getName())) {
-                continue;
-            }
-            if (LauncherProvider.matches(backendHost, provider)) {
-                return provider;
-            }
-        }
-        WawelAuth.debug("Launcher auth backend '" + backendHost + "' is not a configured provider, skipping import");
-        return null;
-    }
-
-    private ClientProvider probeProviderByTokenValidation(String token) {
+        ClientProvider match = null;
         for (ClientProvider provider : providerDAO.listAll()) {
             if (BuiltinProviders.isOfflineProvider(provider.getName())
-                || BuiltinProviders.isMojangProvider(provider.getName())) {
-                continue;
-            }
-            JsonObject validateBody = new JsonObject();
-            validateBody.addProperty("accessToken", token);
-            try {
-                httpClient.postJson(provider, provider.authUrl("/validate"), validateBody);
-                WawelAuth.debug("Token accepted by provider '" + provider.getName() + "'");
-                return provider;
-            } catch (Exception ignored) {}
+                || (AuthlibInjectorCompat.isActive() && BuiltinProviders.isMojangProvider(provider.getName()))
+                || !LauncherProvider.matches(backendHost, provider)) continue;
+            if (match != null) return null;
+            match = provider;
         }
-        return null;
+        return match;
     }
 
     private static boolean isUsableLauncherSession(Session session) {
@@ -366,30 +324,13 @@ public final class LauncherAccountImport {
         }
     }
 
-    public static final class Candidate {
+    public static final class Candidate extends LauncherImportProfile {
 
-        private final String providerName;
-        private final UUID profileUuid;
-        private final String username;
         private final String token;
 
         private Candidate(String providerName, UUID profileUuid, String username, String token) {
-            this.providerName = providerName;
-            this.profileUuid = profileUuid;
-            this.username = username;
+            super(providerName, profileUuid, username);
             this.token = token;
-        }
-
-        public String getProviderName() {
-            return providerName;
-        }
-
-        public UUID getProfileUuid() {
-            return profileUuid;
-        }
-
-        public String getUsername() {
-            return username;
         }
 
         private String getToken() {

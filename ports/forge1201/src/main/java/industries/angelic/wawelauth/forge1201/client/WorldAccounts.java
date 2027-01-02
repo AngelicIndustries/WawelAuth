@@ -2,17 +2,18 @@ package industries.angelic.wawelauth.forge1201.client;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.List;
 import java.util.Optional;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import industries.angelic.wawelauth.client.picker.AccountPicker;
 import industries.angelic.wawelauth.client.picker.AccountPicker.Row;
 import industries.angelic.wawelauth.forge1201.WawelForge;
 import industries.angelic.wawelauth.wawelclient.BuiltinProviders;
+import industries.angelic.wawelauth.wawelclient.LauncherProvider;
+import industries.angelic.wawelauth.wawelclient.WorldAccountResolver.Pick;
 import industries.angelic.wawelauth.wawelclient.WorldChoice;
 import industries.angelic.wawelauth.wawelclient.lan.LanProviders;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.gui.GuiGraphics;
@@ -40,7 +41,7 @@ public final class WorldAccounts {
 
     private static final AccountTextures faces = new AccountTextures();
     private final WorldChoice choice;
-    private Row displayed;
+    private Pick displayed;
     private boolean loaded;
 
     public WorldAccounts(File directory) {
@@ -65,11 +66,22 @@ public final class WorldAccounts {
         return server == null ? null : ((Owner) server).wawelauth$owner();
     }
 
+    static Row launcher() {
+        var user = Minecraft.getInstance().getUser();
+        var owner = ClientAccounts.unavailable() ? null
+            : LauncherProvider.forDisplay(ClientAccounts.store().registry.listProviders(), LauncherProvider.overrideHost());
+        return Row.launcher(user.getName(), user.getProfileId(), owner);
+    }
+
+    private static Pick resolve(WorldChoice choice) {
+        return ClientAccounts.store().worlds.resolve(choice, WorldAccounts::launcher, ClientAccounts::singleplayerDefault);
+    }
+
     @SubscribeEvent
     public static void starting(ServerAboutToStartEvent event) {
         if (!(event.getServer() instanceof IntegratedServer server) || ClientAccounts.unavailable()) return;
-        var row = new WorldChoice(server.getWorldPath(LevelResource.ROOT).toFile()).current(ClientAccounts.store().manager);
-        if (row != null && row.uuid != null && row.name != null && row.name.matches("[A-Za-z0-9_]{1,16}")) {
+        var row = resolve(new WorldChoice(server.getWorldPath(LevelResource.ROOT).toFile())).owner();
+        if (row != null) {
             server.setSingleplayerProfile(new GameProfile(row.uuid, row.name));
             ((Owner) server).wawelauth$owner(row);
         }
@@ -127,28 +139,27 @@ public final class WorldAccounts {
             loaded = false;
             hover = false;
         } else if (!loaded) {
-            displayed = choice.current(ClientAccounts.store().manager);
+            displayed = resolve(choice);
             loaded = true;
         }
-        if (displayed != null) {
-            var look = faces.look(displayed);
+        if (displayed != null && displayed.row.id != AccountPicker.LAUNCHER) {
+            var look = faces.look(displayed.row);
             if (look != null) PlayerFaceRenderer.draw(g, look.skin, x + 2, y + 2, 16);
         } else {
             PlayerFaceRenderer.draw(g, faces.launcherSkin(), x + 2, y + 2, 16);
         }
         if (hover) {
             g.renderOutline(x, y, 20, 20, 0xFF94E4D3);
-            String label = displayed == null ? screen.getMinecraft().getUser().getName() + " (Launcher)"
-                : displayed.name + " (" + displayed.providerLabel + ")";
-            screen.setTooltipForNextRenderPass(List.of(Component.literal(label).getVisualOrderText(),
-                Component.translatable(choice.directory() == null ? "wawelauth.gui.new_world.click" : "wawelauth.gui.world_row.click")
-                    .withStyle(ChatFormatting.GRAY).getVisualOrderText()));
+            boolean shift = Screen.hasShiftDown();
+            if (shift && displayed.canDrop(choice.directory() == null)) g.fill(x, y, x + 20, y + 20, 0x55FF0000);
+            screen.setTooltipForNextRenderPass(displayed.tooltip(choice.directory() == null, shift).stream()
+                .map(line -> Component.literal(line).getVisualOrderText()).toList());
         }
     }
 
     public void open(Screen screen, String name) {
         loaded = false;
-        if (Screen.hasShiftDown()) choice.clear(ClientAccounts.store().manager);
+        if (Screen.hasShiftDown()) ClientAccounts.store().worlds.drop(choice, displayed);
         else PopupScreen.showOver(screen, new WorldPicker(screen, choice, name));
     }
 }

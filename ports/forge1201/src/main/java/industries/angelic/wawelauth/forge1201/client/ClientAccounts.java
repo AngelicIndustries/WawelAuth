@@ -12,6 +12,7 @@ import industries.angelic.wawelauth.wawelclient.AccountStore;
 import industries.angelic.wawelauth.wawelclient.ClientSettings;
 import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
+import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.gui.screens.AlertScreen;
@@ -41,6 +42,22 @@ public final class ClientAccounts {
     }
 
     private static volatile AccountStore store;
+    private static AccountSelection defaultProfile;
+
+    static void follow(AccountSelection profile) {
+        defaultProfile = profile;
+    }
+
+    static industries.angelic.wawelauth.wawelclient.data.ClientAccount singleplayerDefault() {
+        var current = defaultProfile;
+        if (current == null || store == null) return null;
+        var row = store.manager.getAccount(current.id);
+        if (row == null || !current.profile.equals(row.getProfileUuid()) || !current.providerName().equals(row.getProviderName())
+            || row.getStatus() == AccountStatus.EXPIRED) return null;
+        var resolved = AccountSelection.resolve(store, row);
+        if (resolved == null || !current.issuer().equals(resolved.issuer()) || !current.auth().equals(resolved.auth())) return null;
+        return row;
+    }
 
     private ClientAccounts() {}
 

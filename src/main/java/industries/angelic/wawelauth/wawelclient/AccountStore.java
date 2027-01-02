@@ -21,6 +21,7 @@ public final class AccountStore implements AutoCloseable {
     public final YggdrasilHttpClient http;
     public final ProviderRegistry registry;
     public final AccountManager manager;
+    public final WorldAccountResolver worlds;
 
     public static AccountStore open(File localConfigDir, Consumer<AccountManager> onRemoval) {
         return open(localConfigDir, ClientSettings.load(localConfigDir), onRemoval);
@@ -47,6 +48,7 @@ public final class AccountStore implements AutoCloseable {
             registry = new ProviderRegistry(providers, http, configDir, () -> onRemoval.accept(manager));
             registry.ensureDefaultProviders();
             manager.setProviderRegistry(registry);
+            worlds = new WorldAccountResolver(manager, dataDir);
         } catch (RuntimeException | Error failure) {
             database.close();
             throw failure;

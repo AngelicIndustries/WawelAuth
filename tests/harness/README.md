@@ -33,9 +33,11 @@ output folder after changing any jar.
 `--check-frames` fails after publishing the report if paired WA popups
 differ in frame bounds or button top edges and colors. Selected manager
 dialogs also check the dimmed heading behind the popup. Inspect text,
-previews, tooltips and full screens visually. One-sided captures mark
-coverage gaps or platform-specific views. These fixtures preview UI states
-without exercising a live login, server connection or account deletion.
+previews, tooltips and full screens visually. Every scene requires both
+ports. Several legacy settings pages share a modern counterpart. The probes
+also check empty and populated server pickers for extra launcher rows. The
+modern probe opens the import flow with a synthetic profile and checks that
+dismissal writes no account. No live login or account deletion is required.
 
 ## Historical ModularUI comparison
 

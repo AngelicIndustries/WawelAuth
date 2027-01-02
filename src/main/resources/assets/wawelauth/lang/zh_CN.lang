@@ -480,8 +480,9 @@ wawelauth.gui.file_picker.unsupported_type=仅支持 %s 文件。
 wawelauth.gui.local_auth.remove_auth=移除登录
 wawelauth.gui.local_auth.status.removed=本地登录已移除
 
-wawelauth.gui.drop.hint_title=拖放以添加服务器
-wawelauth.gui.drop.hint_subtitle=释放鼠标以添加到服务器列表
+wawelauth.gui.drop.hint_title=添加服务器
+wawelauth.gui.drop.hint_subtitle=拖放或粘贴 Wawel Auth 服务器链接
+wawelauth.gui.drop.shortcut=按住 Shift 点击，拖放或粘贴 Wawel Auth 服务器链接。
 wawelauth.gui.drop.confirm_title=是否添加此服务器？
 wawelauth.gui.drop.add_server=添加服务器
 wawelauth.gui.drop.texture_title=拖放图片为...

@@ -4,39 +4,28 @@ import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.audio.PositionedSoundRecord;
-import net.minecraft.client.gui.FontRenderer;
-import net.minecraft.client.gui.Gui;
-import net.minecraft.client.gui.ScaledResolution;
-import net.minecraft.util.ResourceLocation;
-
-import org.lwjgl.input.Mouse;
-import org.lwjgl.opengl.GL11;
-
-import cpw.mods.fml.common.eventhandler.SubscribeEvent;
-import cpw.mods.fml.common.gameevent.TickEvent;
-import industries.angelic.wawelauth.api.WawelFaceRendererClient;
-import industries.angelic.wawelauth.api.WawelTextureResolver;
-import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
+import industries.angelic.wawelauth.wawelclient.platform.ClientPlatform;
 
-/**
- * A notice in the top right corner, framed like an achievement, with an account's face and two lines of text. It
- * slides in once a screen or world is up, stays while the mouse is on it, slides out on its own, and opens the
- * account manager on that account when clicked.
- */
+/** Queue, animation, hit testing and layout shared by the account notice renderers. */
 public final class AccountToast {
 
-    private static final ResourceLocation FRAME = new ResourceLocation(
-        "textures/gui/achievement/achievement_background.png");
-    // The achievement frame in that texture, drawn in three slices so it can grow with the text.
-    private static final int FRAME_U = 96;
-    private static final int FRAME_V = 202;
+    public interface Canvas {
+
+        void frame(int x, int y, int offset, int width);
+
+        void tint(int x, int y, int right, int bottom, int color);
+
+        void text(String label, int x, int y, int color);
+
+        void face(int x, int y, int size);
+    }
+
     private static final int FRAME_WIDTH = 160;
     private static final int FRAME_EDGE = 8;
-    private static final int HEIGHT = 32;
+    public static final int HEIGHT = 32;
     private static final int TEXT_X = 30;
     private static final int TEXT_RIGHT_PADDING = 8;
     private static final long SLIDE_MS = 300L;
@@ -46,7 +35,6 @@ public final class AccountToast {
     private static final int HOVER_TINT = 0x30FFFFFF;
 
     private static final Queue<AccountToast> QUEUE = new ConcurrentLinkedQueue<>();
-    private static final Gui GUI = new Gui();
     private static AccountToast current;
 
     private final Supplier<String> titleSource;
@@ -55,10 +43,10 @@ public final class AccountToast {
     private String text;
     private String hint;
     private boolean hovered;
-    private final UUID profileId;
-    private final String profileName;
-    private final ClientProvider provider;
-    private final long accountId;
+    public final UUID profileId;
+    public final String profileName;
+    public final ClientProvider provider;
+    public final long accountId;
 
     private long hideAtMs = -1L;
     private long lastFrameMs;
@@ -87,70 +75,35 @@ public final class AccountToast {
         QUEUE.add(new AccountToast(title, text, profileId, profileName, provider, accountId));
     }
 
-    /**
-     * Opens the account manager on the toast's account when a click at these display coordinates lands on it.
-     * Returns whether it did, so the screen underneath doesn't get the click too.
-     */
-    public static boolean click(int displayX, int displayY) {
+    /** Called on the render thread in scaled GUI coordinates. */
+    public static AccountToast click(int mouseX, int mouseY) {
         AccountToast toast = current;
-        if (toast == null) return false;
-        Minecraft mc = Minecraft.getMinecraft();
-        ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-        int mouseX = displayX * resolution.getScaledWidth() / mc.displayWidth;
-        int mouseY = resolution.getScaledHeight() - displayY * resolution.getScaledHeight() / mc.displayHeight - 1;
-        if (!toast.contains(mouseX, mouseY)) return false;
-        toast.hideAtMs = 0L;
-        toast.shown = 0F;
+        if (toast == null || !toast.contains(mouseX, mouseY)) return null;
         current = null;
-        // The same click sound as a button
-        mc.getSoundHandler()
-            .playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));
-        AccountNavigator.openForProvider(toast.provider.getName(), toast.accountId);
-        return true;
+        return toast;
     }
 
     private boolean contains(int mouseX, int mouseY) {
         return shown > 0.5F && mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + HEIGHT;
     }
 
-    /** Draws the toast after everything else each frame. */
-    public static final class Renderer {
-
-        @SubscribeEvent
-        public void render(TickEvent.RenderTickEvent event) {
-            if (event.phase != TickEvent.Phase.END) return;
-            Minecraft mc = Minecraft.getMinecraft();
-            long now = Minecraft.getSystemTime();
-            if (current == null) {
-                // Wait for the main menu or a world, not the loading screen.
-                if (mc.currentScreen == null && mc.theWorld == null) return;
-                current = QUEUE.poll();
-                if (current == null) return;
-                current.title = current.titleSource.get();
-                current.text = current.textSource.get();
-                current.hint = GuiText.tr("wawelauth.gui.account_toast.click_to_open");
-                current.hideAtMs = now + SLIDE_MS + SHOW_MS;
-                current.lastFrameMs = now;
-            }
-            current.update(mc, now);
-            if (current != null) {
-                current.draw(mc);
-            }
+    public static AccountToast frame(long now, int screenWidth, int mouseX, int mouseY, ToIntFunction<String> measure) {
+        if (current == null) {
+            current = QUEUE.poll();
+            if (current == null) return null;
+            current.title = current.titleSource.get();
+            current.text = current.textSource.get();
+            current.hint = ClientPlatform.tr("wawelauth.gui.account_toast.click_to_open");
+            current.hideAtMs = now + SLIDE_MS + SHOW_MS;
+            current.lastFrameMs = now;
         }
+        current.update(now, screenWidth, mouseX, mouseY, measure);
+        return current;
     }
 
-    private void update(Minecraft mc, long now) {
-        ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-        hovered = false;
-        if (!Mouse.isGrabbed()) {
-            int mouseX = Mouse.getX() * resolution.getScaledWidth() / mc.displayWidth;
-            int mouseY = resolution.getScaledHeight() - Mouse.getY() * resolution.getScaledHeight() / mc.displayHeight
-                - 1;
-            if (contains(mouseX, mouseY)) {
-                hovered = true;
-                hideAtMs = Math.max(hideAtMs, now + AFTER_HOVER_MS);
-            }
-        }
+    private void update(long now, int screenWidth, int mouseX, int mouseY, ToIntFunction<String> measure) {
+        hovered = contains(mouseX, mouseY);
+        if (hovered) hideAtMs = Math.max(hideAtMs, now + AFTER_HOVER_MS);
 
         float step = (now - lastFrameMs) / (float) SLIDE_MS;
         lastFrameMs = now;
@@ -160,81 +113,25 @@ public final class AccountToast {
             return;
         }
 
-        FontRenderer font = mc.fontRenderer;
         // Wide enough for the hint too, so the toast keeps its size when hovered.
         int textWidth = Math
-            .max(font.getStringWidth(title), Math.max(font.getStringWidth(text), font.getStringWidth(hint)));
+            .max(measure.applyAsInt(title), Math.max(measure.applyAsInt(text), measure.applyAsInt(hint)));
         width = Math.max(FRAME_WIDTH, TEXT_X + textWidth + TEXT_RIGHT_PADDING);
-        x = resolution.getScaledWidth() - width;
+        x = screenWidth - width;
         float eased = 1F - (1F - shown) * (1F - shown);
         y = Math.round(-(HEIGHT + 4) * (1F - eased));
     }
 
-    private void draw(Minecraft mc) {
-        ScaledResolution resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
-        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glPushMatrix();
-        GL11.glLoadIdentity();
-        GL11.glOrtho(
-            0.0D,
-            resolution.getScaledWidth_double(),
-            resolution.getScaledHeight_double(),
-            0.0D,
-            1000.0D,
-            3000.0D);
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glPushMatrix();
-        GL11.glLoadIdentity();
-        GL11.glTranslatef(0.0F, 0.0F, -2000.0F);
-        try {
-            GL11.glDisable(GL11.GL_DEPTH_TEST);
-            GL11.glDisable(GL11.GL_LIGHTING);
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
-            GL11.glEnable(GL11.GL_BLEND);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-
-            mc.getTextureManager()
-                .bindTexture(FRAME);
-            int middle = FRAME_WIDTH - 2 * FRAME_EDGE;
-            GUI.drawTexturedModalRect(x, y, FRAME_U, FRAME_V, FRAME_EDGE, HEIGHT);
-            for (int drawn = FRAME_EDGE; drawn < width - FRAME_EDGE; drawn += middle) {
-                int piece = Math.min(middle, width - FRAME_EDGE - drawn);
-                GUI.drawTexturedModalRect(x + drawn, y, FRAME_U + FRAME_EDGE, FRAME_V, piece, HEIGHT);
-            }
-            GUI.drawTexturedModalRect(
-                x + width - FRAME_EDGE,
-                y,
-                FRAME_U + FRAME_WIDTH - FRAME_EDGE,
-                FRAME_V,
-                FRAME_EDGE,
-                HEIGHT);
-
-            if (hovered) {
-                Gui.drawRect(x + 2, y + 2, x + width - 2, y + HEIGHT - 2, HOVER_TINT);
-                GL11.glEnable(GL11.GL_BLEND);
-                GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-            }
-            mc.fontRenderer.drawString(title, x + TEXT_X, y + 7, 0xFFFFFF00);
-            mc.fontRenderer.drawString(hovered ? hint : text, x + TEXT_X, y + 18, 0xFFFFFFFF);
-
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-            WawelFaceRendererClient.drawFace(skin(), x + 8, y + 8, 16, 16, 1.0F);
-        } finally {
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-            GL11.glMatrixMode(GL11.GL_PROJECTION);
-            GL11.glPopMatrix();
-            GL11.glMatrixMode(GL11.GL_MODELVIEW);
-            GL11.glPopMatrix();
-            GL11.glPopAttrib();
+    public void draw(Canvas canvas) {
+        int middle = FRAME_WIDTH - 2 * FRAME_EDGE;
+        canvas.frame(x, y, 0, FRAME_EDGE);
+        for (int drawn = FRAME_EDGE; drawn < width - FRAME_EDGE; drawn += middle) {
+            canvas.frame(x + drawn, y, FRAME_EDGE, Math.min(middle, width - FRAME_EDGE - drawn));
         }
-    }
-
-    private ResourceLocation skin() {
-        WawelClient client = WawelClient.instance();
-        return client == null ? WawelTextureResolver.getDefaultSkin()
-            : client.getTextureResolver()
-                .getSkin(profileId, profileName, provider, false);
+        canvas.frame(x + width - FRAME_EDGE, y, FRAME_WIDTH - FRAME_EDGE, FRAME_EDGE);
+        if (hovered) canvas.tint(x + 2, y + 2, x + width - 2, y + HEIGHT - 2, HOVER_TINT);
+        canvas.text(title, x + TEXT_X, y + 7, 0xFFFFFF00);
+        canvas.text(hovered ? hint : text, x + TEXT_X, y + 18, 0xFFFFFFFF);
+        canvas.face(x + 8, y + 8, 16);
     }
 }

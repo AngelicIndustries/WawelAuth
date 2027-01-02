@@ -11,6 +11,24 @@ public record ServerBinding(long id, String address, String profile, String issu
     public interface Entry {
         ServerBinding wawelauth$getBinding();
         void wawelauth$setBinding(ServerBinding binding);
+        Local wawelauth$localProvider();
+        void wawelauth$localProvider(Local provider);
+    }
+
+    /** Independent of the selected account. Only populated after a verified local provider review. */
+    public record Local(String address, String fingerprint) {
+        public void write(CompoundTag tag, String currentAddress) {
+            if (!address.equals(currentAddress)) return;
+            tag.putString("wawelLocalServer", address);
+            tag.putString("wawelLocalFingerprint", fingerprint);
+        }
+
+        public static Local read(CompoundTag tag, String currentAddress) {
+            String fingerprint = tag.getString("wawelLocalFingerprint");
+            if (!currentAddress.equals(tag.getString("wawelLocalServer")) || !fingerprint.matches("[a-f0-9]{64}"))
+                return null;
+            return new Local(currentAddress, fingerprint);
+        }
     }
 
     static ServerBinding of(ServerData server, AccountSelection choice) {

@@ -80,6 +80,35 @@ public class SessionBridgeTest {
     }
 
     @Test
+    public void expiredWorldOwnerKeepsLocalIdentityWithoutSigningInToServers() {
+        Accounts accounts = new Accounts();
+        ClientAccount pinned = accounts.accountDao.findById(accounts.alphaFirst);
+        pinned.setStatus(AccountStatus.EXPIRED);
+        pinned.setAccessToken("unused");
+        var owner = AccountSelection.row(pinned, null);
+        accounts.bridge.activateWorld(owner);
+        Assert.assertEquals(
+            pinned.getProfileUuid(),
+            accounts.session.func_148256_e()
+                .getId());
+        Assert.assertEquals("", accounts.session.getToken());
+        Assert.assertEquals(
+            "Alpha",
+            accounts.bridge.getActiveProvider()
+                .getName());
+
+        accounts.bridge.activateAccount(pinned.getId());
+        Assert.assertFalse(accounts.bridge.hasActiveAccount());
+        Assert.assertNotNull(accounts.bridge.getLastActivationError());
+        Assert.assertEquals("LauncherUser", accounts.session.getUsername());
+
+        pinned.setProfileUuid(UUID.randomUUID());
+        accounts.bridge.activateWorld(owner);
+        Assert.assertFalse(accounts.bridge.hasActiveAccount());
+        Assert.assertEquals("LauncherUser", accounts.session.getUsername());
+    }
+
+    @Test
     public void singleplayerUsesOnlyTheCurrentUsableDefault() {
         Accounts accounts = new Accounts();
         Assert.assertNull(accounts.bridge.singleplayerDefault());
@@ -210,6 +239,7 @@ public class SessionBridgeTest {
 
         final InMemoryAccountDao accountDao = new InMemoryAccountDao();
         final SessionBridge bridge;
+        Session session;
         final long alphaFirst;
         final long alphaSecond;
         final long beta;
@@ -221,7 +251,13 @@ public class SessionBridgeTest {
             alphaFirst = accountDao.create(account("Alpha", UUID.randomUUID()));
             alphaSecond = accountDao.create(account("Alpha", UUID.randomUUID()));
             beta = accountDao.create(account("Beta", UUID.randomUUID()));
-            bridge = new SessionBridge(null, providerDao, accountDao, null, launcherSession("launcher-token"));
+            bridge = new SessionBridge(null, providerDao, accountDao, null, launcherSession("launcher-token")) {
+
+                @Override
+                void setSession(Session value) {
+                    session = value;
+                }
+            };
         }
     }
 

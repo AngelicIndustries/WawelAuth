@@ -8,29 +8,19 @@ import signal
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import zipfile
 
 from forge import read, require, wait
 import gui_gallery as gallery
 
 
-LEGACY_ONLY = {
-    "import": "Launcher import prompt",
-    "orphan": "Removal of unused local providers",
-    "hint": "Server drag and drop",
-    "confirm": "Server drag and drop",
-    "local_settings": "Forge configuration category",
-    "client_settings": "Forge configuration category",
-    "skin_settings": "Forge configuration category",
-    "skin_options": "Game skin settings",
-    "manage_lan": "Modern LAN management needs a running integrated server",
-    "toast": "Legacy account notification",
-}
-MODERN_ONLY = {
-    "trust": ("Servers and worlds", "Review local provider", "picker trust"),
-    "conflict": ("Servers and worlds", "Local fingerprint conflict", "picker conflict"),
-    **{"rule_" + rule.lower(): ("Game settings", title + " restrictions", "config rule" + rule)
-       for rule, title in [("SKIN", "Skin"), ("CAPE", "Cape"), ("RESET", "Texture reset"), ("CREDENTIALS", "Credentials")]},
+# Forge 1.7.10 has separate categories where 1.20.1 uses one settings page or native controls.
+# Capture each modern screen once, including when refreshing an individual legacy category.
+MODERN_REUSE = {
+    "local_settings": "config",
+    "client_settings": "config",
+    "skin_settings": "skin_options",
 }
 HOVERS = {
     "logo": ("Manager logo", 401, 45, "offline"),
@@ -44,28 +34,28 @@ HOVERS = {
 
 
 def scenes():
-    for group, key, title, versions in gallery.scenes():
+    for group, key, title, versions in gallery.scenes(include_rules=True):
         variant = "shared" if "shared" in versions else "standalone"
         if versions[variant]:
             yield group, key, title, variant, versions[variant]
     for name, (title, _, _, actions) in HOVERS.items():
         yield "Tooltips", "hover_" + name, title, "standalone", actions
-    for key, (group, title, actions) in MODERN_ONLY.items():
-        yield group, key, title, None, actions
 
 
 MODERN = {
-    "ManagerScreen": "accounts local menu textures " + " ".join("hover_" + key for key in HOVERS),
+    "ConfirmScreen": "import orphan", "ServerDropScreen": "hint confirm",
+    "ManagerScreen": "accounts local menu textures toast " + " ".join("hover_" + key for key in HOVERS),
     "SignInScreen": "offline_login login device device_retry challenge after",
     "RegistrationScreen": "register invite", "RemoveAccountPopup": "remove",
     "CredentialsScreen": "credentials delete_account delete_only",
     "ProviderScreen": "add review long_review managed settings delete_provider",
     "ProxyScreen": "provider_proxy proxy", "PickerScreen": "picker", "WorldPicker": "world",
     "LanAccessScreen": "lan", "CapeScreen": "creator", "ColorScreen": "color",
+    "ManageLanScreen": "manage_lan",
     "TextureScreen": "drop cape preview reset remove_cape", "LocalAuthScreen": "trust conflict",
     "FactorScreen": gallery.COMMON["FactorScreen"], "PluginForm": gallery.COMMON["PluginLoginScreen"],
-    "PluginTools": gallery.COMMON["PluginToolsScreen"], "SettingsScreen": "config",
-    "Rules": "rule_skin rule_cape rule_reset rule_credentials",
+    "PluginTools": gallery.COMMON["PluginToolsScreen"], "SettingsScreen": "config local_settings client_settings",
+    "SkinCustomizationScreen": "skin_options skin_settings", "Rules": " ".join(gallery.RULE_VIEWS),
 }
 
 
@@ -146,8 +136,9 @@ def modern(args):
 
             try:
                 ui.x("mousemove", "--window", ui.window, "4", "4")
-                for _, key, _, _, actions in scenes():
-                    if key in LEGACY_ONLY or args.only and key not in args.only:
+                selected = {MODERN_REUSE.get(key, key) for key in args.only or ()}
+                for _, key, _, _, actions in sorted(scenes(), key=lambda row: row[1] == "toast"):
+                    if key in MODERN_REUSE or selected and key not in selected:
                         continue
                     if key.startswith("hover_"):
                         _, x, y, _ = HOVERS[key[6:]]
@@ -155,6 +146,8 @@ def modern(args):
                     state = request(key, actions)
                     print(key, state, flush=True)
                     check_modern(key, state)
+                    if key == "toast":
+                        time.sleep(0.4)
                     ui.shot("modern_" + key)
                     if key.startswith("hover_"):
                         ui.x("mousemove", "--window", ui.window, "4", "4")
@@ -169,15 +162,12 @@ def modern(args):
 
 
 def capture(args):
-    legacy = {key for _, key, _, side, _ in scenes() if side}
     selected = set(args.only) if args.only else {key for _, key, *_ in scenes()}
-    if selected & legacy:
-        args.gallery = args.without_modular_ui = True
-        with tempfile.TemporaryDirectory(prefix="wa-gallery-legacy-") as tmp:
-            with gallery.client(Path(tmp).resolve(), args) as actor:
-                gallery.replay(actor, args.out, "standalone", selected, HOVERS)
-    if selected - LEGACY_ONLY.keys():
-        modern(args)
+    args.gallery = args.without_modular_ui = True
+    with tempfile.TemporaryDirectory(prefix="wa-gallery-legacy-") as tmp:
+        with gallery.client(Path(tmp).resolve(), args) as actor:
+            gallery.replay(actor, args.out, "standalone", selected, HOVERS, include_rules=True)
+    modern(args)
 
 
 def main():
@@ -192,9 +182,8 @@ def main():
     parser.add_argument("--only", nargs="+", metavar="VIEW")
     args = parser.parse_args()
     if args.list:
-        for group, key, title, side, _ in scenes():
-            ports = "1.20.1" if not side else "1.7.10" if key in LEGACY_ONLY else "both"
-            print(f"{key:22} {ports:8} {group} / {title}")
+        for group, key, title, _, _ in scenes():
+            print(f"{key:22} both     {group} / {title}")
         return
     args.out = args.out.resolve()
     stamp = args.out / "ports.json"
@@ -260,14 +249,35 @@ def manager_visible(image, nested):
     return any(rgb == color and count >= 300 for count, rgb in heading.getcolors(1400))
 
 
+def compare_manage_lan(a, b, left, right):
+    # 1.20.1 inserts one 14-GUI-pixel heading before Cheats. The centered
+    # frame grows by 14 physical pixels on each side at GUI scale 2.
+    if not left or right != (left[0], left[1] - 14, left[2], left[3] + 14):
+        return "difference", f"Expected a taller modern LAN frame. Legacy {left} · Modern {right}"
+    rows = sorted(controls(a, left), key=lambda item: item[1])
+    expected = [(x, y + (14 if i >= 2 else 0), width, role) for i, (x, y, width, role) in enumerate(rows)]
+    if len(rows) != 5 or sorted(expected) != controls(b, right):
+        return "difference", "LAN controls differ beyond the modern cheats heading."
+    return "match", ("Five controls aligned around the extra heading on 1.20.1. Cheats apply to everyone "
+                     "on modern and to new players on legacy. Preview without an active LAN session.")
+
+
 def compare(key, legacy, modern):
     from PIL import Image
 
     with Image.open(legacy) as a, Image.open(modern) as b:
         a, b = a.convert("RGB"), b.convert("RGB")
-    if key in ("accounts", "textures", "local", "config") or key.startswith("hover_"):
+    if key in ("config", "local_settings", "client_settings"):
+        return "review", "Forge 1.7.10 splits settings into categories. The modern page combines local settings and provider rules."
+    if key in ("skin_settings", "skin_options"):
+        return "review", "Minecraft 1.20.1 provides native skin layer controls. The same screen covers both legacy views."
+    if key in gallery.RULE_VIEWS:
+        return "review", "Compare the list entries in the Forge array editor with one rule per line on 1.20.1."
+    if key in ("accounts", "textures", "local", "toast") or key.startswith("hover_"):
         return "review", "Compare these full screens visually."
     left, right = gallery.frame_bounds(a), gallery.frame_bounds(b)
+    if key == "manage_lan":
+        return compare_manage_lan(a, b, left, right)
     if not left or left != right:
         return "difference", f"Outer frame differs in pixels. Legacy {left} · Modern {right}"
     x, y, end, bottom = left
@@ -291,28 +301,23 @@ def render(out, builds, strict):
         require(re.fullmatch("[a-f0-9]{64}", builds[name]), "invalid build fingerprint")
     catalog, differences = [], []
     for group, key, title, variant, _ in scenes():
-        images = {}
-        if variant:
-            path = out / f"{variant}_{key}.png"
-            gallery.check_state("accounts" if key.startswith("hover_") else key, variant,
-                                path.with_suffix(".txt").read_text().strip())
-            images["legacy"] = gallery.image_uri(path)
-        if key not in LEGACY_ONLY:
-            other = out / f"modern_{key}.png"
-            check_modern(key, other.with_suffix(".txt").read_text().strip())
-            images["modern"] = gallery.image_uri(other)
-        if len(images) == 2:
-            status, note = compare(key, path, other)
-            if status == "difference":
-                differences.append(f"{key} · {note}")
-        else:
-            status = "single"
-            note = "One capture available. " + LEGACY_ONLY.get(key, "Modern configuration or trust dialog") + "."
+        path = out / f"{variant}_{key}.png"
+        gallery.check_state("accounts" if key.startswith("hover_") else key, variant,
+                            path.with_suffix(".txt").read_text().strip())
+        other = out / f"modern_{MODERN_REUSE.get(key, key)}.png"
+        check_modern(key, other.with_suffix(".txt").read_text().strip())
+        images = {"legacy": gallery.image_uri(path), "modern": gallery.image_uri(other)}
+        status, note = compare(key, path, other)
+        if status == "difference":
+            differences.append(f"{key} · {note}")
         if key == "world":
-            note += " Compare the fallback row. Legacy resolves a saved default. Modern labels the launcher."
+            note += " Both ports show the effective fallback separately from pinned accounts."
         if group in ("Two-step verification", "Plugin prompts"):
             note += " All codes and setup keys are synthetic."
         catalog.append(dict(group=group, key=key, title=title, images=images, note=note, status=status))
+        if key in MODERN_REUSE:
+            del images["modern"]
+            catalog[-1]["modernFrom"] = MODERN_REUSE[key]
     build = " · ".join(builds[name][:12] for name in ("legacy", "modern"))
     # Match keyboard navigation to the sidebar, including port-specific additions.
     groups = list(dict.fromkeys(row["group"] for row in catalog))

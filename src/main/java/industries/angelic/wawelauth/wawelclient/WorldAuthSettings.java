@@ -126,14 +126,19 @@ public final class WorldAuthSettings {
             return null;
         }
         UUID uuid = parseUuid(ref.uuid);
+        if (ref.uuid != null && uuid == null) return null;
+        ClientAccount match = null;
         for (ClientAccount account : accountManager.listAccounts()) {
             if (!ref.provider.equalsIgnoreCase(account.getProviderName())) continue;
-            if (uuid != null ? uuid.equals(account.getProfileUuid())
-                : ref.name != null && ref.name.equalsIgnoreCase(account.getProfileName())) {
-                return account;
+            if (uuid != null) {
+                if (uuid.equals(account.getProfileUuid())) return account;
+            } else if (ref.name != null && ref.name.equalsIgnoreCase(account.getProfileName())) {
+                // Only genuinely name-only saves may use this fallback. Never guess between two UUIDs.
+                if (match != null) return null;
+                match = account;
             }
         }
-        return null;
+        return match;
     }
 
     public static synchronized boolean hasAccount(File worldDirectory) {
@@ -176,7 +181,9 @@ public final class WorldAuthSettings {
         String trimmed = StringUtil.trimToNull(value);
         if (trimmed == null) return null;
         try {
-            return UUID.fromString(trimmed);
+            UUID id = UUID.fromString(trimmed);
+            return id.toString()
+                .equalsIgnoreCase(trimmed) ? id : null;
         } catch (IllegalArgumentException e) {
             return null;
         }

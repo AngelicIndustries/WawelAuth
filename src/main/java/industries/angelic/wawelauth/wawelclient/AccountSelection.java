@@ -51,7 +51,7 @@ public final class AccountSelection {
         return offline() ? "" : provider.auth();
     }
 
-    private static AccountSelection resolve(AccountStore store, ClientAccount row) {
+    public static AccountSelection resolve(AccountStore store, ClientAccount row) {
         if (row == null || row.getProfileUuid() == null
             || row.getProfileName() == null
             || !row.getProfileName()

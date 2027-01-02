@@ -29,13 +29,33 @@ public final class LocalProviderTrust {
 
     /** Read-only. Invalid offers must not prevent normal provider selection. */
     public static LocalProviderTrust inspect(AccountStore store, ServerCapabilities server) {
-        if (store == null || !server.isLocalAuthSupported() || !server.isWawelAuthAdvertised()) return null;
+        if (server == null || !server.isWawelAuthAdvertised()) return null;
+        return inspect(store, server, false);
+    }
+
+    /** A cached announcement or loopback test endpoint can identify an existing provider, never establish trust. */
+    public static TrustedProvider saved(AccountStore store, ServerCapabilities server) {
+        LocalProviderTrust local = inspect(store, server, true);
+        return local == null ? null : local.known;
+    }
+
+    public static boolean matchesSaved(AccountStore store, ServerCapabilities server, ClientProvider selected) {
+        TrustedProvider current = saved(store, server);
+        return current != null && selected != null
+            && current.name()
+                .equals(selected.getName())
+            && current.sameEndpoints(TrustedProvider.from(selected));
+    }
+
+    private static LocalProviderTrust inspect(AccountStore store, ServerCapabilities server, boolean savedOnly) {
+        if (store == null || server == null || !server.isLocalAuthSupported()) return null;
         String root = ProviderEndpoint.key(server.getLocalAuthApiRoot());
         String fingerprint = server.getLocalAuthPublicKeyFingerprint();
-        if (root == null || !root.startsWith("https://")
-            || !root.matches("[!-~]+")
-            || !fingerprint.matches("[a-f0-9]{64}")) return null;
+        if (root == null || fingerprint == null || !root.matches("[!-~]+") || !fingerprint.matches("[a-f0-9]{64}"))
+            return null;
         URI uri = URI.create(root);
+        if (!"https".equals(uri.getScheme()) && !(savedOnly && "http".equals(uri.getScheme())
+            && ("127.0.0.1".equals(uri.getHost()) || "[::1]".equals(uri.getHost())))) return null;
         if (uri.getRawQuery() != null || uri.getRawFragment() != null
             || !uri.equals(uri.normalize())
             || uri.getPort() > 65535
@@ -73,6 +93,10 @@ public final class LocalProviderTrust {
             .equals(provider.name()) && live.known.sameEndpoints(provider);
     }
 
+    public boolean stillOffered(AccountStore store, ServerCapabilities live) {
+        return matches(inspect(store, live));
+    }
+
     private boolean matches(LocalProviderTrust other) {
         return !conflict && other != null
             && !other.conflict
@@ -83,7 +107,7 @@ public final class LocalProviderTrust {
 
     /** Run off the UI thread after consent. Re-read the announcement before contacting the approved HTTPS root. */
     public Verified verify(AccountStore store, ServerCapabilities fresh) throws IOException, YggdrasilRequestException {
-        if (!matches(inspect(store, fresh))) throw new IllegalStateException("Local provider changed");
+        if (!stillOffered(store, fresh)) throw new IllegalStateException("Local provider changed");
         ClientProvider existing = known == null ? null : store.registry.getProvider(known.name());
         return verifyMetadata(store, store.http.getMetadataAtRoot(existing, root + "/"));
     }

@@ -168,7 +168,20 @@ public class SessionBridge {
             return;
         }
 
-        String token = accountManager.getUsableAccessToken(account);
+        installAccount(account, provider, accountManager.getUsableAccessToken(account));
+    }
+
+    /** Local saves use the pinned identity even after sign-in expires. Never refresh or attach credentials here. */
+    public void activateWorld(AccountPicker.Row owner) {
+        clearActiveAccount();
+        if (owner == null) return;
+        ClientAccount account = accountDAO.findById(owner.id);
+        if (!owner.sameIdentity(AccountSelection.row(account, null))) return;
+        ClientProvider provider = providerDAO.findByName(account.getProviderName());
+        if (provider != null) installAccount(account, provider, "");
+    }
+
+    private void installAccount(ClientAccount account, ClientProvider provider, String token) {
         boolean offlineAccount = BuiltinProviders.isOfflineProvider(provider.getName());
 
         // Build new session
@@ -180,7 +193,7 @@ public class SessionBridge {
             offlineAccount ? "legacy" : "mojang");
 
         // Swap session
-        ((AccessorMinecraft) Minecraft.getMinecraft()).wawelauth$setSession(newSession);
+        setSession(newSession);
 
         this.activeAccount = account;
         this.activeProvider = provider;
@@ -203,7 +216,11 @@ public class SessionBridge {
         this.profileCache.clear();
         this.profileFetchInFlight.clear();
         activeProviderContext.remove();
-        ((AccessorMinecraft) Minecraft.getMinecraft()).wawelauth$setSession(originalSession);
+        setSession(originalSession);
+    }
+
+    void setSession(Session session) {
+        ((AccessorMinecraft) Minecraft.getMinecraft()).wawelauth$setSession(session);
     }
 
     /** Clear cached profiles for this UUID so next fetch is fresh. */

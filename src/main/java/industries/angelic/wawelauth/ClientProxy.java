@@ -14,10 +14,10 @@ import cpw.mods.fml.common.event.FMLPostInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import industries.angelic.wawelauth.client.WindowDropHandler;
-import industries.angelic.wawelauth.client.gui.AccountToast;
 import industries.angelic.wawelauth.client.gui.GuiFactory;
 import industries.angelic.wawelauth.client.gui.GuiSkinCustomizationHandler;
 import industries.angelic.wawelauth.client.gui.GuiText;
+import industries.angelic.wawelauth.client.gui.LegacyToastRenderer;
 import industries.angelic.wawelauth.client.gui.PlayerPreviewEntity;
 import industries.angelic.wawelauth.client.gui.PluginLoginControls;
 import industries.angelic.wawelauth.client.gui.WawelAuthKeybind;
@@ -84,7 +84,7 @@ public class ClientProxy extends CommonProxy {
             .register(keybind);
         FMLCommonHandler.instance()
             .bus()
-            .register(new AccountToast.Renderer());
+            .register(new LegacyToastRenderer());
 
     }
 

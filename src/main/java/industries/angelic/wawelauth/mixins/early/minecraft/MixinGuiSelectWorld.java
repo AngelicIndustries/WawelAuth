@@ -20,8 +20,6 @@ import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.LogoButton;
 import industries.angelic.wawelauth.client.gui.WorldRowIcons;
 import industries.angelic.wawelauth.wawelclient.IGuiSelectWorldExt;
-import industries.angelic.wawelauth.wawelclient.SingleplayerAccountPersistence;
-import industries.angelic.wawelauth.wawelclient.WawelClient;
 
 @Mixin(GuiSelectWorld.class)
 public abstract class MixinGuiSelectWorld extends GuiScreen implements IGuiSelectWorldExt {
@@ -45,10 +43,6 @@ public abstract class MixinGuiSelectWorld extends GuiScreen implements IGuiSelec
         // Back from a world's account picker, show what was picked.
         WorldRowIcons.forgetAccounts();
         WorldRowIcons.beginFrame();
-        WawelClient client = WawelClient.instance();
-        if (client != null) {
-            SingleplayerAccountPersistence.clearMissingSelection(client.getAccountManager());
-        }
     }
 
     /** Wawel Auth's logo opening the account manager, as on the server list. */

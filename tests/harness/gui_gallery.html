@@ -62,6 +62,7 @@ dialog p{margin:4px 0 12px;text-align:center}
 <dialog aria-label="Enlarged screenshot"><p></p><img alt=""></dialog>
 <script>
 const screens=__SCENES__;
+for(const s of screens)if(s.modernFrom)s.images.modern=screens.find(row=>row.key===s.modernFrom).images.modern;
 const el=selector=>document.querySelector(selector), modal=el('dialog');
 const labels={legacy:'Forge 1.7.10',modern:'Forge 1.20.1',classic:'Before · ModularUI',standalone:'After · Standalone',shared:'Shared screen · Both versions'};
 const links=[], sections=new Map(), scope=el('#scope');

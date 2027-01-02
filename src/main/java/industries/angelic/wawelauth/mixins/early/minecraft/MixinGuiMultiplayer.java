@@ -33,6 +33,8 @@ import industries.angelic.wawelauth.client.gui.AccountNavigator;
 import industries.angelic.wawelauth.client.gui.GuiText;
 import industries.angelic.wawelauth.client.gui.IServerTooltipFaceHost;
 import industries.angelic.wawelauth.client.gui.LogoButton;
+import industries.angelic.wawelauth.client.gui.ServerDropPopup;
+import industries.angelic.wawelauth.client.gui.StandaloneServerDropScreen;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -48,6 +50,8 @@ public abstract class MixinGuiMultiplayer extends GuiScreen implements IServerTo
 
     @Unique
     private static final int WAWELAUTH_ACCOUNTS_BUTTON_ID = 200;
+    @Unique
+    private static final int WAWELAUTH_ADD_SERVER_ID = 3;
     @Unique
     private static final int WAWELAUTH_TOOLTIP_FACE_SIZE = 8;
     @Unique
@@ -114,13 +118,32 @@ public abstract class MixinGuiMultiplayer extends GuiScreen implements IServerTo
         if (button.id == WAWELAUTH_ACCOUNTS_BUTTON_ID) {
             AccountNavigator.openAccounts();
             ci.cancel();
+        } else if (button.id == WAWELAUTH_ADD_SERVER_ID && GuiScreen.isShiftKeyDown()) {
+            mc.displayGuiScreen(new StandaloneServerDropScreen(this));
+            ci.cancel();
         }
+    }
+
+    @Inject(method = "keyTyped", at = @At("RETURN"))
+    private void wawelauth$pasteServerLink(char typed, int key, CallbackInfo ci) {
+        if (mc.currentScreen == this) StandaloneServerDropScreen.paste(this, key);
     }
 
     @Inject(method = "drawScreen", at = @At("RETURN"))
     private void wawelauth$drawLogoTooltip(int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
         if (this.wawelauth$logoButton != null && this.wawelauth$logoButton.isHovered()) {
             this.drawHoveringText(Collections.singletonList(WawelAuth.MODNAME), mouseX, mouseY, this.fontRendererObj);
+            return;
+        }
+        for (Object item : buttonList) {
+            if (item instanceof GuiButton button && button.id == WAWELAUTH_ADD_SERVER_ID && button.func_146115_a()) {
+                drawHoveringText(
+                    fontRendererObj.listFormattedStringToWidth(GuiText.tr(ServerDropPopup.KEY + "shortcut"), width / 2),
+                    mouseX,
+                    mouseY,
+                    fontRendererObj);
+                return;
+            }
         }
     }
 
@@ -178,10 +201,7 @@ public abstract class MixinGuiMultiplayer extends GuiScreen implements IServerTo
                 return;
             }
 
-            String title = GuiText.tr("wawelauth.gui.multiplayer.remove_provider.title", orphan.getName());
-            String subtitle = GuiText.tr("wawelauth.gui.multiplayer.remove_provider.subtitle");
-            String hint = GuiText.tr("wawelauth.gui.multiplayer.remove_provider.hint");
-            AccountNavigator.confirmProviderRemoval(this, orphan.getName(), title, subtitle, hint);
+            AccountNavigator.confirmProviderRemoval(this, orphan.getName());
         } finally {
             wawelauth$pendingRemovedServerData = null;
             wawelauth$pendingEditedServerRetarget = false;

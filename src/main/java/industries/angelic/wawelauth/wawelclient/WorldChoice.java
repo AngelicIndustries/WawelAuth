@@ -22,6 +22,7 @@ public final class WorldChoice {
     }
 
     public Row current(AccountManager manager) {
+        if (manager == null) return null;
         if (directory != null) return AccountSelection.row(WorldAuthSettings.account(directory, manager), null);
         if (pending == null) return null;
         Row row = AccountSelection.row(manager.getAccount(pending.id), null);
@@ -39,15 +40,21 @@ public final class WorldChoice {
     }
 
     public boolean select(AccountManager manager, AccountPicker picker, Row row) {
+        return apply(manager, picker, row) == AccountPicker.Effect.SAVE;
+    }
+
+    public AccountPicker.Effect apply(AccountManager manager, AccountPicker picker, Row row) {
+        if (manager == null) return AccountPicker.Effect.IGNORE;
         ClientAccount account = row == null ? null : manager.getAccount(row.id);
-        if (picker.select(row, AccountSelection.row(account, null), selected(manager), false)
-            != AccountPicker.Effect.SAVE) return false;
+        AccountPicker.Effect effect = picker.select(row, AccountSelection.row(account, null), selected(manager), false);
+        if (effect != AccountPicker.Effect.SAVE) return effect;
         if (directory == null) {
             pending = row;
-            return true;
+            return effect;
         }
         WorldAuthSettings.setAccount(directory, account);
-        return row == null ? !WorldAuthSettings.hasAccount(directory) : row.sameIdentity(current(manager));
+        boolean saved = row == null ? !WorldAuthSettings.hasAccount(directory) : row.sameIdentity(current(manager));
+        return saved ? effect : AccountPicker.Effect.RELOAD;
     }
 
     public void clear(AccountManager manager) {

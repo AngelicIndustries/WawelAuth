@@ -2,10 +2,8 @@ package industries.angelic.wawelauth.client.gui;
 
 import java.io.File;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.ServerData;
 
@@ -21,11 +19,13 @@ import industries.angelic.wawelauth.wawelclient.AccountManager;
 import industries.angelic.wawelauth.wawelclient.AccountSelection;
 import industries.angelic.wawelauth.wawelclient.IServerDataExt;
 import industries.angelic.wawelauth.wawelclient.LegacyWorldAccounts;
+import industries.angelic.wawelauth.wawelclient.LocalProviderTrust;
 import industries.angelic.wawelauth.wawelclient.NewWorldAccount;
 import industries.angelic.wawelauth.wawelclient.ServerBindingPersistence;
 import industries.angelic.wawelauth.wawelclient.ServerCapabilities;
+import industries.angelic.wawelauth.wawelclient.TrustedProvider;
 import industries.angelic.wawelauth.wawelclient.WawelClient;
-import industries.angelic.wawelauth.wawelclient.WorldAuthSettings;
+import industries.angelic.wawelauth.wawelclient.WorldChoice;
 import industries.angelic.wawelauth.wawelclient.data.AccountStatus;
 import industries.angelic.wawelauth.wawelclient.data.ClientAccount;
 import industries.angelic.wawelauth.wawelclient.data.ClientProvider;
@@ -43,16 +43,18 @@ final class PickerTarget {
     final ServerCapabilities localAuth;
     final boolean showLocalActions;
     final boolean localAvailable;
-    final String localProviderName;
+    final LocalProviderTrust localOffer;
+    final ClientProvider localProvider;
     final AccountActions localActions;
     final boolean canEditServerLogin;
     private ServerLoginBinding serverLogin;
     private boolean loginSaveFailed;
     private final String worldName;
     final File worldDirectory;
+    private final WorldChoice world;
     final AccountPicker picker;
     private final GuiScreen parent;
-    private final String address;
+    final String address;
     private final String folder;
 
     static PickerTarget server(ServerData server) {
@@ -76,20 +78,30 @@ final class PickerTarget {
         this.folder = folder;
         this.worldName = name == null ? folder : name;
         this.worldDirectory = folder == null ? null : LegacyWorldAccounts.worldDirectory(folder);
+        world = !target.isWorld() ? null : folder == null ? NewWorldAccount.choice() : new WorldChoice(worldDirectory);
         WawelClient client = WawelClient.instance();
         localAuth = server == null ? null : ServerBindingPersistence.getEffectiveLocalAuthCapabilities(server);
         ServerCapabilities ping = server == null ? null : ((IServerDataExt) server).getWawelCapabilities();
-        showLocalActions = showLocalControls() && ping != null && ping.isWawelAuthAdvertised();
-        localAvailable = AccountNavigator.localAuthAvailable(localAuth);
-        ClientProvider existing = localAvailable && client != null ? client.getLocalAuthProviderResolver()
-            .findExisting(localAuth) : null;
-        localProviderName = existing == null ? null : existing.getName();
-        localActions = showLocalActions && localAvailable && client != null
-            ? AccountActionPolicy.forServer(localAuth, existing)
+        localOffer = client == null ? null : LocalProviderTrust.inspect(client.getAccountStore(), ping);
+        TrustedProvider known = localOffer != null ? localOffer.known
+            : client == null ? null : LocalProviderTrust.saved(client.getAccountStore(), localAuth);
+        localProvider = known == null ? null
+            : client.getProviderRegistry()
+                .getProvider(known.name());
+        localAvailable = localOffer != null || localProvider != null;
+        showLocalActions = localAvailable && ping != null
+            && ping.isWawelAuthAdvertised()
+            && ping.isLocalAuthSupported()
+            && (localOffer == null || !localOffer.conflict);
+        localActions = showLocalActions ? AccountActionPolicy.forServer(localAuth, localProvider)
             : AccountActions.UNSUPPORTED;
 
         AccountManager manager = client == null ? null : client.getAccountManager();
-        picker = AccountSelection.allAccounts(manager, target, binding(manager));
+        picker = world != null ? world.open(manager)
+            : AccountSelection.allAccounts(
+                manager,
+                target,
+                server == null ? AccountPicker.UNBOUND : ((IServerDataExt) server).getWawelAccountId());
     }
 
     String serverLoginKey() {
@@ -115,37 +127,13 @@ final class PickerTarget {
         return localAuth != null && localAuth.isLocalAuthSupported();
     }
 
-    void resolveLocalProvider(Consumer<ClientProvider> result) {
-        WawelClient client = WawelClient.instance();
-        if (!showLocalActions || !localAvailable || !picker.isOpen() || client == null) return;
-        AccountPicker.Request request = picker.beginRequest();
-        ClientProvider existing = client.getLocalAuthProviderResolver()
-            .findExisting(localAuth);
-        if (existing != null) {
-            result.accept(existing);
-            return;
-        }
-        Minecraft mc = Minecraft.getMinecraft();
-        CompletableFuture.supplyAsync(
-            () -> client.getLocalAuthProviderResolver()
-                .resolveOrCreate(localAuth))
-            .whenCompleteAsync(
-                (provider, error) -> {
-                    if (picker.isCurrent(request) && client == WawelClient.instance()) result.accept(provider);
-                },
-                task -> mc.func_152344_a(task));
-    }
-
     boolean matchesLocalProvider(ClientProvider provider) {
         WawelClient client = WawelClient.instance();
-        if (client == null || !Objects.equals(address, server.serverIP)) return false;
+        if (client == null || provider == null || !Objects.equals(address, server.serverIP)) return false;
         ServerCapabilities live = ServerBindingPersistence.getEffectiveLocalAuthCapabilities(server);
         if (!Objects.equals(localAuth.getLocalAuthPublicKeyFingerprint(), live.getLocalAuthPublicKeyFingerprint())
             || !Objects.equals(localAuth.getLocalAuthApiRoot(), live.getLocalAuthApiRoot())) return false;
-        ClientProvider current = client.getLocalAuthProviderResolver()
-            .findExisting(live);
-        return current != null && provider.getName()
-            .equals(current.getName()) && Objects.equals(provider.getAuthServerUrl(), current.getAuthServerUrl());
+        return LocalProviderTrust.matchesSaved(client.getAccountStore(), live, provider);
     }
 
     boolean matchesRegistration(ClientProvider provider) {
@@ -162,28 +150,8 @@ final class PickerTarget {
             : GuiText.tr("wawelauth.gui.world_picker.title", name);
     }
 
-    String automaticLabel() {
-        LegacyWorldAccounts.WorldAccount fallback = LegacyWorldAccounts
-            .fallbackAccount(worldDirectory, WawelClient.instance());
-        if (fallback == null || fallback.account.getProfileName() == null) {
-            return GuiText.tr("wawelauth.gui.common.no_account_selected");
-        }
-        return GuiText.tr(
-            fallback.source == LegacyWorldAccounts.AccountSource.DEFAULT ? "wawelauth.gui.world_picker.default"
-                : "wawelauth.gui.singleplayer_picker.automatic",
-            fallback.account.getProfileName());
-    }
-
     PickerTarget refresh() {
         return new PickerTarget(picker.target, server, parent, folder, worldName);
-    }
-
-    private long binding(AccountManager manager) {
-        if (server != null) return ((IServerDataExt) server).getWawelAccountId();
-        if (manager == null) return -1L;
-        ClientAccount account = worldDirectory == null ? NewWorldAccount.get(manager)
-            : WorldAuthSettings.account(worldDirectory, manager);
-        return account == null ? -1L : account.getId();
     }
 
     static Row row(ClientAccount account, AccountStatus cached) {
@@ -218,21 +186,19 @@ final class PickerTarget {
             return AccountPicker.Effect.IGNORE;
         }
         AccountManager manager = client.getAccountManager();
-        ClientAccount current = selected == null ? null : manager.getAccount(selected.id);
-        AccountPicker.Effect effect = picker.select(selected, row(current, null), binding(manager), fromLogin);
-        if (!effect.saves()) return effect;
-        if (picker.target == Target.NEW_WORLD) {
-            if (current == null) NewWorldAccount.reset();
-            else NewWorldAccount.set(current);
-        } else if (picker.target == Target.WORLD) {
-            WorldAuthSettings.setAccount(worldDirectory, current);
-        } else {
-            IServerDataExt ext = (IServerDataExt) server;
-            ext.setWawelAccountId(current == null ? AccountPicker.LAUNCHER : current.getId());
-            ext.setWawelProviderName(current == null ? null : current.getProviderName());
-            ServerBindingPersistence.markServerBindingOrigin(server);
-            if (ServerBindingPersistence.isSavedEntry(server)) ServerBindingPersistence.persistServerSelection(server);
+        if (world != null) {
+            if (fromLogin) return AccountPicker.Effect.IGNORE;
+            WorldRowIcons.forgetAccounts();
+            return world.apply(manager, picker, selected);
         }
+        ClientAccount current = selected == null ? null : manager.getAccount(selected.id);
+        IServerDataExt ext = (IServerDataExt) server;
+        AccountPicker.Effect effect = picker.select(selected, row(current, null), ext.getWawelAccountId(), fromLogin);
+        if (!effect.saves()) return effect;
+        ext.setWawelAccountId(current.getId());
+        ext.setWawelProviderName(current.getProviderName());
+        ServerBindingPersistence.markServerBindingOrigin(server);
+        if (ServerBindingPersistence.isSavedEntry(server)) ServerBindingPersistence.persistServerSelection(server);
         return effect;
     }
 
@@ -248,7 +214,7 @@ final class PickerTarget {
         AccountManager manager = client.getAccountManager();
         picker.resumeJoin(
             selected == null ? null : row(manager.getAccount(selected.id), null),
-            binding(manager),
+            ((IServerDataExt) server).getWawelAccountId(),
             () -> reopen(null),
             () -> FMLClientHandler.instance()
                 .connectToServer(parent, server));

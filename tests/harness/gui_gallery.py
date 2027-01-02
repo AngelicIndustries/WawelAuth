@@ -45,6 +45,8 @@ SCENES = {
     ],
     "Servers and worlds": [
         ("picker", "Server account picker", "picker"),
+        ("trust", "Review local provider", None, "picker trust"),
+        ("conflict", "Local fingerprint conflict", None, "picker conflict"),
         ("proxy", "Server proxy", "proxy"),
         ("world", "World account picker", "world"),
         ("lan", "LAN access", "lan"),
@@ -95,13 +97,23 @@ SHARED = {
 }
 
 
-def scenes():
+# Older ModularUI baselines predate these settings. Include them only for current port comparisons.
+RULE_VIEWS = {
+    "rule_" + rule.lower(): (label + " restrictions", "config rule" + rule)
+    for rule, label in [("SKIN", "Skin"), ("CAPE", "Cape"), ("RESET", "Texture reset"), ("CREDENTIALS", "Credentials")]
+}
+
+
+def scenes(*, include_rules=False):
     for group, items in SCENES.items():
         for key, title, classic, *other in items:
             yield group, key, title, {"classic": classic, "standalone": other[0] if other else classic}
     for group, items in SHARED.items():
         for key, title, action in items:
             yield group, key, title, {"shared": action}
+    if include_rules:
+        for key, (title, action) in RULE_VIEWS.items():
+            yield "Game settings", key, title, {"shared": action}
 
 
 # Several dialogs have the same parent. Verify the frontmost panel before exporting the screenshot.
@@ -124,6 +136,7 @@ STANDALONE = {
     "StandaloneCredentials": "credentials delete_account delete_only", "StandaloneConfirmScreen": "import orphan",
     "VanillaAddProviderScreen": "add review long_review", "VanillaProviderSettingsScreen": "managed settings delete_provider",
     "StandaloneProxyScreen": "proxy provider_proxy", "VanillaAccountPickerScreen": "picker world",
+    "LegacyLocalAuthScreen": "trust conflict",
     "StandaloneLanScreen": "lan", "StandaloneServerDropScreen": "hint confirm",
     "StandaloneTextureScreen": "drop cape preview reset remove_cape",
 }
@@ -137,6 +150,9 @@ COMMON = {
 
 
 def check_state(key, variant, actual):
+    if key in RULE_VIEWS:
+        require(variant == "shared" and actual == "GuiEditArray", f"unexpected rule editor for {key}: {actual}")
+        return
     expected = {"classic": CLASSIC, "standalone": STANDALONE, "shared": COMMON}[variant]
     if variant == "classic":
         actual = actual.partition("/wawelauth_")[2]
@@ -180,7 +196,7 @@ def check_frames(out):
     print(f"Matched {count} popup frames")
 
 
-def replay(actor, target, renderer, selected, hovers=None):
+def replay(actor, target, renderer, selected, hovers=None, *, include_rules=False):
     def step(command):
         actor.counter += 1
         actor.append(f"wagallery {actor.counter} {command}")
@@ -199,7 +215,7 @@ def replay(actor, target, renderer, selected, hovers=None):
     actor.append("resize 960 540")
     actor.append("wait 8")
     step(renderer)
-    rows = list(scenes())
+    rows = list(scenes(include_rules=include_rules))
     for name, (title, _, _, actions) in (hovers or {}).items():
         rows.append(("Tooltips", "hover_" + name, title, {"standalone": actions}))
     # Capture local tooltips before background revalidation of the unreachable demo issuer.

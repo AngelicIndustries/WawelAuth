@@ -324,8 +324,8 @@
             button.setAttribute("draggable", "true");
             button.onclick = function (event) {
                 event.preventDefault();
-                copyText(address);
-                flashJoinHint(el, "Copied " + address);
+                copyText(event.shiftKey ? payload : address);
+                flashJoinHint(el, event.shiftKey ? "Paste the server link in Minecraft's Multiplayer menu" : "Copied " + address);
             };
             button.ondragstart = function (event) {
                 if (!event.dataTransfer) {

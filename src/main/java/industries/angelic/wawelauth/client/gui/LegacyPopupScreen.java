@@ -1,5 +1,7 @@
 package industries.angelic.wawelauth.client.gui;
 
+import java.util.List;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
@@ -8,7 +10,7 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 /** Legacy input and rendering for portable dialogs. */
-abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.Canvas {
+abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.Canvas, PopupView.Typography {
 
     final StandaloneBackdrop backdrop;
 
@@ -142,6 +144,16 @@ abstract class LegacyPopupScreen extends ScrollableScreen implements PopupView.C
         String value = GuiText.ellipsizeToPixelWidth(label, w);
         if (centered) x += (w - fontRendererObj.getStringWidth(value)) / 2;
         fontRendererObj.drawString(value, x, y, color);
+    }
+
+    @Override
+    public List<String> wrap(String text, int width) {
+        return fontRendererObj.listFormattedStringToWidth(text, width);
+    }
+
+    @Override
+    public void scaled(String text, int x, float y, float scale, int color) {
+        PopupFrame.text(text, x, y, scale, color);
     }
 
     @Override

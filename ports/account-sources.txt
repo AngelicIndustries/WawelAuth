@@ -14,6 +14,7 @@ FactorClient.java
 LauncherProvider.java
 LocalAuthProviderResolver.java
 LocalProviderTrust.java
+LocalProviderReferences.java
 LoginMethod.java
 OAuthSession.java
 OfflineAccount.java
@@ -25,6 +26,7 @@ ServerCapabilities.java
 ServerTooltip.java
 TextureUploadSupport.java
 TrustedProvider.java
+WorldAccountResolver.java
 WorldAuthSettings.java
 WorldChoice.java
 YggdrasilSession.java
@@ -35,3 +37,5 @@ lan/LanProviders.java
 oauth/**
 platform/ClientPlatform.java
 storage/**
+LauncherImportProfile.java
+LauncherImportSuppression.java

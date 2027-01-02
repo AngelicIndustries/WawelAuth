@@ -32,6 +32,7 @@ public class WawelClient {
     private static WawelClient instance;
     private static Thread shutdownHook;
 
+    private final AccountStore store;
     private final ClientDatabase database;
     private final ClientProviderDAO providerDAO;
     private final ClientAccountDAO accountDAO;
@@ -49,7 +50,7 @@ public class WawelClient {
         WawelAuth.LOG.info("Starting WawelAuth client module...");
         this.dataDir = dataDir;
 
-        AccountStore store = new AccountStore(
+        store = new AccountStore(
             dataDir,
             industries.angelic.wawelauth.Config.getDataConfigDir(),
             ServerBindingPersistence::clearMissingAccountBindings);
@@ -76,9 +77,6 @@ public class WawelClient {
         int prunedBindings = ServerBindingPersistence.clearMissingAccountBindings(accountManager);
         if (prunedBindings > 0) {
             WawelAuth.LOG.info("Cleared {} stale per-server account bindings on startup", prunedBindings);
-        }
-        if (SingleplayerAccountPersistence.clearMissingSelection(accountManager)) {
-            WawelAuth.LOG.info("Cleared stale singleplayer account selection on startup");
         }
 
         warnAboutRefusedAddresses(providerDAO);
@@ -154,12 +152,20 @@ public class WawelClient {
         return instance;
     }
 
+    public AccountStore getAccountStore() {
+        return store;
+    }
+
     public ProviderRegistry getProviderRegistry() {
         return providerRegistry;
     }
 
     public LocalAuthProviderResolver getLocalAuthProviderResolver() {
         return localAuthProviderResolver;
+    }
+
+    public WorldAccountResolver getWorldAccounts() {
+        return store.worlds;
     }
 
     public AccountManager getAccountManager() {

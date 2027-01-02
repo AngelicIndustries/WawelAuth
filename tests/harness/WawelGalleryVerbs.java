@@ -59,6 +59,11 @@ public final class WawelGalleryVerbs extends GalleryFixture implements Verbs {
         Class<?> binding = Class.forName(CLIENT + "ServerBindingPersistence");
         call(binding, "setActiveServerList", list);
         check((Boolean) call(binding, "addServer", server), "server fixture");
+        if (!classic) {
+            nav("openPicker", server);
+            checkSavedRows(screen());
+            display(menu);
+        }
         seedAccounts();
         MinecraftForge.EVENT_BUS.register(this);
     }
@@ -93,8 +98,29 @@ public final class WawelGalleryVerbs extends GalleryFixture implements Verbs {
             (java.util.function.Consumer<Long>) id -> {}));
     }
 
+    private void category(int index) throws Exception {
+        Object category = call(get(screen(), "entryList"), "getListEntry", index);
+        display(call(category, "buildChildScreen"));
+    }
+
+    private void editRule(String rule) throws Exception {
+        category(1);
+        String key = (String) get(constant(CLIENT + "ClientSettings$Rule", rule), "key");
+        // Forge may sort the options differently. Open the real array editor by property name.
+        List<?> entries = (List<?>) get(get(screen(), "entryList"), "listEntries");
+        for (int i = 0; i < entries.size(); i++) {
+            Object entry = entries.get(i);
+            if (key.equals(call(call(entry, "getConfigElement"), "getName"))) {
+                call(entry, "valueButtonPressed", i);
+                return;
+            }
+        }
+        throw new IllegalStateException("missing client rule " + key);
+    }
+
     private void action(HarnessProbe probe, String step) throws Exception {
         if (step.startsWith("click")) { click(Integer.parseInt(step.substring(5))); return; }
+        if (step.startsWith("rule")) { editRule(step.substring(4)); return; }
         Object o = owner();
         switch (step) {
             case "back":
@@ -263,7 +289,16 @@ public final class WawelGalleryVerbs extends GalleryFixture implements Verbs {
             case "settingsProxy":
                 click(sharedForm(o) ? 0 : 4);
                 break;
-            case "picker": nav("openPicker", server); break;
+            case "picker":
+                nav("openPicker", server);
+                if (!classic) checkSavedRows(screen());
+                break;
+            case "trust": case "conflict": {
+                Object offer = make(CLIENT + "LocalProviderTrust", ROOT, FINGERPRINT, null, step.equals("conflict"));
+                display(make(GUI + "LegacyLocalAuthScreen", get(o, "parent"), get(o, "target"), offer,
+                        constant(GUI + "LocalAuthPopup$Action", "REVIEW")));
+                break;
+            }
             case "world": nav("openForWorld", "Gallery", "Demo world"); break;
             case "proxy":
                 nav("openDialog", call(Class.forName(GUI + "PickerTarget"), "server", server),
@@ -271,8 +306,12 @@ public final class WawelGalleryVerbs extends GalleryFixture implements Verbs {
                 break;
             case "lan": nav("openLanAccess", world); break;
             case "orphan":
-                nav("confirmProviderRemoval", menu, LOCAL, "Remove local provider?", LOCAL,
-                        "No saved servers use this provider.");
+                if (classic) {
+                    Class<?> text = Class.forName(GUI + "GuiText");
+                    String prefix = "wawelauth.gui.multiplayer.remove_provider.";
+                    nav("confirmProviderRemoval", menu, LOCAL, call(text, "tr", prefix + "title", new Object[]{LOCAL}),
+                            call(text, "tr", prefix + "subtitle"), call(text, "tr", prefix + "hint"));
+                } else nav("confirmProviderRemoval", menu, LOCAL);
                 break;
             case "import":
                 Object candidate = make(CLIENT + "LauncherAccountImport$Candidate", "Mojang", PROFILE, "WaDemo", "");
@@ -291,11 +330,9 @@ public final class WawelGalleryVerbs extends GalleryFixture implements Verbs {
                     if (confirm) call(drop, "confirm", "Demo server", "127.0.0.1:25565");
                 }
                 break;
-            case "localConfig": case "clientConfig": case "skinConfig":
-                int index = step.equals("localConfig") ? 0 : step.equals("clientConfig") ? 1 : 2;
-                Object category = call(get(o, "entryList"), "getListEntry", index);
-                display(call(category, "buildChildScreen"));
-                break;
+            case "localConfig": category(0); break;
+            case "clientConfig": category(1); break;
+            case "skinConfig": category(2); break;
             case "config": display(call(Class.forName(GUI + "GuiFactory"), "forAccountManager", menu)); break;
             case "skinOptions": display(make(GUI + "GuiSkinCustomization", menu)); break;
             default: shared(step);

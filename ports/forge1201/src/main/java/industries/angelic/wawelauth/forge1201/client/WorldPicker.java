@@ -23,7 +23,8 @@ final class WorldPicker extends AccountPickerScreen {
         picker = world.open(ClientAccounts.store().manager);
         var popup = new PickerPopup(picker, title.getString(), this::back,
             () -> minecraft.setScreen(new ManagerScreen(this, null)), this::select, this::manage);
-        popup.automatic(minecraft.getUser().getName() + "   (Launcher)", picker.selectedId < 0);
+        popup.worldFallback(ClientAccounts.store().worlds.fallback(
+            world.directory(), WorldAccounts::launcher, ClientAccounts::singleplayerDefault));
         if (world.directory() != null) popup.dialog(LanAccessScreen.KEY + "button", () -> showOver(this, new LanAccessScreen(this, world.directory())));
         if (failed) popup.status("Could not save the account. Try again.", DANGER, null);
         return popup;

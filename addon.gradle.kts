@@ -208,7 +208,8 @@ val curseForgeJar = tasks.register<Jar>("curseForgeJar") {
         exclude(
             "META-INF/MANIFEST.MF",
             "assets/wawelauth/lang/**/*.lang",
-            "industries/angelic/wawelauth/client/gui/LauncherImportPromptHandler.class",
+            "industries/angelic/wawelauth/client/gui/LauncherImportPrompt*.class",
+            "industries/angelic/wawelauth/wawelclient/LauncherImportProfile*.class",
             "industries/angelic/wawelauth/wawelclient/ClientStartupExtensions.class",
             "industries/angelic/wawelauth/wawelclient/LauncherAccountImport.class",
             "industries/angelic/wawelauth/wawelclient/LauncherAccountImport\$*.class",
@@ -521,12 +522,14 @@ val verifyCurseForgeJars = tasks.register("verifyCurseForgeJars") {
         val forbiddenEntryFragments = listOf(
             "LauncherAccountImport",
             "LauncherImportPrompt",
+            "LauncherImportProfile",
             "LauncherImportSuppression",
             "LauncherImportConfig",
         )
         val forbiddenMarkers = listOf(
             "LauncherAccountImport",
             "LauncherImportPrompt",
+            "LauncherImportProfile",
             "LauncherImportSuppression",
             "[launcher-import]",
             "Imported launcher session",

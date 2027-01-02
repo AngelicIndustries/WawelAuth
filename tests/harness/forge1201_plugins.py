@@ -7,6 +7,17 @@ from zipfile import ZipFile
 
 from forge import read, require, wait
 
+NAME = "WAPlugin"
+
+
+def join_offline(ui):
+    ui.join_prompt(0)
+    ui.add_offline(NAME)
+    ui.shot("choose-plugin-account")
+    ui.pick_row(0)
+    saved = (ui.client_log.parents[1] / "servers.dat").read_bytes()
+    require(b"wawelAccountId" in saved and b"wawelLauncher" not in saved, "offline selection not saved")
+
 
 def install(root, java):
     (root / "mods/wawelauth.jar").unlink()
@@ -88,7 +99,7 @@ def replay(ui):
             print("Verified command", action, flush=True)
 
     def joined(n):
-        wait(lambda: read(ui.log).count("WAStartup joined the game") == n, "join", ui.runner, 15)
+        wait(lambda: read(ui.log).count(NAME + " joined the game") == n, "join", ui.runner, 15)
         time.sleep(1.6)
 
     form = PluginWindow(ui)
@@ -102,11 +113,8 @@ def replay(ui):
         require((b"wawelPluginForms" in saved) == (mode is not None) and (mode is None or mode in saved),
                 "unexpected plugin setting")
     ui.x("key", "Escape")
-    ui.join_prompt(0)
-    ui.shot("choose-launcher")
-    ui.pick_row(0)
+    join_offline(ui)
     joined(1)
-    require(b"wawelLauncher" in (game / "servers.dat").read_bytes(), "launcher selection not saved")
     say("<player> " + login)
     require(not bounds(), "opened from a prefixed message")
     say(register)
@@ -114,8 +122,8 @@ def replay(ui):
     ui.shot("authme-register")
     ui.click(334, top + 150)
     ui.x("type", "synthetic")
-    console("kick WAStartup Registration timeout")
-    wait(lambda: "WAStartup left the game" in read(ui.log), "timeout", ui.server)
+    console(f"kick {NAME} Registration timeout")
+    wait(lambda: NAME + " left the game" in read(ui.log), "timeout", ui.server)
     time.sleep(1)
     top, _ = popup()
     ui.shot("interrupted")
@@ -142,7 +150,7 @@ def replay(ui):
     accept()
     sent("logout")
     say("Logged out successfully!")
-    ui.disconnect("WAStartup", 2)
+    ui.disconnect(NAME, 2)
     ui.click(480, 100)
     ui.click(271, 450)
     joined(3)
@@ -188,10 +196,10 @@ def replay(ui):
     accept()
     sent("destroy")
     say(limbo + "Your session is now destroyed, you'll need to log in again after reconnecting.")
-    wait(lambda: read(ui.log).count("WAStartup left the game") == 3, "logout disconnect", ui.server, 6)
+    wait(lambda: read(ui.log).count(NAME + " left the game") == 3, "logout disconnect", ui.server, 6)
     time.sleep(.8)
     ui.castle()
-    ui.picker_ready(0)
+    ui.picker_ready(1)
     ui.pick_action(2)  # Automatic -> Disabled
     ui.x("key", "Escape")
     ui.x("key", "Escape")
@@ -204,28 +212,21 @@ def replay(ui):
     say(login)
     wait(lambda: read(ui.client_log).count("[CHAT] " + login) >= 2, "disabled login prompt", ui.runner, 5)
     require(not bounds(), "disabled plugin forms opened after reload")
-    ui.disconnect("WAStartup", 4)
+    ui.disconnect(NAME, 4)
     print("Verified disabled setting on a fresh server list", flush=True)
 
-    # Plain servers supply no WA provider list. Bind an offline row, clear it, then pick it on Join.
-    ui.click(928, 30)
-    ui.click(240, 190)
-    ui.click(384, 482)
-    ui.login_form(offline=True)
-    ui.type_input("WorldTest")
-    ui.x("key", "Return")
-    time.sleep(.6)
-    ui.x("key", "Escape")
+    # Plain servers supply no WA provider list. Bind a second offline row, clear it, then pick it on Join.
     ui.castle()
     ui.picker_ready(1)
+    ui.add_offline("WorldTest")
     ui.pick_row(1)
     saved = game / "servers.dat"
     require(b"wawelAccountId" in saved.read_bytes() and b"wawelLauncher" not in saved.read_bytes(),
-            "offline account did not replace Launcher")
+            "offline account did not bind")
     ui.x("mousemove", "--window", ui.window, "676", "108", "keydown", "Shift_L")
     ui.x("click", "1", "keyup", "Shift_L")
     wait(lambda: b"wawelAccountId" not in saved.read_bytes(), "clear offline account", ui.runner, 6)
-    ui.join_prompt(1)
+    ui.join_prompt(2)
     ui.shot("choose-offline")
     ui.pick_row(1)
     wait(lambda: ui.server_events("WorldTest joined the game") == 1, "offline profile", ui.runner, 15)
